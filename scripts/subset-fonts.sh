@@ -8,9 +8,12 @@
 # 用法：
 #   ./scripts/subset-fonts.sh <完整字体目录>
 #
-# 输入目录需包含 NotoSansSC-Medium.otf 与 NotoSansSC-Bold.otf
-# （可从 https://github.com/notofonts/noto-cjk 的 Sans/SubsetOTF/SC/ 获取，
+# 输入需要 TrueType 轮廓的可变字体 NotoSansSC-VF.ttf
+# （https://github.com/googlefonts/noto-cjk 的 Sans/Variable/TTF/Subset/，
 #  OFL 1.1 授权）。
+#
+# ⚠ 不要用 Sans/SubsetOTF/ 下的 .otf —— 那是 CFF 轮廓，
+# nanoVG 的 stb_truetype 不认，字会全部画不出来（详见 README-FONTS.md）。
 
 set -e
 cd "$(dirname "$0")/.."
@@ -46,7 +49,7 @@ PYGEN
 for pair in "Bold:font-bold"; do
     weight="${pair%%:*}"
     out="${pair##*:}"
-    inner="$SRC/NotoSansSC-$weight.otf"
+    inner="$SRC/NotoSansSC-VF.ttf"
     [ -f "$inner" ] || { echo "缺少 $inner"; exit 1; }
     "$PY" - <<PYSUB
 import sys

@@ -133,7 +133,7 @@ int boldFontId(NVGcontext* vg) {
 #ifndef TESTING_WITHOUT_BOREALIS
     if (!g_boldTried) {
         g_boldTried = true;   // 失败也只试一次，避免每帧重试
-        const std::string path = ResourceLocator::resourceDir() + "/font/font-bold.otf";
+        const std::string path = ResourceLocator::resourceDir() + "/font/font-bold.ttf";
         std::error_code ec;
         if (std::filesystem::exists(path, ec)) {
             g_boldFontId = nvgCreateFont(vg, "ui-bold", path.c_str());
