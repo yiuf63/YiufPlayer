@@ -74,7 +74,14 @@ brls::View* g_touch_held_view = nullptr;
 // 本身是贴到屏幕右缘的：detailText 右对齐后最后一个字符正好落在像素列
 // 1279 上，看起来像被裁切，掌机上还会被机身圆角吃掉。电视端 UI 一律留
 // overscan 安全区，这里统一给 28px。
-constexpr float CONTENT_SAFE_MARGIN = 28.0f;
+// 内容区左右留白。
+//
+// 设计稿的 --pad 是 clamp(16px, 3.8vw, 66px)，在 1280 宽下 = 48.6。
+// 原值 28 只有它的一半多，观感上「贴边」。
+//
+// 注意：本项目布局建立在逻辑像素上（contentWidth 恒为 1280），
+// 所以这里直接用设计稿在 1280 下的值，不按物理分辨率换算。
+constexpr float CONTENT_SAFE_MARGIN = 48.0f;
 
 // 首次启动时自动探测本地常见媒体位置（Steam Deck 存储卡、系统视频/音乐目录）
 static std::vector<std::pair<std::string, std::string>> detectLocalMediaSources() {
@@ -218,6 +225,23 @@ struct CellMeta {
     std::string badge;
     float progress = -1.0f;
 };
+
+// 一行最多放几张卡。
+constexpr int kMaxPerRow = 4;
+
+// 某一行实际有几张时，每张应当占的宽度百分比。
+//
+// 修复前写死 25%：只有 3 个目录时第 4 列空着，内容止于 x=972
+// 而右边距允许到 1232 —— 右侧一大片空白，看起来像没对齐。
+// 按实际张数分配就能让每行铺满。
+//
+// 上限仍是 4 张：一张卡再宽下去，16:9 缩略图会高到挤掉文字区；
+// 下限不设（1 张就占满一整行），因为「一行一个目录」是合理的展示。
+float rowItemPercent(int count_in_row) {
+    if (count_in_row <= 0) return 100.0f;
+    const int n = std::min(count_in_row, kMaxPerRow);
+    return 100.0f / static_cast<float>(n);
+}
 
 // 给每个条目补上刮削标题。
 //
@@ -619,6 +643,7 @@ void FileBrowserActivity::renderSourcesContent() {
     brls::ScrollingFrame* scroller = new brls::ScrollingFrame();
     scroller->setGrow(1.0f);
     scroller->setMarginRight(CONTENT_SAFE_MARGIN);
+    scroller->setMarginLeft(CONTENT_SAFE_MARGIN);
     styleScrollingFrame(scroller);
 
     brls::Box* list = new brls::Box();
@@ -968,6 +993,7 @@ brls::Box* FileBrowserActivity::makeLibraryToolbar() {
     bar->setHeight(56.0f);
     bar->setWidthPercentage(100.0f);
     bar->setMarginRight(CONTENT_SAFE_MARGIN);
+    bar->setMarginLeft(CONTENT_SAFE_MARGIN);
     bar->setMarginBottom(6.0f);
 
     auto* search = new ToolButton(i18n::tr("common.search", "搜索"), ui::Icon::Search, 14.0f);
@@ -1053,6 +1079,7 @@ brls::View* FileBrowserActivity::createLibraryView() {
     library_scroller_ = new brls::ScrollingFrame();
     library_scroller_->setGrow(1.0f);
     library_scroller_->setMarginRight(CONTENT_SAFE_MARGIN);
+    library_scroller_->setMarginLeft(CONTENT_SAFE_MARGIN);
     styleScrollingFrame(library_scroller_);
     // 注意：library_scroller_ 由 TabFrame 持有并在切 Tab 时 delete，
     // 因此仅在同步路径中使用，不用于异步回调（异步回调用 library_list_）。
@@ -1692,7 +1719,8 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
                                          static_cast<int>(g.videos.size()),
                                          static_cast<int>(g.audios.size()));
         card->setIdentity(g.folder.path);   // 身份 = 文件夹路径
-        card->setWidthPercentage(25.0f);
+        card->setWidthPercentage(
+            rowItemPercent(static_cast<int>(groups.size())));
         const std::string fpath = g.folder.path;
         const std::string fname = g.folder.display_name;
         card->registerClickAction([this, fpath](brls::View*) {
@@ -2014,8 +2042,11 @@ void FileBrowserActivity::renderLibraryFlat(
             }
             brls::View* card = is_video ? makeVideoCard(seg[i], seg, i)
                                         : makeAudioCard(seg[i], seg, i);
-            // 一行四张：卡片自己让左右边形成缝，容器不需要管间距
-            card->setWidthPercentage(25.0f);
+            // 卡片自己让左右边形成缝，容器不管间距。
+            // 宽度按该行实际张数分配：最后一行不足 4 张时也铺满，
+            // 否则右下角会留一块空白（实测 3 张目录卡时右侧空 260px）。
+            const int remaining = static_cast<int>(seg.size()) - static_cast<int>(i);
+            card->setWidthPercentage(rowItemPercent(std::min(remaining, kMaxPerRow)));
             row->addView(card);
             col = (col + 1) % 4;
         }
@@ -2056,7 +2087,7 @@ void FileBrowserActivity::renderLibraryFlat(
                 } else {
                     card->setBadge(std::to_string(s.episodes.size()) + " 集");
                 }
-                card->setWidthPercentage(25.0f);
+                card->setWidthPercentage(25.0f);   // 剧集列表固定 4 列（数量通常 >= 4）
                 card->registerClickAction([s](brls::View*) {
                     brls::Application::pushActivity(new SeriesActivity(s));
                     return true;

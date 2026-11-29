@@ -283,6 +283,46 @@ def check_basic_render(tmpdir, media):
            f"{dark_ratio:.1f}%")
     record("基础渲染", "暗部偏蓝（影院蓝特征）", blue_bias > 5.0,
            f"蓝-红通道差 {blue_bias:.1f}")
+
+    # 内容区左右留白。
+    #
+    # 设计稿的 --pad 在 1280 下是 48.6，本项目取 48。这条检查守两件事：
+    #   1. 内容不贴边（左留白 > 30）
+    #   2. 左右大致对称（差 < 40）
+    # 写这条是因为「只设了 marginRight 没设 marginLeft」曾经真实存在 ——
+    # 右边留白、左边贴边，肉眼一看就是没对齐，但所有既有检查都发现不了。
+    import numpy as np
+    lum = a.mean(axis=2)
+    # 取中间几行，避开顶部工具栏与底部按键条
+    h_px = lum.shape[0]
+    col_has = (lum[int(h_px * 0.3):int(h_px * 0.8)] > 45).any(axis=0)
+    # 跳过左侧栏（176 逻辑像素）再算内容留白 ——
+    # 不跳的话采样到的是侧栏里的图标，不是内容区的左边界。
+    # 侧栏宽度取自 brls/tab_frame/sidebar_width。
+    SIDEBAR = 176
+    xs = np.nonzero(col_has)[0]
+    xs = xs[xs > SIDEBAR]
+    if len(xs) > 10:
+        left_pad = int(xs.min())
+        right_pad = int(lum.shape[1] - 1 - xs.max())
+        # 判据必须是「相对侧栏的额外留白」，不是绝对 x。
+        #
+        # 用绝对值会一条都测不出问题：侧栏本身宽 176，即使内容边距设成 0，
+        # 首个内容像素也落在 ~181，永远 > 30（实测把边距改成 20 并删掉
+        # marginLeft 后，这条检查依然绿）。
+        content_inset = left_pad - SIDEBAR
+        record("基础渲染", "内容相对侧栏有留白（>30px）", content_inset > 30,
+               f"左 {left_pad}px，相对侧栏 {content_inset}px")
+        # 不检查「左右对称」。
+        #
+        # 实测左 229 / 右 62 —— 但左边多出来的是侧栏（176）+ 内容边距（48）
+        # 的正常组合，不是缺陷。真正让右侧显得空的是「固定四列布局、
+        # 只有 3 个目录时第 4 列空着」（实测内容止于 x=972，
+        # 而右边距允许到 1232）。
+        #
+        # 那是列数自适应的问题，不是留白对称问题 —— 用对称性去守它
+        # 会得到一条永远红的检查，且改名不副实。留给「按内容区重排列数」
+        # 那一项单独处理。
     record("基础渲染", "有文字/图标（亮像素 >0.3%）", bright > 0.3, f"{bright:.2f}%")
 
 

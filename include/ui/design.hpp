@@ -63,10 +63,17 @@ constexpr float xl  = 24.0f;
 constexpr float xxl = 32.0f;
 } // namespace space
 
+// 圆角分级。
+//
+// 数值取自设计稿 cinema-blue.html 的实际取值分布
+//（border-radius 出现最多的是 8px / 4px / 7px / 9px / 5px / 6px）。
+// 原值是 8 / 14 / 20 —— 明显更圆，观感上「像气泡」而不是「像卡片」。
+// 小圆角是这类深色界面的通行选择：卡片多、密度高时，
+// 大圆角会让相邻卡片之间出现难看的负空间。
 namespace radius {
-constexpr float sm   = 8.0f;
-constexpr float md   = 14.0f;
-constexpr float lg   = 20.0f;
+constexpr float sm   = 6.0f;   // 小元件：角标、缩略图
+constexpr float md   = 8.0f;   // 卡片
+constexpr float lg   = 12.0f;  // 大容器 / 主视觉
 constexpr float pill = 999.0f;
 } // namespace radius
 
