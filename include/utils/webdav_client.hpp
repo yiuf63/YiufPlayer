@@ -26,6 +26,15 @@ public:
     static std::string urlDecode(const std::string& in);
     static std::string urlEncode(const std::string& in);
 
+    // 错误是否属于「凭据问题」（401/403）。
+    //
+    // 用途：决定要不要给用户「编辑账号」这个操作。网络不通时改密码
+    // 没有意义，摆出这个选项只会让人往错的方向排查。
+    //
+    // 判据用 HTTP 状态码而不是错误文案里的中文关键字 ——
+    // 文案会随界面语言变，状态码不会。
+    static bool isCredentialError(const std::string& err);
+
 private:
     static bool isMediaExtension(const std::string& filename);
 };

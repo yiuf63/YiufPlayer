@@ -41,7 +41,9 @@ print(f"GB2312 字符 {len(chars)} 个")
 PYGEN
 
 # 2) 子集化
-for pair in "Medium:font-medium" "Bold:font-bold"; do
+# 只生成 Bold：界面只用 Regular + Strong 两级，
+# Medium 生成了也没有引用，白占 1.7MB
+for pair in "Bold:font-bold"; do
     weight="${pair%%:*}"
     out="${pair##*:}"
     inner="$SRC/NotoSansSC-$weight.otf"

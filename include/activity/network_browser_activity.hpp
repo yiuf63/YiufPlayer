@@ -23,6 +23,8 @@ private:
     void render();
     void navigateTo(const std::string& path);
     void navigateUp();
+    // 凭据类错误（401/403）才提示「编辑账号」—— 网络不通时改密码没意义。
+    void showEditCredentialsDialog();
     std::string currentTitle() const;
 
     NetworkSource source_;

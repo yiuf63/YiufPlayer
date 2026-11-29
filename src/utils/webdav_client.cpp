@@ -134,6 +134,11 @@ std::string WebDAVClient::urlEncode(const std::string& in) {
     return escaped.str();
 }
 
+bool WebDAVClient::isCredentialError(const std::string& err) {
+    return err.find("401") != std::string::npos ||
+           err.find("403") != std::string::npos;
+}
+
 bool WebDAVClient::isMediaExtension(const std::string& filename) {
     static const std::vector<std::string> exts = {
         ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".wmv",

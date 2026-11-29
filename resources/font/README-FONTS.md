@@ -3,7 +3,6 @@
 | 文件 | 字体 | 授权 | 用途 |
 | :--- | :--- | :--- | :--- |
 | `font.ttf` | Noto Sans SC Regular | OFL 1.1 | 界面正文 |
-| `font-medium.otf` | Noto Sans SC Medium | OFL 1.1 | 预留（当前未使用） |
 | `font-bold.otf` | Noto Sans SC Bold | OFL 1.1 | 标题 / 强调 |
 | `emoji.ttf` | Noto Emoji | OFL 1.1 | 表情符号 |
 | `switch_font.ttf` | Nintendo UDSG（派生） | 随 borealis | Switch 主题字体 |
@@ -13,11 +12,10 @@
 
 ## 为什么 font-bold.otf 是子集
 
-完整 Noto Sans SC Bold 有 30890 个码位、8.5 MB。两个字重全量加入会让
-分发包增加 17 MB，对掌机不可接受。
+完整 Noto Sans SC Bold 有 30890 个码位、8.5 MB，全量加入会让
+分发包增加 8.5 MB，对掌机不可接受。
 
-子集化到 **GB2312 字符集**（7445 字 + ASCII + 常用标点），每个 1.7 MB，
-共增 3.4 MB。
+子集化到 **GB2312 字符集**（7445 字 + ASCII + 常用标点），1.7 MB。
 
 ### 代价（必须知道）
 
@@ -27,7 +25,7 @@ GB2312 之外的生僻字**显示为方块**。GB2312 覆盖 6763 个汉字，
 
 如果实际使用中遇到方块，有两个选择：
 
-1. 改用完整字体（+17 MB）
+1. 改用完整字体（+8.5 MB）
 2. 按需扩充子集：把遇到的字加进字符表重新生成
 
 重新生成的命令见 `scripts/subset-fonts.sh`。

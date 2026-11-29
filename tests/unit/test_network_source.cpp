@@ -58,6 +58,33 @@ int main() {
     CHECK_TRUE(store.removeSource("net_test_1"), "删除源成功");
     CHECK_EQ(store.getSources().size(), 0, "删除后数量为 0");
 
+    // ── 错误分类（决定给用户哪个恢复动作）──
+    //
+    // 交接文档 05-providers.md 要求：断网给「重试 / 返回来源」，
+    // 凭据失效给「编辑账号」。分类错了会让用户往错的方向排查 ——
+    // 网络不通时提示「改密码」是最典型的误导。
+    TEST_BEGIN("WebDAVClient / 错误分类");
+    {
+        // webdav_client 实际生成的文案（见其 401/403 分支）
+        CHECK_TRUE(WebDAVClient::isCredentialError(
+                       "认证失败：用户名或密码错误 (HTTP 401)"),
+                   "401 判为凭据问题");
+        CHECK_TRUE(WebDAVClient::isCredentialError("权限不足 (HTTP 403)"),
+                   "403 判为凭据问题");
+        CHECK_TRUE(WebDAVClient::isCredentialError("HTTP 401"), "只含状态码也能识别");
+
+        // 这几类不该提示「编辑账号」
+        CHECK_FALSE(WebDAVClient::isCredentialError(
+                        "连接失败: Could not resolve host"),
+                    "DNS 解析失败不是凭据问题");
+        CHECK_FALSE(WebDAVClient::isCredentialError(
+                        "连接失败: Connection refused"),
+                    "连接被拒不是凭据问题");
+        CHECK_FALSE(WebDAVClient::isCredentialError("服务器地址不能为空"),
+                    "配置缺失不是凭据问题");
+        CHECK_FALSE(WebDAVClient::isCredentialError(""), "空错误串不误判");
+    }
+
     TEST_BEGIN("WebDAVClient / URL 编解码");
     std::string orig = "电影 2024 [4K]/The Matrix.mkv";
     std::string encoded = WebDAVClient::urlEncode(orig);

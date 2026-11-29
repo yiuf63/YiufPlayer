@@ -5,6 +5,7 @@
 #include "activity/network_browser_activity.hpp"
 #include "activity/player_activity.hpp"
 #include "utils/webdav_client.hpp"
+#include "model/network_source.hpp"
 #include "view/media_cell.hpp"
 #include "ui/design.hpp"
 #include "ui/icons.hpp"
@@ -75,6 +76,36 @@ void NetworkBrowserActivity::navigateTo(const std::string& path) {
     render();
 }
 
+void NetworkBrowserActivity::showEditCredentialsDialog() {
+    // 两步输入（用户名 → 密码）而不是一个表单：
+    // 掌机没有键盘，多字段表单在 IME 里切换很别扭。
+    // 先改用户名，再改密码，最后统一保存并重新连接。
+    //
+    // 密码不回显原值（IME 也没有密码模式），留空表示不改 ——
+    // 这样「只改用户名」的场景不用重输密码。
+    auto src = std::make_shared<NetworkSource>(source_);
+
+    brls::Application::getImeManager()->openForText(
+        [this, src](std::string user) {
+            if (!user.empty()) src->username = user;
+            brls::Application::getImeManager()->openForText(
+                [this, src](std::string pass) {
+                    if (!pass.empty()) src->password = pass;
+
+                    NetworkSourceStore::getInstance().updateSource(*src);
+                    NetworkSourceStore::getInstance().save();
+                    source_ = *src;
+
+                    brls::Application::notify("账号已更新，正在重新连接…");
+                    // 回到根目录重试：失败可能发生在更深的路径，
+                    // 用那个路径重连会再失败一次，反而让人以为没生效。
+                    navigateTo("/");
+                },
+                "密码（留空表示不修改）", "", 128);
+        },
+        "用户名", source_.username, 64);
+}
+
 void NetworkBrowserActivity::navigateUp() {
     if (!path_stack_.empty()) {
         current_path_ = path_stack_.back();
@@ -115,9 +146,47 @@ void NetworkBrowserActivity::render() {
             list_->clearViews();
 
             if (!ok) {
+                // 失败时不能只丢一句错误 —— 用户没有下一步可做，只能按 B 退出。
+                // 交接文档 05-providers.md 要求：断网给「重试 / 返回来源」，
+                // 凭据失效给「编辑账号」，空目录保留可操作的返回项。
                 list_->addView(new EmptyState(
                     ui::Icon::Error, "无法访问此目录",
                     err_msg.empty() ? "请检查 NAS 网络是否通畅或密码是否正确" : err_msg));
+
+                const std::string here = path_copy;
+
+                // 重试：重新拉这个目录
+                auto* retry = new MediaCell(ui::Icon::Sliders, "重试",
+                                            "重新连接当前目录");
+                retry->setChevron(true);
+                retry->registerClickAction([this, here](brls::View*) {
+                    navigateTo(here);
+                    return true;
+                });
+                list_->addView(retry);
+
+                // 返回来源列表：退出本页，回到「网络存储」的来源选择
+                auto* back_src = new MediaCell(ui::Icon::Back, "返回来源列表",
+                                               "回到网络存储的选择界面");
+                back_src->setChevron(true);
+                back_src->registerClickAction([](brls::View*) {
+                    brls::Application::popActivity();
+                    return true;
+                });
+                list_->addView(back_src);
+
+                // 凭据类错误才给「编辑账号」—— 网络不通时改密码没有意义，
+                // 摆出来只会让用户往错的方向排查。
+                if (WebDAVClient::isCredentialError(err_msg)) {
+                    auto* edit = new MediaCell(ui::Icon::Plugin, "编辑账号",
+                                               "凭据可能已失效，重新输入用户名与密码");
+                    edit->setChevron(true);
+                    edit->registerClickAction([this](brls::View*) {
+                        showEditCredentialsDialog();
+                        return true;
+                    });
+                    list_->addView(edit);
+                }
                 return;
             }
 
