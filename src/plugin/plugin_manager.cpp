@@ -3,6 +3,8 @@
 #include <string>
 #include <set>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 #include "plugin/plugin_manager.hpp"
 #include "plugin/js_plugin.hpp"
 #include "plugin/muvik_plugin_abi.h"
@@ -747,32 +749,89 @@ bool PluginManager::scrapeFetchDetail(const std::string& plugin_path,
     return false;
 }
 
+size_t parseScrapeCandidates(const std::string& json,
+                             std::vector<ScrapeCandidate>& out,
+                             std::string* err) {
+    out.clear();
+
+    // 插件契约是 [{id,title,year}]，但历史插件未必守约，
+    // 所以逐项容错：缺 id 的跳过，缺 title 的用 id 兜底，
+    // 年份可能叫 year，也可能是 release_date 的前四位。
+    nlohmann::json arr;
+    try {
+        arr = nlohmann::json::parse(json);
+    } catch (const std::exception& e) {
+        if (err) *err = std::string("parse_failed: ") + e.what();
+        return 0;
+    }
+    if (!arr.is_array()) {
+        if (err) *err = "not_array";
+        return 0;
+    }
+
+    for (const auto& item : arr) {
+        if (!item.is_object()) continue;
+        ScrapeCandidate c;
+        auto pickStr = [&item](const char* k) -> std::string {
+            auto it = item.find(k);
+            return (it != item.end() && it->is_string()) ? it->get<std::string>()
+                                                         : std::string();
+        };
+        c.id = pickStr("id");
+        if (c.id.empty()) continue;   // 没有 id 无法拉详情
+        c.title = pickStr("title");
+        c.release_date = pickStr("release_date");
+        if (c.title.empty()) c.title = c.id;
+
+        auto yit = item.find("year");
+        if (yit != item.end()) {
+            if (yit->is_number()) {
+                c.year = yit->get<int>();
+            } else if (yit->is_string()) {
+                try { c.year = std::stoi(yit->get<std::string>()); } catch (...) {}
+            }
+        }
+        if (c.year == 0 && c.release_date.size() >= 4) {
+            try { c.year = std::stoi(c.release_date.substr(0, 4)); } catch (...) {}
+        }
+        out.push_back(std::move(c));
+    }
+
+    if (out.empty() && err) *err = "no_candidates";
+    return out.size();
+}
+
+bool PluginManager::scrapeCandidates(const std::string& plugin_path,
+                                     const std::string& query,
+                                     int64_t year,
+                                     std::vector<ScrapeCandidate>& out,
+                                     std::string* err) {
+    out.clear();
+    std::string json;
+    if (!scrapeSearch(plugin_path, query, year, json)) {
+        if (err) *err = "search_failed";
+        return false;
+    }
+
+    parseScrapeCandidates(json, out, err);
+
+    if (out.empty()) {
+        if (err) *err = "no_candidates";
+        return false;
+    }
+    return true;
+}
+
 bool PluginManager::scrapeForFile(const std::string& plugin_path,
                                   const std::string& query,
                                   int64_t year,
                                   ScrapeDetail& out) {
-    std::string json;
-    if (!scrapeSearch(plugin_path, query, year, json)) return false;
-
-    // search 返回的是 JSON 数组。这里不引入 JSON 库，只提取第一个 "id" 字段，
-    // 足以驱动「取最佳候选」的流程；后续若需要多候选选择可再扩展。
-    std::string cid;
-    size_t id_pos = json.find("\"id\"");
-    if (id_pos != std::string::npos) {
-        size_t colon = json.find(':', id_pos);
-        if (colon != std::string::npos) {
-            size_t q1 = json.find('"', colon + 1);
-            if (q1 != std::string::npos) {
-                size_t q2 = json.find('"', q1 + 1);
-                if (q2 != std::string::npos) {
-                    cid = json.substr(q1 + 1, q2 - q1 - 1);
-                }
-            }
-        }
-    }
-    if (cid.empty()) return false;
-
-    return scrapeFetchDetail(plugin_path, cid, out);
+    // 复用 scrapeCandidates，避免两处 JSON 解析各写一份
+    //（原实现是手写子串查找，不处理转义、不区分字段归属，
+    // 一旦插件把 "id" 写在别的字段里就会取错）。
+    std::vector<ScrapeCandidate> cands;
+    if (!scrapeCandidates(plugin_path, query, year, cands)) return false;
+    return scrapeFetchDetail(plugin_path, cands.front().id, out);
 }
 
 std::vector<std::string> PluginManager::getScraperPluginPaths() const {

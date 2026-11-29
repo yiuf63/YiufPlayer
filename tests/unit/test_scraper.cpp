@@ -144,6 +144,73 @@ int main() {
     CHECK_FALSE(pm.scrapeSearch("/nonexistent/plugin.dylib", "x", 0, bad_json),
                 "无效插件路径返回失败");
 
+    // ── 候选解析（不依赖插件运行时，用固定 JSON 测畸形输入）──
+    //
+    // 修复前的流程取搜索结果的第一个 id 直接写元数据，用户无法核对。
+    // 新增候选列表后，解析必须能扛住各种不守约的插件返回 ——
+    // 一个异常就会被抛到 UI 线程，整个界面退出。
+    TEST_BEGIN("候选解析 / 正常数组");
+    {
+        std::vector<ScrapeCandidate> c;
+        std::string err;
+        const size_t n = parseScrapeCandidates(
+            R"([{"id":"movie:1","title":"A","year":2019},
+                {"id":"movie:2","title":"B","release_date":"2023-05-01"}])",
+            c, &err);
+        CHECK_EQ(n, (size_t)2, "解析出两条");
+        if (n == 2) {
+            CHECK_EQ(c[0].id, std::string("movie:1"), "id 正确");
+            CHECK_EQ(c[0].title, std::string("A"), "标题正确");
+            CHECK_EQ(c[0].year, 2019, "显式 year 生效");
+            CHECK_EQ(c[1].year, 2023, "从 release_date 提取年份");
+        }
+    }
+
+    TEST_BEGIN("候选解析 / 缺 id 的跳过，缺 title 的用 id 兜底");
+    {
+        std::vector<ScrapeCandidate> c;
+        const size_t n = parseScrapeCandidates(
+            R"([{"title":"没有 id"},{"id":"x:1"}])", c, nullptr);
+        CHECK_EQ(n, (size_t)1, "只剩一条（缺 id 的被跳过）");
+        if (n == 1) {
+            CHECK_EQ(c[0].title, std::string("x:1"), "缺 title 时用 id 兜底");
+        }
+    }
+
+    TEST_BEGIN("候选解析 / 畸形输入不抛异常");
+    {
+        std::vector<ScrapeCandidate> c;
+        std::string err;
+
+        CHECK_EQ(parseScrapeCandidates("不是 JSON", c, &err), (size_t)0, "非 JSON 返回 0");
+        CHECK_FALSE(err.empty(), "给出错误原因");
+
+        CHECK_EQ(parseScrapeCandidates(R"({"a":1})", c, &err), (size_t)0, "对象不是数组");
+        CHECK_EQ(parseScrapeCandidates("[]", c, &err), (size_t)0, "空数组返回 0");
+        CHECK_EQ(parseScrapeCandidates(R"([1,2,"x",null])", c, &err), (size_t)0,
+                 "元素不是对象时全部跳过");
+        // 注：曾以为「对非对象取 find() 会抛 type_error」，实测**不会** ——
+        // nlohmann 的 find() 在非对象上返回 end()。所以 is_object() 是
+        // 防御性的，不是防崩溃的。这条断言验证的是「结果为空」，
+        // 不是「没崩溃」。
+
+        // 真正会抛的是 parse：非 JSON 文本走异常路径
+        CHECK_EQ(parseScrapeCandidates(R"({"broken": )", c, &err), (size_t)0,
+                 "截断的 JSON 走异常路径且不逃逸");
+    }
+
+    TEST_BEGIN("候选解析 / 年份类型混用");
+    {
+        std::vector<ScrapeCandidate> c;
+        parseScrapeCandidates(
+            R"([{"id":"a","year":"2019"},{"id":"b","year":2014}])", c, nullptr);
+        CHECK_EQ(c.size(), (size_t)2, "两条都在");
+        if (c.size() == 2) {
+            CHECK_EQ(c[0].year, 2019, "字符串年份能解析");
+            CHECK_EQ(c[1].year, 2014, "数字年份能解析");
+        }
+    }
+
     TEST_END();
     return TEST_SUMMARY();
 }

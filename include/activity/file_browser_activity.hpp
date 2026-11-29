@@ -8,6 +8,7 @@
 #include <vector>
 #include <borealis.hpp>
 #include "model/media_item.hpp"
+#include "plugin/plugin_manager.hpp"
 #include "model/media_library.hpp"
 #include "view/resume_hero.hpp"
 #include <vector>
@@ -107,6 +108,11 @@ private:
 
     // 对单个媒体文件执行刮削，并展示结果供用户确认
     void scrapeItem(const std::string& path, const std::string& filename);
+
+    // 刮削的最终确认对话框：列出将要写入的字段，取消时不改任何数据。
+    void showScrapePreview(const std::string& file_path,
+                           const std::string& display_name,
+                           const ScrapeDetail& detail);
 
     // 展示某条目的元数据详情
     void showMediaInfo(const std::string& path, const std::string& filename);

@@ -3065,15 +3065,21 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
     std::string display_name = filename;
 
     std::thread([this, alive, first_scraper, query, year, file_path, display_name]() {
-        ScrapeDetail detail;
-        bool ok = PluginManager::getInstance().scrapeForFile(
-            first_scraper, query, year, detail);
+        // 先只搜候选，**不**拉详情、**不**落盘。
+        //
+        // 修复前的流程是 scrapeForFile()：取搜索结果的第一个 id 直接拉详情
+        // 并写入元数据。同名影片（翻拍 / 不同年份）会被刮成错的那一部，
+        // 而写进去之后就纠正不了了 —— 交接文档 05-providers.md 点名要改这条。
+        std::vector<ScrapeCandidate> cands;
+        std::string err;
+        const bool ok = PluginManager::getInstance().scrapeCandidates(
+            first_scraper, query, year, cands, &err);
 
-        brls::sync([this, alive, ok, detail, file_path, display_name, query, first_scraper]() {
+        brls::sync([this, alive, ok, cands, err, file_path, display_name, query, first_scraper]() {
             // 首要检查：活动销毁后 this 悬垂，不得访问任何成员
             if (!alive->load()) return;
 
-            if (!ok) {
+            if (!ok || cands.empty()) {
                 brls::Dialog* d = new brls::Dialog(
                     i18n::tr("scraper.not_found", "未找到匹配的影片信息。\n\n搜索词：") + query +
                     i18n::tr("scraper.not_found_hint", "\n\n可尝试重命名文件使其更接近正式片名。"));
@@ -3082,40 +3088,102 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
                 return;
             }
 
-            MediaMetadata meta;
-            meta.path = file_path;
-            meta.title = detail.title;
-            meta.overview = detail.overview;
-            meta.poster_url = detail.poster_url;
-            meta.backdrop_url = detail.backdrop_url;
-            meta.release_date = detail.release_date;
-            meta.genres = detail.genres;
-            meta.rating = detail.rating;
-            meta.runtime_minutes = detail.runtime_minutes;
-            meta.scraper_id = first_scraper;
-            MetadataStore::getInstance().put(meta);
-            MetadataStore::getInstance().save();
-
-            std::string body = i18n::tr("media.meta_title", "标题：") + meta.title + "\n";
-            if (!meta.release_date.empty()) body += i18n::tr("media.meta_release", "上映：") + meta.release_date + "\n";
-            if (meta.runtime_minutes > 0)
-                body += i18n::tr("media.meta_runtime", "片长：") + std::to_string(meta.runtime_minutes) + " " + i18n::tr("common.minutes", "分钟") + "\n";
-            if (!meta.genres.empty()) body += i18n::tr("media.meta_genres", "类型：") + meta.genres + "\n";
-            if (meta.rating > 0) {
-                char buf[32];
-                snprintf(buf, sizeof(buf), "%.1f / 10\n", meta.rating);
-                body += i18n::tr("media.meta_rating", "评分：") + buf;
+            // 把候选摆给用户核对：片名 + 年份。这是「确认后再写入」的第一步。
+            std::vector<SelectionOption> opts;
+            opts.reserve(cands.size());
+            for (const auto& c : cands) {
+                SelectionOption o;
+                o.id = c.id;
+                o.title = c.title;
+                o.subtitle = (c.year > 0) ? std::to_string(c.year) : std::string();
+                if (!c.release_date.empty()) {
+                    if (!o.subtitle.empty()) o.subtitle += " · ";
+                    o.subtitle += c.release_date;
+                }
+                // 与原文件名并列，方便识别「刮到的是不是这部」
+                o.icon = ui::Icon::Video;
+                opts.push_back(std::move(o));
             }
-            if (!meta.overview.empty()) body += "\n" + meta.overview;
 
-            brls::Dialog* d = new brls::Dialog(body);
-            d->addButton(i18n::tr("common.done", "完成"), [this]() {
-                brls::Application::notify(i18n::tr("scraper.saved", "已保存影片信息"));
-                this->refresh();
-            });
-            d->open();
+            showSelectionDialog(
+                i18n::tr("scraper.choose", "选择正确的影片（原文件名：") + display_name + "）",
+                opts,
+                [this, file_path, display_name, query, first_scraper, alive](const std::string& cid) {
+                    if (!alive->load()) return;
+                    // 用户确认某个候选后，才拉详情、才预览、才写入
+                    auto alive2 = std::make_shared<std::atomic<bool>>(true);
+                    alive_flags_.push_back(alive2);
+                    std::thread([this, alive2, first_scraper, cid, file_path, display_name]() {
+                        ScrapeDetail detail;
+                        const bool ok2 = PluginManager::getInstance().scrapeFetchDetail(
+                            first_scraper, cid, detail);
+                        brls::sync([this, alive2, ok2, detail, file_path, display_name]() {
+                            if (!alive2->load()) return;
+                            if (!ok2) {
+                                brls::Dialog* d = new brls::Dialog(
+                                    i18n::tr("scraper.detail_failed", "拉取详情失败，请稍后重试。"));
+                                d->addButton(i18n::tr("common.understood", "知道了"), []() {});
+                                d->open();
+                                return;
+                            }
+                            FileBrowserActivity::showScrapePreview(
+                                file_path, display_name, detail);
+                        });
+                    }).detach();
+                });
         });
     }).detach();
+}
+
+// 详情拉回来之后的最后一道确认。
+//
+// 与候选列表分开：候选只回答「哪一部」，这里回答「这些字段对不对」。
+// 两者之间用户可以看清年份和片名，避免只看标题就确认。
+//
+// 取消路径**不写任何数据** —— 这是交接文档明确要求的
+//（expectedAfterCancel: preserve-original-metadata）。
+void FileBrowserActivity::showScrapePreview(const std::string& file_path,
+                                            const std::string& display_name,
+                                            const ScrapeDetail& detail) {
+    (void)display_name;
+    auto meta = std::make_shared<MediaMetadata>();
+    meta->path = file_path;
+    meta->title = detail.title;
+    meta->overview = detail.overview;
+    meta->poster_url = detail.poster_url;
+    meta->backdrop_url = detail.backdrop_url;
+    meta->release_date = detail.release_date;
+    meta->genres = detail.genres;
+    meta->rating = detail.rating;
+    meta->runtime_minutes = detail.runtime_minutes;
+
+    std::string body = i18n::tr("scraper.confirm_title", "将写入以下信息：\n\n");
+    body += i18n::tr("media.meta_title", "标题：") + meta->title + "\n";
+    if (!meta->release_date.empty())
+        body += i18n::tr("media.meta_release", "上映：") + meta->release_date + "\n";
+    if (meta->runtime_minutes > 0)
+        body += i18n::tr("media.meta_runtime", "片长：") + std::to_string(meta->runtime_minutes) +
+                " " + i18n::tr("common.minutes", "分钟") + "\n";
+    if (!meta->genres.empty())
+        body += i18n::tr("media.meta_genres", "类型：") + meta->genres + "\n";
+    if (meta->rating > 0) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%.1f / 10\n", meta->rating);
+        body += i18n::tr("media.meta_rating", "评分：") + buf;
+    }
+    if (!meta->overview.empty()) body += "\n" + meta->overview;
+
+    brls::Dialog* d = new brls::Dialog(body);
+    d->addButton(i18n::tr("common.cancel", "取消"), []() {
+        // 取消：什么都不写。已有元数据保持原样。
+    });
+    d->addButton(i18n::tr("common.confirm", "确认写入"), [this, meta]() {
+        MetadataStore::getInstance().put(*meta);
+        MetadataStore::getInstance().save();
+        brls::Application::notify(i18n::tr("scraper.saved", "已保存影片信息"));
+        this->refresh();
+    });
+    d->open();
 }
 
 void FileBrowserActivity::showMediaInfo(const std::string& path, const std::string& filename) {

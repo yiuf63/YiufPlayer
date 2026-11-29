@@ -15,6 +15,31 @@ struct StreamSource;
 struct MediaDetail;
 
 // 刮削详情的 C++ 表示（从 ABI 的 muvik_scrape_result 转换而来）
+// 刮削搜索返回的单个候选。
+//
+// 为什么需要它：原流程 `scrapeForFile()` 直接取搜索结果的第一个 "id"
+// 并落盘 —— 用户没有机会核对「这是不是我要的那部片」。
+// 同名影片（翻拍、不同年份）会被刮成错的那一部，而且纠正不了。
+struct ScrapeCandidate {
+    std::string id;            // 插件内的候选 ID
+    std::string title;         // 候选片名
+    std::string release_date;  // 发行日期（可能为空）
+    std::string overview;      // 简介（可能为空，用于预览）
+    int year = 0;              // 从 release_date 或 year 字段提取；0 = 未知
+};
+
+// 把插件 search 返回的 JSON 解析成候选列表。
+//
+// 抽成自由函数（不属于 PluginManager）的原因：它不依赖插件运行时，
+// 可以直接用固定 JSON 测各种畸形输入 —— 插件契约未必被遵守，
+// 缺字段、类型不对、根本不是数组，都必须优雅处理而不是抛异常。
+//
+// 返回解析出的候选数；输入不是数组时返回 0 并置 err。
+// 缺 id 的候选会被跳过（没有 id 无法拉详情）。
+size_t parseScrapeCandidates(const std::string& json,
+                             std::vector<ScrapeCandidate>& out,
+                             std::string* err = nullptr);
+
 struct ScrapeDetail {
     std::string title;
     std::string overview;
@@ -110,8 +135,21 @@ public:
                            const std::string& candidate_id,
                            ScrapeDetail& out);
 
-    // 便捷入口：对某个媒体文件执行「搜索 + 取第一条 + 拉详情」的完整流程。
-    // 返回是否成功，成功后 out 填好元数据（path 字段需调用方填入）。
+    // 搜索候选列表（不落盘，供用户挑选）。
+    //
+    // 失败原因要区分：返回 false 时 err 里给出可读原因
+    //（网络错误 / 无结果 / 插件未实现 search），UI 才能给出对应操作。
+    bool scrapeCandidates(const std::string& plugin_path,
+                          const std::string& query,
+                          int64_t year,
+                          std::vector<ScrapeCandidate>& out,
+                          std::string* err = nullptr);
+
+    // 便捷入口：搜索 + 取**第一条** + 拉详情。
+    //
+    // ⚠ 只在调用方确实不需要用户确认时使用（例如批量刮削且已有明确匹配规则）。
+    // 单片刮削应当走 scrapeCandidates() 让用户核对 —— 同名影片
+    //（翻拍 / 不同年份）取第一条会刮错，且写进元数据后无法自动纠正。
     bool scrapeForFile(const std::string& plugin_path,
                        const std::string& query,
                        int64_t year,
