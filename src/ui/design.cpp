@@ -1,5 +1,8 @@
 #include <string>
 #include "ui/design.hpp"
+#include "utils/resource_locator.hpp"
+
+#include <filesystem>
 
 #include <algorithm>
 #include <cmath>
@@ -112,6 +115,35 @@ int fontId(NVGcontext* vg) {
 #else
     return 0;
 #endif
+}
+
+// 加粗字体的 handle；0 = 未加载。
+//
+// 为什么是第二个字体文件而不是继续用 nvgFontDilate：
+//   dilate 作用在字体图集位图上，膨胀量固定（整数迭代），与字号无关 ——
+//   大标题的加粗观感因此明显弱于小字，且超过 1 层就粘连。
+//   真字重没有这两个问题。
+//
+// 该字体是 Noto Sans SC Bold 的 GB2312 子集（OFL 1.1），
+// 见 resources/font/LICENSE-NOTO.txt。
+static int g_boldFontId = 0;
+static bool g_boldTried = false;
+
+int boldFontId(NVGcontext* vg) {
+#ifndef TESTING_WITHOUT_BOREALIS
+    if (!g_boldTried) {
+        g_boldTried = true;   // 失败也只试一次，避免每帧重试
+        const std::string path = ResourceLocator::resourceDir() + "/font/font-bold.otf";
+        std::error_code ec;
+        if (std::filesystem::exists(path, ec)) {
+            g_boldFontId = nvgCreateFont(vg, "ui-bold", path.c_str());
+            if (g_boldFontId < 0) g_boldFontId = 0;
+        }
+    }
+#else
+    (void)vg;
+#endif
+    return g_boldFontId;
 }
 
 } // namespace
@@ -306,7 +338,12 @@ float textWidth(NVGcontext* vg, float size, const std::string& s) {
 void text(NVGcontext* vg, float x, float y, float size, NVGcolor color,
           int align, const std::string& s, Weight weight) {
     if (s.empty()) return;
-    nvgFontFaceId(vg, fontId(vg));
+    // 真字重优先。加载不到（如未打包该字体）时才退回模拟加粗 ——
+    // 两条路都留着，因为 Android/iOS 走 romfs，路径解析方式不同，
+    // 任何一个平台拿不到就退化成膨胀，不会变成「标题没加粗」。
+    const int bold = (weight == Weight::Strong) ? boldFontId(vg) : 0;
+    const bool use_bold = bold > 0;
+    nvgFontFaceId(vg, use_bold ? bold : fontId(vg));
     nvgFontSize(vg, size);
     nvgTextAlign(vg, align);
     nvgFillColor(vg, color);
@@ -333,7 +370,8 @@ void text(NVGcontext* vg, float x, float y, float size, NVGcolor color,
     // 它也**不随字号缩放**：膨胀作用在字体图集位图上，与字号无关。
     // 所以大标题的加粗观感会比小字弱 —— 这是这套机制的固有限制，
     // 想真正解决需要第二个字重文件。
-    nvgFontDilate(vg, weight == Weight::Strong ? 1.0f : 0.0f);
+    // 只有拿不到真字重时才用膨胀模拟
+    nvgFontDilate(vg, (!use_bold && weight == Weight::Strong) ? 1.0f : 0.0f);
     nvgText(vg, x, y, s.c_str(), nullptr);
     nvgFontDilate(vg, 0.0f);   // 复位：nanoVG 的状态是粘性的，
                                // 不复位会让后面所有文字都变粗
