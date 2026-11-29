@@ -2323,6 +2323,30 @@ void FileBrowserActivity::renderSettingsContent() {
     });
     list->addView(plugins);
 
+    // 默认刮削源：目录级「跟随默认」时用的就是它。
+    // 没有这一项的话，Inherit 只能退化成「第一个已装插件」——
+    // 装了多个刮削器时继承哪个是不确定的（取决于加载顺序）。
+    {
+        const std::string cur = ScraperDefaults::getDefaultSource();
+        std::string label = i18n::tr("settings.scraper_default", "默认刮削源") + "：";
+        label += cur.empty()
+            ? i18n::tr("settings.scraper_default_auto", "自动（第一个已装）")
+            : std::filesystem::path(cur).stem().string();
+        auto* row = new MediaCell(
+            ui::Icon::Search, label,
+            i18n::tr("settings.scraper_default_desc",
+                     "目录级设为「跟随默认」时使用；可在文件夹选项里按目录覆盖"));
+        row->setChevron(true);
+        // 具体对话框在 cpp 后半部实现（依赖 SelectionOption，
+        // 它定义在本函数之后）。
+        row->registerClickAction([this](brls::View*) {
+            showDefaultScraperDialog();
+            return true;
+        });
+        default_scraper_row_ = row;
+        list->addView(row);
+    }
+
     // ── 关于 ──
     list->addView(new SectionHeader(i18n::tr("settings.about", "关于")));
 
@@ -3113,6 +3137,34 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
         return;
     }
 
+    // 按所在目录的绑定决定用哪个源；目录关闭了刮削就直接告知并返回。
+    //
+    // 修复前这里固定取 scraper_paths.front()，等于「哪个插件先加载用哪个」——
+    // 用户装了多个刮削器时行为不确定，而且目录级「关闭刮削」形同虚设。
+    const std::string folder = std::filesystem::path(path).parent_path().string();
+    std::string binding_raw;
+    for (const auto& f : MediaLibrary::getInstance().getFolders()) {
+        if (f.path == folder) { binding_raw = f.scraper_binding_raw; break; }
+    }
+    const auto binding = decodeBinding(binding_raw);
+
+    if (!shouldScrape(binding, true)) {
+        brls::Dialog* d = new brls::Dialog(
+            i18n::tr("scraper.folder_disabled",
+                "该目录已关闭刮削。\n\n可在「文件夹选项 → 刮削设置」里重新开启。"));
+        d->addButton(i18n::tr("common.understood", "知道了"), []() {});
+        d->open();
+        return;
+    }
+
+    std::string chosen;
+    if (!resolveScraperSource(binding, ScraperDefaults::getDefaultSource(), chosen) ||
+        chosen.empty()) {
+        // Inherit 且没有全局默认时，退回「第一个已装插件」保持旧行为，
+        // 而不是报错 —— 用户没设置过默认源是常态。
+        chosen = scraper_paths.front();
+    }
+
     std::string query;
     int64_t year = 0;
     MediaNameParser::parse(filename, query, year);
@@ -3124,7 +3176,7 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
     // 且首次刮削前 alive_flag_ 可能为空（从未触发过扫描）。
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
-    std::string first_scraper = scraper_paths.front();
+    std::string first_scraper = chosen;
     std::string file_path = path;
     std::string display_name = filename;
 
@@ -3287,6 +3339,51 @@ void FileBrowserActivity::refresh() {
     renderLibraryContent();
     renderSettingsContent();
     renderRecentContent();
+}
+
+void FileBrowserActivity::showDefaultScraperDialog() {
+    std::vector<SelectionOption> opts;
+
+    const std::string cur = ScraperDefaults::getDefaultSource();
+
+    SelectionOption auto_opt;
+    auto_opt.id = "";            // 空 id = 清除默认，退回「第一个已装」
+    auto_opt.title = i18n::tr("settings.scraper_default_auto", "自动（第一个已装）");
+    auto_opt.subtitle = i18n::tr("settings.scraper_default_auto_desc",
+                                 "不指定，用加载顺序里的第一个刮削器");
+    auto_opt.icon = ui::Icon::Sliders;
+    auto_opt.is_selected = cur.empty();
+    opts.push_back(std::move(auto_opt));
+
+    for (const auto& p : PluginManager::getInstance().getScraperPluginPaths()) {
+        SelectionOption o;
+        o.id = p;
+        o.title = std::filesystem::path(p).stem().string();
+        o.subtitle = p;
+        o.icon = ui::Icon::Plugin;
+        o.is_selected = (cur == p);
+        opts.push_back(std::move(o));
+    }
+
+    showSelectionDialog(
+        i18n::tr("settings.scraper_default", "默认刮削源"),
+        opts,
+        [this](const std::string& id) {
+            ScraperDefaults::setDefaultSource(id);
+            refreshDefaultScraperRow();
+            brls::Application::notify(
+                i18n::tr("settings.scraper_default_saved", "默认刮削源已更新"));
+        });
+}
+
+void FileBrowserActivity::refreshDefaultScraperRow() {
+    if (!default_scraper_row_) return;
+    const std::string cur = ScraperDefaults::getDefaultSource();
+    std::string label = i18n::tr("settings.scraper_default", "默认刮削源") + "：";
+    label += cur.empty()
+        ? i18n::tr("settings.scraper_default_auto", "自动（第一个已装）")
+        : std::filesystem::path(cur).stem().string();
+    default_scraper_row_->setTitle(label);
 }
 
 } // namespace muvik

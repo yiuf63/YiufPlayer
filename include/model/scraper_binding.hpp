@@ -54,6 +54,19 @@ ScraperBinding decodeBinding(const std::string& raw);
 // global_enabled，本函数只负责合成目录级策略。
 bool shouldScrape(const ScraperBinding& b, bool global_enabled);
 
+// 全局默认刮削源（持久化在 scraper.conf）。
+//
+// 为什么需要它：目录绑定里的 Inherit 需要有个「默认」可继承。
+// 没有它的话，Inherit 只能退化成「第一个已装插件」——
+// 用户装了多个刮削器时，继承哪一个是不确定的（依赖加载顺序）。
+class ScraperDefaults {
+public:
+    // 读取默认源标识；空串表示未设置。
+    static std::string getDefaultSource();
+    // 写入并持久化（空串 = 清除）。
+    static void setDefaultSource(const std::string& id);
+};
+
 // 该目录最终使用哪个插件；返回 false 表示不刮削。
 //   · UseSource 直接返回 source_id
 //   · Inherit 返回 default_source_id

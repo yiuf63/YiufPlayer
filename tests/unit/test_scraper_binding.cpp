@@ -10,6 +10,8 @@
 #include "model/scraper_binding.hpp"
 #include "test_framework.hpp"
 
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 
 using namespace muvik;
@@ -115,5 +117,51 @@ int main() {
         CHECK_TRUE(shouldScrape(b, true), "旧文件目录照常刮削（不静默关闭）");
     }
 
+    TEST_BEGIN("全局默认源 / 持久化往返");
+    {
+        setenv("XDG_CONFIG_HOME", "/tmp/muvik_test_scraper_conf", 1);
+        std::filesystem::remove_all("/tmp/muvik_test_scraper_conf");
+
+        CHECK_EQ(ScraperDefaults::getDefaultSource(), std::string(""),
+                 "未设置时为空");
+
+        ScraperDefaults::setDefaultSource("/plugins/tmdb.dylib");
+        CHECK_EQ(ScraperDefaults::getDefaultSource(),
+                 std::string("/plugins/tmdb.dylib"), "读回同一个值");
+
+        // 清除：写空应当把键删掉，而不是留一个 "default_source="
+        ScraperDefaults::setDefaultSource("");
+        CHECK_EQ(ScraperDefaults::getDefaultSource(), std::string(""),
+                 "空值等于清除");
+    }
+
+    TEST_BEGIN("全局默认源 / 与目录绑定的合成");
+    {
+        setenv("XDG_CONFIG_HOME", "/tmp/muvik_test_scraper_conf", 1);
+        ScraperDefaults::setDefaultSource("/plugins/default.dylib");
+
+        // Inherit 的目录应当用全局默认
+        ScraperBinding inherit;
+        std::string out;
+        CHECK_TRUE(resolveScraperSource(inherit, ScraperDefaults::getDefaultSource(), out),
+                   "Inherit 能解析出源");
+        CHECK_EQ(out, std::string("/plugins/default.dylib"), "用的是全局默认");
+
+        // 目录指定的应当覆盖默认
+        ScraperBinding use;
+        use.mode = ScraperBinding::Mode::UseSource;
+        use.source_id = "/plugins/other.dylib";
+        CHECK_TRUE(resolveScraperSource(use, ScraperDefaults::getDefaultSource(), out),
+                   "UseSource 能解析");
+        CHECK_EQ(out, std::string("/plugins/other.dylib"), "目录指定优先于默认");
+
+        // 目录关闭时，即使有默认也不刮
+        ScraperBinding off;
+        off.mode = ScraperBinding::Mode::Off;
+        CHECK_TRUE(!resolveScraperSource(off, ScraperDefaults::getDefaultSource(), out),
+                   "Off 优先于默认");
+    }
+
+    std::filesystem::remove_all("/tmp/muvik_test_scraper_conf");
     TEST_SUMMARY();
 }

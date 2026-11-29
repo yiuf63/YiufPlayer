@@ -1,6 +1,11 @@
 #include "model/scraper_binding.hpp"
 
 #include <string>
+#include <vector>
+
+#include <fstream>
+
+#include "utils/app_paths.hpp"
 
 namespace muvik {
 
@@ -46,6 +51,49 @@ ScraperBinding decodeBinding(const std::string& raw) {
     // 一个手抖写坏的字符不应该把整个目录的刮削关掉（那更难发现）。
     b.mode = ScraperBinding::Mode::Inherit;
     return b;
+}
+
+namespace {
+
+// 配置文件只有一行 key=value，不值得为它引 JSON。
+std::string confPath() { return AppPaths::configFile("scraper.conf"); }
+
+} // namespace
+
+std::string ScraperDefaults::getDefaultSource() {
+    std::ifstream in(confPath());
+    if (!in.is_open()) return {};
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        if (line.substr(0, eq) == "default_source") return line.substr(eq + 1);
+    }
+    return {};
+}
+
+void ScraperDefaults::setDefaultSource(const std::string& id) {
+    AppPaths::ensureDir(AppPaths::configDir());
+
+    // 先读后写：scraper.conf 将来可能还有别的键，
+    // 整文件覆写会把它们抹掉。
+    std::vector<std::string> keep;
+    {
+        std::ifstream in(confPath());
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            if (line.rfind("default_source=", 0) == 0) continue;
+            keep.push_back(line);
+        }
+    }
+    if (!id.empty()) keep.push_back("default_source=" + id);
+
+    std::ofstream out(confPath(), std::ios::trunc);
+    if (!out.is_open()) return;
+    out << "# Muvik 刮削设置\n";
+    for (const auto& l : keep) out << l << '\n';
 }
 
 bool shouldScrape(const ScraperBinding& b, bool global_enabled) {

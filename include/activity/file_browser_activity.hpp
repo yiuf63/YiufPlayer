@@ -113,6 +113,11 @@ private:
     // 目录级刮削源设置（继承 / 关闭 / 指定某插件）。
     void showFolderScraperDialog(const std::string& path);
 
+    // 全局默认刮削源的选择对话框。
+    // 放在 cpp 后半部实现：它依赖 SelectionOption（定义在设置页之后）。
+    void showDefaultScraperDialog();
+    void refreshDefaultScraperRow();
+
     void showScrapePreview(const std::string& file_path,
                            const std::string& display_name,
                            const ScrapeDetail& detail);
@@ -196,6 +201,8 @@ private:
     // 于是「从文件夹返回」落在某个最近添加的行上，而不是原来那张目录卡。
     // 实测就是这个现象。
     std::string pending_focus_identity_;
+    // 设置页里「默认刮削源」那一行，改完后就地刷新标题用。
+    class MediaCell* default_scraper_row_ = nullptr;
     // 本次渲染是不是「换层」引发的（与上面配对，标记一次性的换层渲染）。
     bool focus_layer_changed_ = false;
     // 本次运行中已经为哪些「空文件夹」触发过扫描。
