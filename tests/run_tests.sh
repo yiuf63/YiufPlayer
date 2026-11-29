@@ -77,6 +77,7 @@ TESTS=(
     "media_name_parser|tests/unit/test_media_name_parser.cpp|src/utils/media_name_parser.cpp|"
     "scene_tile|tests/unit/test_scene_tile.cpp||$BOREALIS_INC"
     "setup_selection|tests/unit/test_setup_selection.cpp||"
+    "scraper_binding|tests/unit/test_scraper_binding.cpp|src/model/scraper_binding.cpp|"
     "font_scale|tests/unit/test_font_scale.cpp|src/utils/font_scale.cpp src/ui/design.cpp src/theme/muvik_theme.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/i18n.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
     "library_view_options|tests/unit/test_library_view_options.cpp|src/model/library_view_options.cpp src/utils/playback_history.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-DTESTING_WITHOUT_BOREALIS"
     "metadata_store|tests/unit/test_metadata_store.cpp|src/model/metadata_store.cpp src/utils/app_paths.cpp|"

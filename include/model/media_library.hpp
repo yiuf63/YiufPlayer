@@ -23,6 +23,9 @@ struct MediaLibraryFolder {
     std::string display_name; // 展示名
     bool recursive = true;    // 是否递归扫描子目录
     int64_t added_at = 0;     // 加入时间戳
+    // 目录级刮削策略（见 model/scraper_binding.hpp）。
+    // 默认 Inherit，与旧文件的语义一致。
+    std::string scraper_binding_raw;
 };
 
 // 媒体库：管理用户添加的文件夹，缓存扫描结果并持久化。
@@ -41,6 +44,13 @@ public:
     bool removeFolder(const std::string& path);
     // 获取全部文件夹
     std::vector<MediaLibraryFolder> getFolders() const;
+
+    // 设置某个目录的刮削策略（编码后的字符串，见 model/scraper_binding.hpp）。
+    // 返回 false 表示该目录不在库里。调用方负责 save()。
+    //
+    // 只改这一个字段：目录的 path / display_name / added_at 不能因为
+    // 改刮削设置而被动过 —— 尤其 added_at 影响「最近添加」的顺序。
+    bool setFolderScraperBinding(const std::string& path, const std::string& raw);
     // 某个路径是否已在库中
     bool hasFolder(const std::string& path) const;
 

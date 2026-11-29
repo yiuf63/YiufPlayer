@@ -40,6 +40,7 @@
 #include "activity/series_activity.hpp"
 #include "model/library_view_options.hpp"
 #include "model/setup_selection.hpp"
+#include "model/scraper_binding.hpp"
 #include "model/network_source.hpp"
 #include "activity/network_browser_activity.hpp"
 #include "utils/webdav_client.hpp"
@@ -2866,11 +2867,74 @@ void FileBrowserActivity::startLibraryScan() {
     }).detach();
 }
 
+void FileBrowserActivity::showFolderScraperDialog(const std::string& path) {
+    // 找到当前绑定，用于标出「当前选中」
+    std::string current_raw;
+    for (const auto& f : MediaLibrary::getInstance().getFolders()) {
+        if (f.path == path) { current_raw = f.scraper_binding_raw; break; }
+    }
+    const auto cur = decodeBinding(current_raw);
+
+    std::vector<SelectionOption> opts;
+
+    SelectionOption inherit;
+    inherit.id = "__inherit__";
+    inherit.title = i18n::tr("scraper.inherit", "跟随默认");
+    inherit.subtitle = i18n::tr("scraper.inherit_desc", "使用设置页里的默认刮削源");
+    inherit.icon = ui::Icon::Sliders;
+    inherit.is_selected = (cur.mode == ScraperBinding::Mode::Inherit);
+    opts.push_back(std::move(inherit));
+
+    SelectionOption off;
+    off.id = "__off__";
+    off.title = i18n::tr("scraper.off", "关闭刮削");
+    off.subtitle = i18n::tr("scraper.off_desc", "适合游戏录屏、素材等不需要资料片的目录");
+    off.icon = ui::Icon::Close;
+    off.is_selected = (cur.mode == ScraperBinding::Mode::Off);
+    opts.push_back(std::move(off));
+
+    // 列出所有已装的刮削器
+    for (const auto& p : PluginManager::getInstance().getScraperPluginPaths()) {
+        SelectionOption o;
+        o.id = "src:" + p;
+        // 用路径最后一段做显示名（插件 id 通常是文件名）
+        o.title = std::filesystem::path(p).stem().string();
+        o.subtitle = p;
+        o.icon = ui::Icon::Plugin;
+        o.is_selected = (cur.mode == ScraperBinding::Mode::UseSource && cur.source_id == p);
+        opts.push_back(std::move(o));
+    }
+
+    showSelectionDialog(
+        i18n::tr("scraper.folder_title", "该目录的刮削源"),
+        opts,
+        [this, path](const std::string& choice) {
+            ScraperBinding b;
+            if (choice == "__inherit__") {
+                b.mode = ScraperBinding::Mode::Inherit;
+            } else if (choice == "__off__") {
+                b.mode = ScraperBinding::Mode::Off;
+            } else if (choice.rfind("src:", 0) == 0) {
+                b.mode = ScraperBinding::Mode::UseSource;
+                b.source_id = choice.substr(4);
+            }
+            const std::string raw = encodeBinding(b);
+            if (MediaLibrary::getInstance().setFolderScraperBinding(path, raw)) {
+                MediaLibrary::getInstance().save();
+                brls::Application::notify(i18n::tr("scraper.folder_saved", "该目录的刮削设置已保存"));
+            }
+            return;
+        });
+}
+
 void FileBrowserActivity::showFolderOptions(const std::string& path, const std::string& name) {
     brls::Dialog* dialog = new brls::Dialog(i18n::tr("library.folder_options_title", "媒体文件夹：") + name + "\n" + path);
     dialog->addButton(i18n::tr("common.cancel", "取消"), []() {});
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
+    dialog->addButton(i18n::tr("library.scraper_setting", "刮削设置"), [this, path]() {
+        showFolderScraperDialog(path);
+    });
     dialog->addButton(i18n::tr("library.remove_folder", "移除该文件夹"), [this, alive, path]() {
         if (MediaLibrary::getInstance().removeFolder(path)) {
             MediaLibrary::getInstance().save();

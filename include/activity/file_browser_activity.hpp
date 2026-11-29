@@ -110,6 +110,9 @@ private:
     void scrapeItem(const std::string& path, const std::string& filename);
 
     // 刮削的最终确认对话框：列出将要写入的字段，取消时不改任何数据。
+    // 目录级刮削源设置（继承 / 关闭 / 指定某插件）。
+    void showFolderScraperDialog(const std::string& path);
+
     void showScrapePreview(const std::string& file_path,
                            const std::string& display_name,
                            const ScrapeDetail& detail);

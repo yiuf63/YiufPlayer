@@ -123,6 +123,18 @@ bool MediaLibrary::removeFolder(const std::string& path) {
     return true;
 }
 
+bool MediaLibrary::setFolderScraperBinding(const std::string& path,
+                                           const std::string& raw) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& f : folders_) {
+        if (f.path == path) {
+            f.scraper_binding_raw = raw;
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<MediaLibraryFolder> MediaLibrary::getFolders() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return folders_;
@@ -406,6 +418,9 @@ void MediaLibrary::load() {
                 folder.display_name = f[1];
                 folder.recursive = (f[2] != "0");
                 try { folder.added_at = std::stoll(f[3]); } catch (...) { folder.added_at = 0; }
+                // 第 5 列（可选）：目录级刮削策略。旧文件没有这一列，
+                // 保持空串 = Inherit，行为与升级前完全一致。
+                if (f.size() >= 5) folder.scraper_binding_raw = f[4];
                 folders_.push_back(folder);
             }
         }
@@ -503,11 +518,12 @@ void MediaLibrary::save() const {
         std::ofstream out(librariesFilePath(), std::ios::trunc);
         if (out.is_open()) {
             out << "# Muvik media libraries v1\n";
-            out << "# path|display_name|recursive|added_at\n";
+            out << "# path|display_name|recursive|added_at|scraper_binding\n";
             for (const auto& f : folders_) {
                 writePipeLine(out, {f.path, f.display_name,
                                     f.recursive ? "1" : "0",
-                                    std::to_string(f.added_at)});
+                                    std::to_string(f.added_at),
+                                    f.scraper_binding_raw});
             }
         }
 
