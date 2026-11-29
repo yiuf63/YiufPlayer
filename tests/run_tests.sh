@@ -19,7 +19,28 @@ cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
 BUILD_DIR="$ROOT/.build-tests"
 CXX="${CXX:-c++}"
-CXXFLAGS="-std=c++17 -I$ROOT/include -I$ROOT/tests -isystem $ROOT/external/borealis/library/include/borealis/extern -O1"
+# 外部追加的 flag（例如 macOS 上指定 -isysroot）。原实现无条件覆盖 CXXFLAGS，
+# 传进来会被丢掉 —— 表现为「明明设了 sysroot 还是找不到 <string>」。
+EXTRA_CXXFLAGS="${CXXFLAGS:-}"
+CXXFLAGS="-std=c++17 -I$ROOT/include -I$ROOT/tests -isystem $ROOT/external/borealis/library/include/borealis/extern -O1 $EXTRA_CXXFLAGS"
+
+# macOS：若系统 clang 因 Xcode 许可协议不可用，自动退到 CommandLineTools
+# 并显式给出 sysroot。
+#
+# 为什么需要这段：`/usr/bin/clang++` 与 `/usr/bin/make` 在未同意 Xcode
+# 许可时都会直接报错退出，而报错**不以 "error:" 开头** ——
+# 用 `| grep -c error:` 判成功会得到 0，看起来像构建通过了。
+# 实测因此用旧二进制测了一整轮，结论全错。
+if [ "$(uname)" = "Darwin" ] && [ -z "$EXTRA_CXXFLAGS" ]; then
+    CLT="/Library/Developer/CommandLineTools"
+    if [ -x "$CLT/usr/bin/clang++" ] && [ -d "$CLT/SDKs" ]; then
+        SDK="$CLT/SDKs/MacOSX.sdk"
+        if [ -d "$SDK" ]; then
+            CXX="$CLT/usr/bin/clang++"
+            CXXFLAGS="$CXXFLAGS -isysroot $SDK"
+        fi
+    fi
+fi
 FILTER=""
 VERBOSE=0
 

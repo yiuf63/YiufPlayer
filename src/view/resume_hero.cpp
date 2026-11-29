@@ -125,7 +125,8 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         const std::string title = spec_.title.empty() ? spec_.item.name : spec_.title;
         const float titleMaxW = width - pad * 2;
         ui::textClipped(vg, x + pad, ty, ui::font::display(), pal.text,
-                        NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, title, titleMaxW);
+                        NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, title, titleMaxW,
+                        ui::Weight::Strong);
 
         // 副标题一行：集号 · 状态
         std::string sub;
@@ -176,7 +177,8 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         const std::string title = spec_.title.empty() ? spec_.item.name : spec_.title;
         ui::textClipped(vg, tx, y + height * 0.5f - 4.0f, ui::font::title(),
-                        pal.text, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, title, tw);
+                        pal.text, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, title, tw,
+                        ui::Weight::Strong);
 
         std::string sub;
         const std::string ep = episodeLabel(spec_);

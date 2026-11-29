@@ -86,7 +86,8 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
     const float tx = cx + 12.0f;
     const float maxW = cw - 24.0f;
     ui::textClipped(vg, tx, cy + thumbH + 20.0f, ui::font::body(), focused ? ui::hex(0xFFFFFF) : pal.text,
-                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, maxW);
+                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, maxW,
+                    ui::Weight::Strong);
     ui::textClipped(vg, tx, cy + thumbH + 39.0f, ui::font::caption(), focused ? pal.text : pal.textMute,
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, maxW);
 

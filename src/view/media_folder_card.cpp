@@ -124,7 +124,8 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     const float tx = cx + 12.0f;
     const float maxW = cw - 24.0f;
     ui::textClipped(vg, tx, cy + thumbH + 22.0f, ui::font::body(), focused ? ui::hex(0xFFFFFF) : pal.text,
-                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name_, maxW);
+                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name_, maxW,
+                    ui::Weight::Strong);
 
     std::string sub;
     if (videos_ > 0) sub += std::to_string(videos_) + " " + i18n::tr("common.videos", "视频");

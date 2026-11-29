@@ -187,7 +187,7 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         ui::textClipped(vg, text_x, title_y,
                         ui::font::body(), ui::mix(pal.text, ui::hex(0xFFFFFF), fa),
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
-                        title_, text_max);
+                        title_, text_max, ui::Weight::Strong);
     }
     if (has_subtitle) {
         ui::textClipped(vg, text_x, y + height * 0.5f + (has_progress ? 12.0f : 14.0f),

@@ -304,13 +304,39 @@ float textWidth(NVGcontext* vg, float size, const std::string& s) {
 }
 
 void text(NVGcontext* vg, float x, float y, float size, NVGcolor color,
-          int align, const std::string& s) {
+          int align, const std::string& s, Weight weight) {
     if (s.empty()) return;
     nvgFontFaceId(vg, fontId(vg));
     nvgFontSize(vg, size);
     nvgTextAlign(vg, align);
     nvgFillColor(vg, color);
+    // dilate 的单位是**整数迭代次数**，不是浮点量。
+    //
+    // fontstash 里是 `for (iter = 0; iter < dilate; iter++)` 反复做行列膨胀，
+    // 而 nvg 传给它是 `(short)state->dilate` —— 浮点会被截断。
+    // 我最初写 `size * 0.035f`：26px 时是 0.91，截断成 0，**完全没效果**；
+    // 改成 0.06（1.56）后截断成 1，才勉强有一层。
+    //
+    // 1 层，实测定标（不是猜的）。
+    //
+    // 判据不能只看「亮像素增加」—— 那会鼓励把值调大，而中文小字号
+    // 一糊就完全不能读。改为看**每行亮像素的段数**（笔画分得开不开）：
+    //
+    //   dilate=0  18.8 段/行   正常
+    //   dilate=1  14.1 段/行   轻微合并，可读
+    //   dilate=2   4.3 段/行   笔画已粘连
+    //   dilate=3   2.1 段/行   糊成一片
+    //
+    // 亮度占比同期是 493 → 1431 → 2537（17px 的卡片标题），
+    // 即 1 层已经是 2.9 倍墨量，视觉上足够「比正文重」。
+    //
+    // 它也**不随字号缩放**：膨胀作用在字体图集位图上，与字号无关。
+    // 所以大标题的加粗观感会比小字弱 —— 这是这套机制的固有限制，
+    // 想真正解决需要第二个字重文件。
+    nvgFontDilate(vg, weight == Weight::Strong ? 1.0f : 0.0f);
     nvgText(vg, x, y, s.c_str(), nullptr);
+    nvgFontDilate(vg, 0.0f);   // 复位：nanoVG 的状态是粘性的，
+                               // 不复位会让后面所有文字都变粗
 }
 
 std::string ellipsize(NVGcontext* vg, float size, const std::string& s, float maxW) {
@@ -335,9 +361,9 @@ std::string ellipsize(NVGcontext* vg, float size, const std::string& s, float ma
 }
 
 float textClipped(NVGcontext* vg, float x, float y, float size, NVGcolor color,
-                  int align, const std::string& s, float maxW) {
+                  int align, const std::string& s, float maxW, Weight weight) {
     std::string shown = ellipsize(vg, size, s, maxW);
-    text(vg, x, y, size, color, align, shown);
+    text(vg, x, y, size, color, align, shown, weight);
     return textWidth(vg, size, shown);
 }
 

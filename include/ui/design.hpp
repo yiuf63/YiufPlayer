@@ -151,13 +151,31 @@ void drawFocusGlow(NVGcontext* vg, float x, float y, float w, float h, float r,
 // 所有文字绘制都走这里：统一字体、统一对齐语义，避免漏设字体导致整块空白
 // （历史 bug：nvgFontFace("sans") 未注册，文字全部不绘制）。
 float textWidth(NVGcontext* vg, float size, const std::string& s);
+// 字重档位。
+//
+// 项目自带的中文字体（Adobe/Noto Source，OFL 1.1）**只有一个字重**
+// （usWeightClass=400，非可变字体）。没有第二个字重文件，标题就做不出
+// 「比正文重」的层次 —— 设计稿靠字重区分，这里只能靠字号。
+//
+// 解法是 nanoVG 的 `nvgFontDilate`：它在字体图集层面把字形位图膨胀，
+// 得到视觉加粗（fontstash 的 fons__dilate()，真实生效，不是描边叠画）。
+// 好处是不用重新打包字体、不增加分发体积，也不涉及字体授权。
+//
+// 只有两档：常规 / 强调。再多会让人怀疑「为什么这行比那行粗一点」，
+// 而字重层次的意义是**明确区分层级**，不是调参数。
+enum class Weight {
+    Regular,   // 正文字重
+    Strong,    // 标题、当前选中项、需要强调的数字
+};
+
 void text(NVGcontext* vg, float x, float y, float size, NVGcolor color,
-          int align, const std::string& s);
+          int align, const std::string& s, Weight weight = Weight::Regular);
 // 超宽时截断并补省略号（按 UTF-8 码点裁剪，不会切出半个汉字）。
 std::string ellipsize(NVGcontext* vg, float size, const std::string& s, float maxW);
 // 绘制并返回实际占用宽度。
 float textClipped(NVGcontext* vg, float x, float y, float size, NVGcolor color,
-                  int align, const std::string& s, float maxW);
+                  int align, const std::string& s, float maxW,
+                  Weight weight = Weight::Regular);
 
 // ── 等宽数字（Tabular Figures）──────────────────────────────────────────
 // 时间与倒计时专用：所有数字按固定字间距槽位排版，
