@@ -45,13 +45,19 @@ constexpr NVGcolor c8(unsigned r, unsigned g, unsigned b, float a = 1.0f) {
 //
 // bg 比 --bg 再深一档：设计稿的页面底靠径向渐变叠出来，本项目是纯色平铺，
 // 直接取 #152431 会让整屏偏亮、卡片贴不住底。取 #0c1a27（同一色阶的下两档）。
+// 影院深蓝 v2 —— 对齐设计稿的「深底 + 高对比悬浮卡片」。
+//
+// 与 v1 的差异：整体下压一档（bg #0C1A27 → #090F1B），
+// 使卡片与背景的分离靠**亮度差**而不是靠描边，观感更「沉」。
+// 这一点在设计稿上很明显：它的背景几乎接近黑，卡片才是可见的形体，
+// 而 v1 是背景和卡片都浮在中间灰调上，层次不清。
 constexpr Palette kDark = {
-    /* bg            */ c8(0x0C, 0x1A, 0x27),
-    /* surface       */ c8(0x15, 0x24, 0x31),
-    /* surfaceRaised */ c8(0x22, 0x35, 0x45),
-    /* surfaceSunken */ c8(0x2B, 0x41, 0x53),
-    /* outline       */ c8(0x30, 0x49, 0x5A),
-    /* outlineStrong */ c8(0x40, 0x56, 0x68),
+    /* bg            */ c8(0x09, 0x0F, 0x1B),
+    /* surface       */ c8(0x11, 0x1D, 0x2D),
+    /* surfaceRaised */ c8(0x1B, 0x2C, 0x40),
+    /* surfaceSunken */ c8(0x24, 0x39, 0x51),
+    /* outline       */ c8(0x28, 0x3C, 0x52),
+    /* outlineStrong */ c8(0x3A, 0x55, 0x72),
     /* text          */ c8(0xF1, 0xF6, 0xFA),
     /* textDim       */ c8(0xB5, 0xC9, 0xD8),
     /* textMute      */ c8(0x69, 0x87, 0x9C),

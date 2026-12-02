@@ -29,6 +29,7 @@
 #include "view/now_playing_bar.hpp"
 #include "activity/now_playing_activity.hpp"
 #include "view/media_cell.hpp"
+#include "view/status_strip_view.hpp"
 #include "view/media_folder_card.hpp"
 #include "view/media_grid_card.hpp"
 #include "view/media_thumb.hpp"
@@ -351,6 +352,17 @@ brls::View* FileBrowserActivity::createContentView() {
 
     frame_ = new brls::AppletFrame(tab_frame_);
     frame_->setTitle("Yiuf Player");
+
+    // 顶栏右侧补上时间 / 电量。
+    // 掌机上这两项是用户唯一能确认「还有多少电、几点了」的地方，
+    // 而它们在任何页面都需要可见。
+    if (auto* header = frame_->getHeader()) {
+        auto* status = new view::StatusStripView();
+        status->setGrow(0.0f);
+        // 用 RIGHT 对齐塞进 header：header 是横向 Box，
+        // 标题 Label 会自动 grow 吃掉左侧空间。
+        header->addView(status);
+    }
     frame_->setIcon(BRLS_ASSET("icon/icon.png"));
 
     // 手柄设置/菜单键 (BUTTON_START / ☰)：直接切换到「设置」标签页，而不是闪退
