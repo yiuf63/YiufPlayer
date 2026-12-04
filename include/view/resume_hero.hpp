@@ -46,11 +46,13 @@ class ResumeHero : public brls::Box {
 public:
     // 有封面时的整卡高度。无图时会自动降到 COMPACT_H。
     //
-    // 208 → 176：首屏一共 800px（1280×800 下扣掉顶栏 92 + 底栏 64 后
-    // 只剩 644px），208 的续播块 + 搜索栏 + 段标题之后，目录卡只能露出
-    // 一半、「最近添加」完全看不到 —— 实测首屏只有 4 条内容带。
-    // 176 仍然能放下 16:9 缩略图 + 两行文字，同时给下方多让出 32px。
-    static constexpr float HEIGHT = 176.0f;
+    // 尺寸演进：208 → 176 → 192。
+    //
+    // 208：首屏只剩 4 条内容带，目录卡露一半、「最近添加」在屏幕外。
+    // 176：下方多露 32px，但实测缩略图占满后文字区太挤 ——
+    //      副标题紧贴片名，渐变也没铺够，可读性反而下降。
+    // 192：折中。既让「最近添加」进首屏，又给两行文字留出呼吸。
+    static constexpr float HEIGHT = 192.0f;
     static constexpr float COMPACT_H = 96.0f;
 
     explicit ResumeHero(ResumeHeroSpec spec);

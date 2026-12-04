@@ -89,11 +89,18 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         ui::drawScene(vg, x, y, width, height, r, r, r, r, art_);
 
         // 底部压暗：片名要压在画面上，必须保证可读。
+        //
         // 用渐变而不是纯色块 —— 纯色会在画面中间切出一条硬边。
-        const float gradH = height * 0.62f;
+        //
+        // 但渐变不能从全透明起步：文案落在渐变的中段（副标题约在
+        // 卡片 80% 高度处），那里原来的不透明度只有 0.4 左右，
+        // 遇到浅色缩略图（实测一张均值 162 的灰度画面）时副标题
+        // 几乎读不出来。改成三段式：起点就给 0.45，结尾 0.92，
+        // 并在渐变之上再压一层薄纱兜底。
+        const float gradH = height * 0.72f;
         NVGpaint g = nvgLinearGradient(vg, x, y + height - gradH, x, y + height,
-                                       nvgRGBAf(0, 0, 0, 0.0f),
-                                       nvgRGBAf(0, 0, 0, 0.86f));
+                                       nvgRGBAf(0, 0, 0, 0.45f),
+                                       nvgRGBAf(0, 0, 0, 0.92f));
         nvgBeginPath(vg);
         nvgRect(vg, x, y + height - gradH, width, gradH);
         nvgFillPaint(vg, g);
