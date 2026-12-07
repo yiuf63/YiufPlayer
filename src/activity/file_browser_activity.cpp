@@ -4,7 +4,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
+#include <sstream>
 #include <functional>
 #include <memory>
 #include <set>
@@ -26,6 +28,7 @@
 #include "activity/plugin_manager_activity.hpp"
 #include "activity/plugin_browser_activity.hpp"
 #include "model/metadata_store.hpp"
+#include "model/nfo_parser.hpp"
 #include "view/now_playing_bar.hpp"
 #include "activity/now_playing_activity.hpp"
 #include "view/media_cell.hpp"
@@ -2975,7 +2978,7 @@ void FileBrowserActivity::showFolderScraperDialog(const std::string& path) {
     showSelectionDialog(
         i18n::tr("scraper.folder_title", "该目录的刮削源"),
         opts,
-        [this, path](const std::string& choice) {
+        [path](const std::string& choice) {
             ScraperBinding b;
             if (choice == "__inherit__") {
                 b.mode = ScraperBinding::Mode::Inherit;
@@ -3167,7 +3170,94 @@ void FileBrowserActivity::navigateUp() {
 // 刮削
 // ---------------------------------------------------------------------------
 
+// 尝试用本地文件（NFO + 同目录海报）填充元数据。
+//
+// 返回 true 表示**已经处理完毕**（成功写入或用户取消），调用方不应再走在线流程。
+// 返回 false 表示本地什么都没有，交给在线刮削。
+//
+// 为什么本地优先：
+//   · 零网络、零第三方 API 约束
+//   · 片源通常自带 NFO（PT / 资源站下载的多数带）
+//   · 中文环境下 NFO 里的中文片名比 TMDB 搜索更准
+bool FileBrowserActivity::tryScrapeFromLocal(const std::string& path,
+                                             const std::string& filename) {
+    const std::string nfo_path = findNfoFor(path);
+    const std::string poster = findLocalPoster(path);
+    const std::string fanart = findLocalFanart(path);
+
+    // 三样都没有 → 交给在线
+    if (nfo_path.empty() && poster.empty() && fanart.empty()) return false;
+
+    MediaMetadata meta;
+    meta.path = path;
+    meta.updated_at = static_cast<int64_t>(std::time(nullptr));
+
+    bool from_nfo = false;
+    if (!nfo_path.empty()) {
+        std::ifstream in(nfo_path, std::ios::binary);
+        if (in.is_open()) {
+            std::stringstream ss;
+            ss << in.rdbuf();
+            NfoMetadata nfo;
+            std::string err;
+            if (parseNfo(ss.str(), nfo, &err)) {
+                from_nfo = true;
+                meta.title = nfo.title;
+                meta.overview = nfo.plot;
+                meta.release_date = nfo.release_date;
+                meta.genres = nfo.genreString();
+                meta.rating = nfo.rating;
+                meta.runtime_minutes = nfo.runtime_minutes;
+                // NFO 里可能给的是绝对路径或远程 URL；本地文件优先用同目录图片
+                if (!nfo.poster.empty()) meta.poster_url = nfo.poster;
+                if (!nfo.fanart.empty()) meta.backdrop_url = nfo.fanart;
+            }
+        }
+    }
+
+    // 同目录图片覆盖 NFO 里的引用 —— 本地文件更可靠，
+    // 而且 NFO 里写的常常是远程 URL（离线时就失效了）。
+    if (!poster.empty()) meta.poster_url = poster;
+    if (!fanart.empty()) meta.backdrop_url = fanart;
+
+    // 片名兜底：NFO 没写 title 时用文件名（与列表展示保持一致）
+    if (meta.title.empty()) {
+        std::string q;
+        int64_t y = 0;
+        MediaNameParser::parse(filename, q, y);
+        meta.title = q.empty() ? filename : q;
+    }
+
+    meta.scraper_id = "local-nfo";
+
+    const std::string source = from_nfo ? nfo_path : poster;
+
+    brls::Dialog* d = new brls::Dialog(
+        i18n::tr("scraper.local_found", "发现本地元数据：\n\n") + source +
+        i18n::tr("scraper.local_confirm", "\n\n将从该文件读取片名、简介与海报。"));
+    d->addButton(i18n::tr("common.cancel", "取消"), []() {});
+    d->addButton(i18n::tr("common.confirm", "使用本地元数据"),
+                 [this, meta]() {
+                     MetadataStore::getInstance().put(meta);
+                     MetadataStore::getInstance().save();
+                     brls::Application::notify(
+                         i18n::tr("scraper.saved", "已保存影片信息"));
+                     this->refresh();
+                 });
+    d->open();
+    return true;
+}
+
 void FileBrowserActivity::scrapeItem(const std::string& path, const std::string& filename) {
+    // ── 第一步：本地元数据优先 ──
+    //
+    // 这是 Kodi / Jellyfin 的通行做法，也是本项目此前完全缺失的一块：
+    // 片源旁边通常已经躺着 .nfo 和 poster.jpg，直接读就不用联网，
+    // 也不受第三方 API（TMDB 需 Key、大陆不可达）的任何约束。
+    //
+    // 只有本地找不到时才走下面的在线插件流程。
+    if (tryScrapeFromLocal(path, filename)) return;
+
     auto scraper_paths = PluginManager::getInstance().getScraperPluginPaths();
     if (scraper_paths.empty()) {
         brls::Dialog* d = new brls::Dialog(

@@ -109,6 +109,10 @@ private:
     // 对单个媒体文件执行刮削，并展示结果供用户确认
     void scrapeItem(const std::string& path, const std::string& filename);
 
+    // 本地元数据优先：找到 NFO / 同目录海报就直接用，不联网。
+    // 返回 true = 已处理（不应再走在线刮削）。
+    bool tryScrapeFromLocal(const std::string& path, const std::string& filename);
+
     // 刮削的最终确认对话框：列出将要写入的字段，取消时不改任何数据。
     // 目录级刮削源设置（继承 / 关闭 / 指定某插件）。
     void showFolderScraperDialog(const std::string& path);
