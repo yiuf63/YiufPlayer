@@ -31,9 +31,11 @@ public:
     void setActive(bool active);
     // 右侧一个 > 箭头，表示「点了会展开一个面板」
     void setChevron(bool show);
+
     // 紧凑档：菜单里的选项用（高 34、内边距更小）
     void setCompact(bool compact);
 
+private:
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override;
 

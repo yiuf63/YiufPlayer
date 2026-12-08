@@ -25,7 +25,12 @@ float measureWidth(float size, const std::string& s) {
     NVGcontext* vg = brls::Application::getNVGContext();
     if (!vg) return s.size() * size * 0.75f * 1.15f;
     const float w = ui::textWidth(vg, size, s);
-    return w > 0.0f ? w + 2.0f : s.size() * size * 0.75f;
+    // 余量 2px 太紧，实测踩坑：
+    //   1280 宽时实测文字 106px，按钮内可用 108px，刚好放下；
+    //   640  宽时同一串文字实测变成 110px（同一逻辑字号，但整屏等比
+    //   缩放后 nanoVG 的亚像素栅格化结果不同），超出 2px 被截成「按文件夹 · …」。
+    // 留 8px 让这类抖动不影响可读性 —— 按钮总宽增加 6px，观感无感。
+    return w > 0.0f ? w + 8.0f : s.size() * size * 0.75f;
 }
 
 } // namespace
@@ -39,6 +44,7 @@ float ToolButton::widthFor(const std::string& text, ui::Icon icon, bool chevron,
     if (chevron) w += 6.0f + 11.0f;
     return w;
 }
+
 
 ToolButton::ToolButton(std::string text, ui::Icon icon, float fontSize)
     : text_(std::move(text)), icon_(icon), font_size_(fontSize) {
