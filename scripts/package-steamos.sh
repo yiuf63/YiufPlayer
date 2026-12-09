@@ -157,13 +157,18 @@ READMEEOF
 cp scripts/add_to_steam.py "$STAGE/" 2>/dev/null || true
 
 echo "=== 4/4 打包 ==="
-# 必须 COPYFILE_DISABLE=1：macOS 的 tar 会把 extended attributes 写进
-# 归档，Linux 解压时变成一堆 `._filename` 旁文件。实测后果很直接 ——
-# 资源目录里多出 `._scroll.json` 之类的文件，程序按 *.json 遍历时
-# 读到空内容，日志刷一屏 json parse error。
+# 这个包是要送到 Linux 的，所以必须在打包侧就把 macOS 的 extended
+# attributes 清干净。三个 flag 各管一件事，缺一不可：
 #
-# 这个包是要送到 Linux 的，所以必须在打包侧解决，不能靠解压时过滤。
-COPYFILE_DISABLE=1 tar -czf "$TARBALL" -C dist \
+#   COPYFILE_DISABLE=1  → 不生成 `._filename` 旁文件（资源目录里出现
+#                         `._scroll.json` 这类空文件时，程序按 *.json
+#                         遍历会刷一屏 json parse error）
+#   --no-xattrs         → 不写入 `LIBARCHIVE.xattr.com.apple.provenance`
+#                         这类属性头（实测 font-bold.ttf 带这个属性，
+#                         解包时 GNU tar 报 "Ignoring unknown extended
+#                         header keyword"，很吵且无意义）
+#   --exclude           → 双保险，防止残留在 staging 目录里的垃圾文件
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "$TARBALL" -C dist \
     --exclude='._*' --exclude='.DS_Store' "$(basename "$STAGE")"
 ls -lh "$TARBALL"
 echo
