@@ -173,7 +173,22 @@ int main() {
         auto with = makeVideo("cam_0042.mp4", "/x/cam_0042.mp4", "蓝调时刻");
         auto without = makeVideo("plain.mkv", "/x/plain.mkv");
         CHECK_EQ(with.displayTitle(), std::string("蓝调时刻"), "有刮削标题");
-        CHECK_EQ(without.displayTitle(), std::string("plain.mkv"), "无刮削退回文件名");
+        // 无刮削时退回**去掉扩展名**的文件名。
+        //
+        // 行为变更：视觉评审指出首页显示 "Harbor.S01E08.mkv" 显得廉价
+        //（对比设计稿只显示 "Harbor"）。扩展名对用户没有信息量，
+        // 播放器自己能从文件判断格式。见 media_item.hpp 的 displayTitle()。
+        CHECK_EQ(without.displayTitle(), std::string("plain"), "无刮削退回去扩展名的文件名");
+
+        // 边界：名字里带点但不是扩展名时不能误伤。
+        MediaItem dotted;
+        dotted.name = "S.W.A.T.";       // 结尾的点不是扩展名
+        CHECK_EQ(dotted.displayTitle(), std::string("S.W.A.T."), "结尾的点不算扩展名");
+
+        MediaItem long_ext;
+        long_ext.name = "movie.somethinglong";   // 超过 6 字符，不像扩展名
+        CHECK_EQ(long_ext.displayTitle(), std::string("movie.somethinglong"),
+                 "过长的后缀不当作扩展名");
         CHECK_EQ(with.name, std::string("cam_0042.mp4"),
                  "name 不被覆盖（身份不变）");
     }

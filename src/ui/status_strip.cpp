@@ -208,14 +208,17 @@ void drawStatusStrip(void* vg_raw, float right_x, float y, float height,
         x = bx - 8.0f - tw - 18.0f;
     }
 
-    // **不画时间。**
+    // 时间（设计稿放在右上角，与 Wi-Fi/电量成组）。
     //
-    // 底部栏（BottomBar::updateText）已经显示精确到秒的时间（%H:%M:%S），
-    // 顶栏再画一遍就是同一屏两个时间，观感很乱 —— 实测第一版就是这样，
-    // 顶栏 12:20、底部 12:20:17。
-    //
-    // 顶栏只补底部没有的信息：电量。
-    (void)x;
+    // 历史：第一版顶栏画了时间，但当时底栏也在画（%H:%M:%S），
+    // 同一屏出现两个时间，于是这里被去掉。现在底栏的 time Label
+    // 已经在 FileBrowserActivity 里隐藏，顶栏接管显示。
+    if (!info.clock.empty()) {
+        const float tw = textWidth(vg, font::detail(), info.clock);
+        text(vg, x - tw, cy, font::detail(), pal.text,
+             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, info.clock);
+        x -= tw + 16.0f;
+    }
 }
 
 } // namespace muvik::ui

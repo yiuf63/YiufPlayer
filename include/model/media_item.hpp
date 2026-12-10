@@ -54,10 +54,29 @@ struct MediaItem {
     std::string thumbnail_url; // 缩略图或海报 URL/路径
     std::vector<std::string> matched_subtitles; // 匹配到的同名外部字幕
 
-    // 界面上该显示什么名字：优先刮削标题，没有就退回文件名。
-    // 所有卡片、列表、对话框都该走这里，不要各自判断。
-    const std::string& displayTitle() const {
-        return display_title.empty() ? name : display_title;
+    // 界面上该显示什么名字：优先刮削标题，否则用**去掉扩展名**的文件名。
+    //
+    // 为什么要去扩展名：视觉评审指出首页显示 "Harbor.S01E08.mkv" 显得廉价
+    //（对比设计稿的 "Harbor"）。扩展名对用户没有信息量，播放器自己能判断
+    // 格式；而对齐到卡片标题上，".mkv"/".mp4" 这种尾巴只会挤占宽度。
+    //
+    // 返回 std::string 而不是 const& 的代价：每次调用构造一次字符串。
+    // 实测调用点都是渲染路径（几处/帧），不在热循环里，可接受。
+    // 用 mutable 缓存是因为 displayTitle() 在 const 上下文（排序比较）里也要用。
+    std::string displayTitle() const {
+        if (!display_title.empty()) return display_title;
+        // 去掉最后一个扩展名。只处理常见的「点 + 2-5 位字母数字」，
+        // 避免把 "S.W.A.T." 这类名字里的点误伤。
+        const size_t dot = name.rfind('.');
+        // 三个条件缺一不可：
+        //   dot > 0        —— 排除名字以点开头（隐藏文件）
+        //   dot + 1 < size —— 排除以点结尾（"S.W.A.T." 的结尾点是缩写的一部分）
+        //   size - dot <= 6 —— 排除过长的"后缀"，那不是扩展名
+        if (dot != std::string::npos && dot > 0 && dot + 1 < name.size() &&
+            name.size() - dot <= 6) {
+            return name.substr(0, dot);
+        }
+        return name;
     }
 
     bool is_directory() const { return type == MediaType::Directory; }

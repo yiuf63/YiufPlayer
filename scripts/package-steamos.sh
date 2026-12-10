@@ -12,21 +12,20 @@
 #
 # 产物：dist/yiufplayer-steamos-<arch>-<日期>.tar.gz
 #
-# 两种构建模式，默认选 thin：
-#   thin  (THUMBNAILS=OFF) —— 产物不直接依赖 libav*，只依赖 libmpv。
-#                             这是**给 SteamOS 用的默认值**：Debian 容器里的
-#                             libavcodec.so.59 与 Arch 上 FFmpeg 的 soname 不同，
-#                             直接链接会在 Deck 上启动失败。
-#                             代价：媒体库网格没有视频缩略图，显示占位画面。
-#   full  (THUMBNAILS=ON)  —— 有缩略图，但要求目标机的 FFmpeg soname 与
-#                             构建环境一致。在 SteamOS 上**大概率跑不起来**，
-#                             只在同发行版（如 Ubuntu 桌面）分发时用。
+# 两种构建模式，默认选 full：
+#   full  (THUMBNAILS=ON) —— 有视频缩略图。**现在是默认**。
+#                            以前不能用，因为 Debian 容器链接的 libavcodec.so.59
+#                            与 SteamOS(Arch) 上 FFmpeg 的 soname 不同，会在 Deck
+#                            上启动失败。现在整套 FFmpeg 依赖随包自带（见
+#                            scripts/collect-mpv-libs.sh），soname 不匹配不再成立。
+#   thin  (THUMBNAILS=OFF) —— 不带缩略图。体积小一点点，网格显示占位画面。
+#                            仅作为兜底保留（例如库收集失败时）。
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ARCH="${1:-x86_64}"
-MODE="${MODE:-thin}"
+MODE="${MODE:-full}"
 DATE="$(date +%Y%m%d)"
 STAGE="dist/yiufplayer-steamos-${ARCH}-${DATE}"
 TARBALL="${STAGE}.tar.gz"
@@ -84,15 +83,54 @@ cp -R resources "$STAGE/"
 # 去掉不需要进发布包的东西（romfs 是编译期用的中间产物）
 rm -rf "$STAGE/resources/romfs"
 
+# 自带 libmpv 与完整依赖闭包。
+#
+# 为什么必须自带：SteamOS 是不可变系统，不保证装过 mpv；即使装过，
+# 每次系统更新也会重置 /usr。让用户自己装依赖在产品上走不通。
+#
+# 不精简：Steam depot 体积不是硬约束，而「某个库缺失导致特定场景崩」
+# 是很贵的一类 bug。约 225MB 的库换来零依赖风险。
+echo "=== 收集并内置动态库 ==="
+# **必须在容器里收集**。
+#
+# 组装阶段跑在宿主（macOS）上，而 macOS 既没有 ldd，也没有 Linux 的
+# libmpv —— 第一版直接在本机调脚本，结果是「自带库: 0 个」，包照样打出来
+# 但里面没有库，装到 Deck 上等于什么都没做。
+#
+# 容器的镜像里有完整的 libmpv 依赖链，收集出的就是目标平台的库。
+if [ ! -f "scripts/collect-mpv-libs.sh" ]; then
+    echo "错误：找不到 scripts/collect-mpv-libs.sh" >&2
+    exit 1
+fi
+docker run --rm --platform linux/amd64 \
+    -v "$PWD:/src:ro" \
+    -v "$PWD/$STAGE:/stage" \
+    muvik-linux \
+    bash -c 'cd /stage && bash /src/scripts/collect-mpv-libs.sh /stage /stage/yiufplayer'
+if [ ! -d "$STAGE/lib" ] || [ -z "$(ls -A "$STAGE/lib" 2>/dev/null)" ]; then
+    echo "错误：库收集结果为空，产物无法在目标机运行。" >&2
+    exit 1
+fi
+
 cat > "$STAGE/run.sh" <<'LAUNCH'
 #!/bin/sh
-# 启动脚本：把资源路径固定到本目录，避免受调用者工作目录影响。
+# 启动脚本：把资源路径与动态库路径都固定到本目录。
 #
-# 为什么需要：borealis 把资源路径编译成了相对路径 "./resources/"，
-# 程序靠 ResourceLocator 在启动时找资源目录并切换工作目录。
-# 从 Steam 快捷方式启动时工作目录不可控，这里显式 cd 过去最稳。
+# 两件事都必须在这里做，因为从 Steam 快捷方式启动时工作目录不可控：
+#
+# 1. 资源路径 —— borealis 把资源路径编译成了相对路径 "./resources/"，
+#    程序靠 ResourceLocator 在启动时找资源目录并切换工作目录。
+#
+# 2. 动态库路径 —— SteamOS 是不可变系统，不保证装过 mpv；
+#    即使装过，每次系统更新也会重置 /usr。所以 libmpv 与 FFmpeg
+#    整套依赖都在 lib/ 里自带，靠 LD_LIBRARY_PATH 生效。
 cd "$(dirname "$0")" || exit 1
 export MUVIK_RESOURCES="$PWD/resources"
+if [ -d "$PWD/lib" ]; then
+    # 放在最前面：包内库优先于系统库，避免跟系统上恰好装过的版本混用
+    # （混用的后果是符号版本不匹配，表现为启动即崩）
+    export LD_LIBRARY_PATH="$PWD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 exec ./yiufplayer "$@"
 LAUNCH
 chmod +x "$STAGE/run.sh"
@@ -120,30 +158,25 @@ Yiuf Player — SteamOS / Linux 发布包
 
     # 3. 回到 Gaming Mode，在「非 Steam 游戏」里能找到 Yiuf Player
 
-## 系统依赖
+## 系统依赖：不需要安装任何东西
 
-SteamOS 自带 libmpv、libcurl、mesa，通常无需安装。
-如果缺库，先解锁只读分区：
+libmpv 与整套 FFmpeg 依赖（约 225MB）都在本包的 `lib/` 目录里，
+`run.sh` 会通过 LD_LIBRARY_PATH 指过去。
 
-    sudo steamos-readonly disable
-    sudo pacman -Sy --needed mpv ffmpeg mesa libcurl fmt tinyxml2 dbus
-    sudo steamos-readonly enable
+**不要按网上教程去装 mpv。** SteamOS 是不可变系统，用 pacman 装的包
+会在每次系统更新后被重置；本包不依赖系统里的 mpv。
 
-注意：SteamOS 的系统更新会重置这些包，升级后可能需要重装。
-长期使用建议放在 distrobox 里。
+只有 glibc、libGL、ALSA、X11 这类系统基础设施用系统自带的
+（自带它们会导致 ABI 冲突）。
 
-## 本包的一个取舍
+## 媒体库缩略图
 
-打这个包时**关闭了「从视频抽帧生成缩略图」**（链接 FFmpeg 的那部分）。
-原因是：构建容器是 Debian，它链接 libavcodec.so.59 / libavutil.so.57；
-SteamOS 是 Arch，FFmpeg soname 不同，带上这些依赖会在 Deck 上一启动就报错。
-
-代价：媒体库网格里的影片卡片显示的是**自动生成的占位画面**，
-而不是真实视频截图。其余功能（播放、字幕、音轨、插件、后台音乐）不受影响。
+本包含视频抽帧能力，影片卡片显示真实截图。
 
 ## 校验这个包
 
-    # 应该只看到 libmpv / libcurl / libdbus / libc 等，没有 libav*
+    ls lib/ | head        # 应该看到 libmpv.so.2 和一堆 libav*/libass*
+    ./run.sh              # 不带参数直接启动
     objdump -p yiufplayer | grep NEEDED
 
 ## 已知限制（诚实说明）

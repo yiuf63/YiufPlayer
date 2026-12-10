@@ -6,6 +6,8 @@
 #include "view/resume_hero.hpp"
 
 #include <algorithm>
+
+#include "utils/i18n.hpp"
 #include <chrono>
 #include <cmath>
 #include <string>
@@ -50,6 +52,16 @@ std::string timeLabel(int64_t sec) {
 } // namespace
 
 ResumeHero::ResumeHero(ResumeHeroSpec spec) : spec_(std::move(spec)) {
+    // 关掉 borealis 的默认焦点高亮框。
+    //
+    // 设计稿的焦点应该落在「继续播放」按钮上，而不是整块续播区。
+    // 但 borealis 会在 View 层给可聚焦控件套一圈整块描边 —— 实测
+    // 它在 x=0 处画出一条 ice 蓝色竖条，看起来像布局错位而不是焦点。
+    //
+    // 这和 AGENTS.md 陷阱 17 是同一个解法：自绘焦点态时必须先关掉
+    // 框架的默认高亮。
+    this->setHideHighlight(true);
+
     art_ = sceneSpecFor(spec_.item);
     // 用「文件是否存在」判断，不能用 sceneImageReady ——
     // 后者查的是 nanoVG 句柄，而句柄要到 drawScene() 才懒加载，
@@ -82,84 +94,177 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
     if (std::abs(target - focus_anim_) < 0.004f) focus_anim_ = target;
     const float fa = focus_anim_;
 
-    const float r = ui::radius::lg;
+    // 沉浸式：全宽时不要圆角。
+    //
+    // 设计稿的续播区是「剧照铺满到屏幕边缘」，圆角会在四角留出背景色，
+    // 立刻读成"一个卡片"，与沉浸感冲突。
+    const float r = 0.0f;
 
     if (has_art_) {
         // ── 有图：大卡 ──
         ui::drawScene(vg, x, y, width, height, r, r, r, r, art_);
 
-        // 底部压暗：片名要压在画面上，必须保证可读。
+        // ── 左侧压暗 + 文案左对齐（对齐设计稿）──
         //
-        // 用渐变而不是纯色块 —— 纯色会在画面中间切出一条硬边。
+        // 设计稿的续播块是「剧照铺满整块，文案与按钮压在左侧」，
+        // 而不是「剧照在上、文案在底部」。差别很实际：
+        //   · 剧照是横向的电影画面，底部放文字会切掉最有信息量的部分
+        //   · 左侧留一条深色带之后，文字对比度稳定，不依赖画面明暗
         //
-        // 但渐变不能从全透明起步：文案落在渐变的中段（副标题约在
-        // 卡片 80% 高度处），那里原来的不透明度只有 0.4 左右，
-        // 遇到浅色缩略图（实测一张均值 162 的灰度画面）时副标题
-        // 几乎读不出来。改成三段式：起点就给 0.45，结尾 0.92，
-        // 并在渐变之上再压一层薄纱兜底。
-        const float gradH = height * 0.72f;
-        NVGpaint g = nvgLinearGradient(vg, x, y + height - gradH, x, y + height,
-                                       nvgRGBAf(0, 0, 0, 0.45f),
-                                       nvgRGBAf(0, 0, 0, 0.92f));
+        // 渐变从左到右：左侧 0.82 → 中段 0.35 → 右侧全透明，
+        // 保证左半边文字可读，右半边剧照仍能看清。
+        const float gradW = width * 0.62f;
+        NVGpaint side_g = nvgLinearGradient(vg, x, y, x + gradW, y,
+                                            nvgRGBAf(0, 0, 0, 0.82f),
+                                            nvgRGBAf(0, 0, 0, 0.0f));
         nvgBeginPath(vg);
-        nvgRect(vg, x, y + height - gradH, width, gradH);
-        nvgFillPaint(vg, g);
+        nvgRect(vg, x, y, gradW, height);
+        nvgFillPaint(vg, side_g);
         nvgFill(vg);
 
-        const float pad = ui::space::xl;
-        float ty = y + height - pad;
+        // 不再叠第二层纵向渐变。
+        //
+        // 第一版在 gradW 范围内又加了一层纵向压暗，结果它的左、右边界
+        // 与横向渐变的覆盖区域不一致，在剧照上切出一条竖直硬线
+        //（实测 x≈780 处可见）。单层横向渐变已经够用，浅色剧照也是。
 
-        // 进度与时长（右下）
+        const float pad = ui::space::lg;
+        // 文案左边界。
+        //
+        // 续播区现在是全宽（用负边距突破了内容区的 48px 左右留白），
+        // 所以绘制时的 x 可能是负值。文字若直接按 x + 内边距 定位，
+        // 会被推出屏幕左缘 —— 实测 "Harbor" 显示成 "arbor"。
+        // 这里把「内容安全边距」补回来，让文字与原内容区左缘对齐。
+        constexpr float CONTENT_INSET = 48.0f;   // 与 CONTENT_SAFE_MARGIN 一致
+        const float left = std::max(x, 0.0f) + CONTENT_INSET + pad;
+
+        // 时间条放在左上：设计稿里它是 eyebrow（小号、弱化）
+        std::string eyebrow;
+        const std::string ep = episodeLabel(spec_);
+        if (!ep.empty()) eyebrow = ep;
+        if (spec_.can_resume && spec_.duration > 0) {
+            if (!eyebrow.empty()) eyebrow += " · ";
+            const int64_t remain = spec_.duration - spec_.position;
+            eyebrow += "还剩 " + timeLabel(remain > 0 ? remain : 0);
+        }
+
         const float ratio = (spec_.duration > 0)
             ? std::clamp(static_cast<float>(spec_.position) /
                          static_cast<float>(spec_.duration), 0.0f, 1.0f)
             : 0.0f;
-        if (spec_.can_resume && spec_.duration > 0) {
-            const std::string t2 = timeLabel(spec_.duration);
-            const float t2w = ui::textWidth(vg, ui::font::caption(), t2);
-            ui::text(vg, x + width - pad - t2w, ty - 14.0f, ui::font::caption(),
-                     ui::rgba(pal.textDim, 0.9f), NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, t2);
 
-            const float barW = std::min(260.0f, width * 0.34f);
-            const float barX = x + width - pad - barW;
-            const float barY = ty - 6.0f;
-            ui::fillRoundRect(vg, barX, barY, barW, 3.0f, 1.5f,
-                              ui::rgba(pal.text, 0.18f));
-            ui::fillRoundRect(vg, barX, barY, barW * ratio, 3.0f, 1.5f, pal.accent);
-        }
-
-        // 片名（左下）
+        // 片名：设计稿里是超大号（display 的 1.4 倍）
         const std::string title = spec_.title.empty() ? spec_.item.name : spec_.title;
-        const float titleMaxW = width - pad * 2;
-        ui::textClipped(vg, x + pad, ty, ui::font::display(), pal.text,
+        const float title_size = ui::font::display() * 1.35f;
+        const float titleMaxW = width * 0.55f;
+        float baseline = y + height * 0.50f;
+
+        ui::textClipped(vg, left, baseline, title_size, pal.text,
                         NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, title, titleMaxW,
                         ui::Weight::Strong);
 
-        // 副标题一行：集号 · 状态
-        std::string sub;
-        const std::string ep = episodeLabel(spec_);
-        if (!ep.empty()) sub += ep;
-        if (spec_.can_resume) {
-            if (!sub.empty()) sub += " · ";
-            sub += "已看 " + timeLabel(spec_.position) + " / " + timeLabel(spec_.duration);
-        } else {
-            if (!sub.empty()) sub += " · ";
-            sub += "从头播放";
+        // eyebrow 在片名上方
+        if (!eyebrow.empty()) {
+            ui::textClipped(vg, left, y + height * 0.24f, ui::font::body(),
+                            ui::rgba(pal.textDim, 0.95f),
+                            NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, eyebrow, titleMaxW);
         }
-        if (!spec_.series_title.empty()) {
-            sub += " · ";
-            sub += spec_.series_title;
-        }
-        ui::textClipped(vg, x + pad, ty - 26.0f, ui::font::body(),
-                        ui::rgba(pal.textDim, 0.95f),
-                        NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, sub, titleMaxW);
 
-        // 焦点：不用圆角描边，用左侧强调条 + 整体提亮。
-        // 大卡上套一圈描边会像"图片没加载完的错误框"。
-        if (fa > 0.01f) {
-            ui::strokeRoundRect(vg, x, y, width, height, r,
-                                ui::rgba(pal.accent, 0.55f * fa), 2.0f);
+        // ── 元信息 chips ──
+        //
+        // 设计稿在片名下方有一排深色半透明圆角标签（[1080P] [HEVC]
+        // [还剩 15 分钟]）。它解决的是「标题与进度条之间太空」的问题 ——
+        // 没有这排标签时，大字标题下面直接跳到细进度条，层级断层。
+        {
+            float chip_x = left;
+            const float chip_y = y + height * 0.575f;
+            const float chip_h = height * 0.115f;
+
+            auto draw_chip = [&](const std::string& text) {
+                if (text.empty()) return;
+                const float cw = ui::textWidth(vg, ui::font::detail(), text) + 22.0f;
+                ui::fillRoundRect(vg, chip_x, chip_y, cw, chip_h, chip_h * 0.5f,
+                                  ui::rgba(ui::hex(0x000000), 0.42f));
+                ui::strokeRoundRect(vg, chip_x, chip_y, cw, chip_h, chip_h * 0.5f,
+                                    ui::rgba(pal.textDim, 0.30f), 1.0f);
+                ui::text(vg, chip_x + cw * 0.5f, chip_y + chip_h * 0.5f,
+                         ui::font::detail(), ui::rgba(pal.textDim, 0.96f),
+                         NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, text);
+                chip_x += cw + 8.0f;
+            };
+
+            draw_chip(spec_.resolution_label);
+            draw_chip(spec_.codec_label);
+            // 「还剩 N 分钟」由已有的剩余时长换算 —— 与 eyebrow 里的
+            // 精确时间互补：chip 给粗粒度判断，eyebrow 给精确值。
+            if (spec_.can_resume && spec_.duration > spec_.position) {
+                const int64_t remain_min = (spec_.duration - spec_.position) / 60;
+                if (remain_min > 0) {
+                    draw_chip("还剩 " + std::to_string(remain_min) + " 分钟");
+                }
+            }
         }
+
+        // 进度条 + 百分比：设计稿是「细条 + 右端百分比」，在片名下方
+        const float barW = width * 0.30f;
+        const float barY = y + height * 0.68f;
+        ui::fillRoundRect(vg, left, barY, barW, 5.0f, 2.5f,
+                          ui::rgba(pal.text, 0.22f));
+        if (ratio > 0.0f) {
+            ui::fillRoundRect(vg, left, barY, barW * ratio, 5.0f, 2.5f, pal.accent);
+        }
+        {
+            char pct[8];
+            std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(ratio * 100.0f));
+            ui::text(vg, left + barW + 12.0f, barY + 2.5f, ui::font::detail(),
+                     ui::rgba(pal.textDim, 0.95f),
+                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pct);
+        }
+
+        // 两个按钮：主按钮（冰蓝填充）+ 次按钮（描边）
+        // 设计稿里它们并排，是续播块的主要操作面。
+        {
+            const float btnY = y + height * 0.76f;
+            const float btnH = height * 0.20f;
+
+            const std::string primary = spec_.can_resume
+                ? i18n::tr("resume.play", "继续播放") : i18n::tr("resume.play", "播放");
+            const float pw = ui::textWidth(vg, ui::font::body(), primary) + 44.0f;
+            // 焦点落在主按钮上，而不是整块区域。
+            //
+            // 设计稿的意图：手柄用户看"现在能按什么"应该指向按钮。
+            // 整卡套描边会让焦点含义模糊（整块区域？还是里面某个操作？）。
+            if (fa > 0.01f) {
+                // 外发光：三层递减透明度，做出柔光晕
+                const float glow = 5.0f + 3.0f * fa;
+                ui::fillRoundRect(vg, left - glow, btnY - glow,
+                                  pw + glow * 2.0f, btnH + glow * 2.0f,
+                                  btnH * 0.5f + glow,
+                                  ui::rgba(pal.accent, 0.10f * fa));
+                ui::fillRoundRect(vg, left - glow * 0.55f, btnY - glow * 0.55f,
+                                  pw + glow * 1.1f, btnH + glow * 1.1f,
+                                  btnH * 0.5f + glow * 0.55f,
+                                  ui::rgba(pal.accent, 0.16f * fa));
+            }
+            ui::fillRoundRect(vg, left, btnY, pw, btnH, btnH * 0.5f, pal.accent);
+            if (fa > 0.01f) {
+                // 内层白色定边（设计稿的按钮是"白描边 + 冰蓝填充"）
+                ui::strokeRoundRect(vg, left, btnY, pw, btnH, btnH * 0.5f,
+                                    ui::rgba(ui::hex(0xFFFFFF), 0.92f * fa), 2.5f);
+            }
+            ui::text(vg, left + pw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
+                     pal.accentInk, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, primary,
+                     ui::Weight::Strong);
+
+            const std::string secondary = i18n::tr("resume.info", "影片信息");
+            const float sw = ui::textWidth(vg, ui::font::body(), secondary) + 40.0f;
+            const float sx = left + pw + 14.0f;
+            ui::strokeRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
+                                ui::rgba(pal.textDim, 0.55f), 1.5f);
+            ui::text(vg, sx + sw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
+                     pal.text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
+        }
+        // 焦点不画在整卡上 —— 见下面主按钮的处理。
     } else {
         // ── 无图：紧凑行 ──
         //

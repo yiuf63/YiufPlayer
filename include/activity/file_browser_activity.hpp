@@ -9,6 +9,7 @@
 #include <borealis.hpp>
 #include "model/media_item.hpp"
 #include "plugin/plugin_manager.hpp"
+#include "view/top_tab_bar.hpp"
 #include "model/media_library.hpp"
 #include "view/resume_hero.hpp"
 #include <vector>
@@ -207,6 +208,8 @@ private:
     std::string pending_focus_identity_;
     // 设置页里「默认刮削源」那一行，改完后就地刷新标题用。
     class MediaCell* default_scraper_row_ = nullptr;
+    // 顶部标签栏。切标签时要同步它的选中态。
+    view::TopTabBar* top_tab_bar_ = nullptr;
     // 本次渲染是不是「换层」引发的（与上面配对，标记一次性的换层渲染）。
     bool focus_layer_changed_ = false;
     // 本次运行中已经为哪些「空文件夹」触发过扫描。

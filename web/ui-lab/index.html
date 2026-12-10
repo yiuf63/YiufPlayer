@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Yiuf Player — UI 对照稿 A/B</title>
+<style>
+/* ============================================================
+   设计 token —— 全部取自实机代码，不要在这里凭感觉改数值
+   src/ui/design.cpp  kDark 色板
+   src/theme/muvik_theme.cpp  布局度量
+   ============================================================ */
+:root{
+  --bg:#0F1114;          /* design.cpp kDark.bg */
+  --surface:#181B20;     /* kDark.surface */
+  --raised:#21252C;      /* kDark.surfaceRaised */
+  --sunken:#2A2F37;      /* kDark.surfaceSunken */
+  --outline:#2B3038;
+  --outline-strong:#3C434E;
+  --text:#F3F4F6;
+  --text-dim:#A8AFBA;
+  --text-mute:#717884;
+  --accent:#1A9FFF;
+  --accent-ink:#0A1624;
+  --danger:#FF6B6B;
+
+  /* 字号：design.hpp 的 font 命名空间，只有这五级 */
+  --f-display:26px; --f-title:20px; --f-body:17px; --f-detail:14px; --f-caption:12.5px;
+
+  /* 间距：space 命名空间，4 的倍数 */
+  --s-xs:4px; --s-sm:8px; --s-md:12px; --s-lg:16px; --s-xl:24px; --s-xxl:32px;
+
+  /* 圆角 */
+  --r-sm:8px; --r-md:14px; --r-lg:20px; --r-pill:999px;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:#07080A; color:var(--text);
+  font-family:"PingFang SC","Noto Sans SC",-apple-system,system-ui,sans-serif;
+  padding:24px; display:flex; flex-direction:column; align-items:center; gap:16px;
+}
+
+/* ── 顶部控制栏 ── */
+.bar{
+  display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center;
+  background:#121417; border:1px solid #232830; border-radius:12px; padding:10px 14px;
+}
+.bar b{font-size:13px; color:var(--text-dim); font-weight:500; margin-right:4px}
+.bar button{
+  background:#1D2129; color:var(--text-dim); border:1px solid #2B3038;
+  border-radius:8px; padding:6px 14px; font-size:13px; cursor:pointer;
+  font-family:inherit; transition:all .12s;
+}
+.bar button:hover{background:#252A33; color:var(--text)}
+.bar button.on{background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600}
+.bar .sep{width:1px; height:20px; background:#2B3038; margin:0 4px}
+
+/* ── 舞台：逻辑像素 1280×800，等比缩放 ── */
+.stage{
+  width:1280px; height:800px; position:relative; overflow:hidden;
+  border-radius:10px; box-shadow:0 20px 60px rgba(0,0,0,.6);
+  transform-origin:top center;
+}
+
+/* 通用：侧栏 176（实机 brls/tab_frame/sidebar_width） */
+.sidebar{
+  position:absolute; left:0; top:0; bottom:0; width:176px;
+  background:var(--surface); border-right:1px solid var(--outline);
+  display:flex; flex-direction:column; padding:24px 20px 24px 20px; gap:4px;
+}
+.sidebar .logo{
+  font-size:var(--f-detail); color:var(--text-mute); font-weight:600;
+  letter-spacing:.12em; text-transform:uppercase; padding:0 0 var(--s-lg) 6px;
+}
+.nav-item{
+  position:relative; height:56px; display:flex; align-items:center; gap:12px;
+  padding:0 10px; border-radius:10px; font-size:18px; color:var(--text-dim);
+  cursor:pointer;
+}
+.nav-item .ico{width:18px; height:18px; flex:none; opacity:.75}
+.nav-item.active{color:var(--text); background:rgba(255,255,255,.05)}
+.nav-item.active::before{
+  content:''; position:absolute; left:-20px; top:50%; transform:translateY(-50%);
+  width:3px; height:26px; background:var(--accent); border-radius:0 2px 2px 0;
+}
+.nav-item.active .ico{opacity:1; color:var(--accent)}
+
+/* 内容区（右侧） */
+.content{position:absolute; left:176px; right:0; top:0; bottom:0; overflow:hidden}
+
+/* 顶栏：header_height=92, padding_sides=40 */
+.header{
+  height:92px; display:flex; align-items:center; padding:0 40px; gap:16px;
+}
+.header h1{font-size:29px; font-weight:600; letter-spacing:-.01em}
+.header .sub{font-size:var(--f-detail); color:var(--text-mute); margin-left:auto}
+
+/* 底部按键提示条 footer_height=64 */
+.footer{
+  position:absolute; left:0; right:0; bottom:0; height:64px;
+  display:flex; align-items:center; gap:24px; padding:0 40px;
+  font-size:var(--f-caption); color:var(--text-mute);
+}
+.key{
+  display:inline-flex; align-items:center; gap:6px;
+}
+.key i{
+  font-style:normal; display:inline-flex; align-items:center; justify-content:center;
+  min-width:22px; height:22px; padding:0 6px; border-radius:6px;
+  background:var(--sunken); color:var(--text-dim);
+  font-size:11px; font-weight:600;
+}
+
+/* ============================================================
+   A 版：现状 1:1 还原
+   —— 数值全部来自实机，用来做「改之前」的基线
+   ============================================================ */
+/* A 的列表行：MediaCell HEIGHT=76，左右各留 14，上下各留 6 */
+.a-row{
+  position:relative; height:76px; margin:0 14px;
+}
+.a-row .card{
+  position:absolute; inset:6px 0; border-radius:var(--r-md);
+  background:var(--surface); border:1px solid rgba(43,48,56,.75);
+  display:flex; align-items:center; padding:0 18px; gap:14px;
+}
+.a-row .thumb{
+  width:96px; height:54px; border-radius:8px; flex:none;
+  background:linear-gradient(160deg,#2E4A63,#16232F);
+}
+.a-row .txt{display:flex; flex-direction:column; gap:4px; min-width:0}
+.a-row .t{font-size:var(--f-body); color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.a-row .s{font-size:var(--f-caption); color:var(--text-dim)}
+.a-row .badge{margin-left:auto; font-size:var(--f-detail); color:var(--text-mute); flex:none}
+
+/* A 的网格卡：HEIGHT=200，一行 4 张，INSET_X=8 */
+.a-grid{display:flex; gap:0; padding:0 8px}
+.a-card{
+  flex:1; height:200px; padding:2px 8px 8px; position:relative;
+}
+.a-card .frame{
+  height:100%; border-radius:var(--r-md); background:var(--surface);
+  border:1px solid rgba(43,48,56,.75); overflow:hidden;
+  display:flex; flex-direction:column;
+}
+.a-card .art{flex:1; background:linear-gradient(155deg,#33506B,#1A2733); position:relative}
+.a-card .cap{
+  height:52px; padding:8px 12px; display:flex; flex-direction:column; gap:2px; justify-content:center;
+}
+.a-card .cap .t{font-size:var(--f-detail); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.a-card .cap .s{font-size:var(--f-caption); color:var(--text-mute)}
+
+/* A 的设置项：和列表行同一个 MediaCell 模板 */
+.a-setting{
+  height:76px; margin:0 14px; position:relative;
+}
+.a-setting .card{
+  position:absolute; inset:6px 0; border-radius:var(--r-md);
+  background:var(--surface); border:1px solid rgba(43,48,56,.75);
+  display:flex; align-items:center; padding:0 22px; gap:16px;
+}
+.a-setting .tile{
+  width:46px; height:46px; border-radius:13px; flex:none;
+  background:rgba(42,47,55,.55);
+  display:flex; align-items:center; justify-content:center;
+  font-size:18px; color:var(--text-dim);
+}
+.a-setting .t{font-size:var(--f-body)}
+.a-setting .s{font-size:var(--f-caption); color:var(--text-dim)}
+.a-setting .val{margin-left:auto; font-size:var(--f-detail); color:var(--text-mute)}
+
+/* ============================================================
+   B 版：改进稿
+   —— 目标：建立视觉层级、提高信息密度、让强调色有意义
+   ============================================================ */
+/* B 的侧栏：更窄（148），图标更大更清晰，分组标题 */
+.sidebar.b{width:148px; padding:20px 12px}
+.sidebar.b .logo{padding-bottom:12px; font-size:12px}
+.sidebar.b .nav-item{height:48px; gap:10px; padding:0 10px; font-size:15px; border-radius:var(--r-sm)}
+.sidebar.b .nav-item.active::before{left:-12px}
+.sidebar.b .nav-item.active{background:rgba(26,159,255,.10)}
+.content.b{left:148px}
+
+/* B 的顶栏：标题与操作同一行，右侧放计数 */
+.header.b{height:76px; padding:0 32px}
+
+/* B 的表头：列表上方一行，说明这一屏是什么 */
+.colhead{
+  display:flex; align-items:center; padding:0 32px 8px; gap:0;
+  font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--text-mute);
+}
+
+/* B 的列表行：更矮（64）但信息更密，左侧强调条只在选中时出现 */
+.b-row{
+  position:relative; height:64px; margin:0 32px 4px;
+  border-radius:10px; display:flex; align-items:center; gap:14px;
+  padding:0 16px; background:transparent; transition:background .12s;
+}
+.b-row:hover{background:rgba(255,255,255,.03)}
+.b-row.sel{
+  background:linear-gradient(90deg,rgba(26,159,255,.16),rgba(26,159,255,.04));
+  box-shadow:inset 0 0 0 1px rgba(26,159,255,.35);
+}
+.b-row.sel::before{
+  content:''; position:absolute; left:0; top:50%; transform:translateY(-50%);
+  width:3px; height:26px; background:var(--accent); border-radius:0 2px 2px 0;
+}
+.b-row .thumb{
+  width:80px; height:45px; border-radius:6px; flex:none;
+  background:linear-gradient(160deg,#2E4A63,#16232F);
+  box-shadow:0 2px 8px rgba(0,0,0,.4);
+}
+.b-row .main{flex:1; min-width:0; display:flex; flex-direction:column; gap:3px}
+.b-row .t{font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.b-row .meta{display:flex; align-items:center; gap:10px; font-size:12px; color:var(--text-mute)}
+.b-row .dot{width:3px; height:3px; border-radius:50%; background:var(--text-mute); opacity:.6}
+.b-row .dur{font-variant-numeric:tabular-nums; color:var(--text-dim)}
+
+/* 进度条：细，只在有进度时出现 */
+.b-row .prog{
+  position:absolute; left:16px; right:16px; bottom:6px; height:2px;
+  background:rgba(255,255,255,.08); border-radius:1px; overflow:hidden;
+}
+.b-row .prog i{display:block; height:100%; background:var(--accent); border-radius:1px}
+
+/* B 的网格卡：16:9 严格比例，标题压在图上（不给底部留条） */
+.b-grid{display:grid; grid-template-columns:repeat(5,1fr); gap:14px; padding:0 32px}
+.b-card{position:relative; border-radius:12px; overflow:hidden; cursor:pointer;
+  background:var(--surface); box-shadow:0 4px 16px rgba(0,0,0,.35);
+  transition:transform .16s cubic-bezier(.2,.8,.2,1), box-shadow .16s;
+}
+.b-card:hover{transform:translateY(-2px); box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.b-card .art{aspect-ratio:16/9; position:relative;
+  background:linear-gradient(155deg,#33506B,#1A2733)}
+/* 标题压在图上，底部渐变保证可读 */
+.b-card .over{
+  position:absolute; left:0; right:0; bottom:0; padding:20px 10px 8px;
+  background:linear-gradient(to top,rgba(6,8,11,.92) 30%,transparent);
+}
+.b-card .t{font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.b-card .s{font-size:11px; color:var(--text-dim); margin-top:2px}
+.b-card.sel{box-shadow:0 0 0 2px var(--accent),0 8px 24px rgba(26,159,255,.25)}
+/* 右上角状态徽标：只看一眼就知道看没看完 */
+.b-card .pill{
+  position:absolute; top:8px; right:8px; font-size:10px; font-weight:600;
+  padding:3px 7px; border-radius:var(--r-pill);
+  background:rgba(6,8,11,.78); color:var(--text-dim); backdrop-filter:blur(6px);
+}
+.b-card .pill.done{background:rgba(26,159,255,.9); color:var(--accent-ink)}
+
+/* B 的设置页：两列分组卡片，不再是长条列表 */
+.b-settings{padding:0 32px; display:grid; grid-template-columns:1fr 1fr; gap:16px}
+/* 面板少时单列铺满，避免「两个小面板 + 大片空白」 */
+.b-settings.single{grid-template-columns:1fr}
+.panel{
+  background:var(--surface); border:1px solid var(--outline); border-radius:14px;
+  padding:6px 0; overflow:hidden;
+}
+.panel h3{
+  font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--text-mute); font-weight:600; padding:14px 16px 8px;
+}
+.panel .row{
+  display:flex; align-items:center; gap:12px; padding:11px 16px;
+  font-size:14px; cursor:pointer;
+}
+.panel .row:hover{background:rgba(255,255,255,.03)}
+.panel .row .val{margin-left:auto; font-size:13px; color:var(--text-mute)}
+.panel .row.sel{
+  background:rgba(26,159,255,.13);
+  box-shadow:inset 2px 0 0 var(--accent);
+}
+
+/* 空态 */
+.empty{
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  height:420px; gap:12px; color:var(--text-mute);
+}
+.empty .big{font-size:40px; opacity:.35}
+.empty .t{font-size:var(--f-body); color:var(--text-dim)}
+.empty .s{font-size:var(--f-caption)}
+
+.legend{
+  font-size:12px; color:#6B7280; max-width:1280px; line-height:1.7; text-align:center;
+}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <b>版本</b>
+  <button id="btnA" class="on" onclick="setVariant('a')">A · 现状还原</button>
+  <button id="btnB" onclick="setVariant('b')">B · 改进稿</button>
+  <span class="sep"></span>
+  <b>页面</b>
+  <button id="tab0" class="on" onclick="setTab(0)">媒体库</button>
+  <button id="tab1" onclick="setTab(1)">文件</button>
+  <button id="tab2" onclick="setTab(2)">历史</button>
+  <button id="tab3" onclick="setTab(3)">设置</button>
+</div>
+
+<div class="stage" id="stage"></div>
+
+<div class="legend" id="legend"></div>
+
+<script>
+const NAV = [
+  {k:'library', label:'媒体库', icon:'▦'},
+  {k:'files',   label:'文件',   icon:'▤'},
+  {k:'history', label:'历史',   icon:'◷'},
+  {k:'settings',label:'设置',   icon:'⚙'},
+];
+
+// 假数据：和实机媒体库同构（视频 / 音频 / 未知类型）
+const ITEMS = [
+  {t:'流浪地球 2',        s:'2023 · 1080p · 2h53m', dur:'2:53:00', p:0.62, seen:false, art:'#2E4A63'},
+  {t:'The Matrix',        s:'1999 · 4K HDR · 2h16m',dur:'2:16:00', p:1.0,  seen:true,  art:'#3A3550'},
+  {t:'瑞克和莫蒂 S08E05', s:'2025 · 1080p · 22m',   dur:'22:00',   p:0.18, seen:false, art:'#24463C'},
+  {t:'数码宝贝 S01E07',   s:'1999 · 720p · 24m',    dur:'24:12',   p:0,    seen:false, art:'#4A3A26'},
+  {t:'Interstellar',      s:'2014 · 4K · 2h49m',    dur:'2:49:00', p:1.0,  seen:true,  art:'#2B3E52'},
+  {t:'星际牛仔 OST',      s:'音乐 · FLAC · 18 首',  dur:'1:12:00', p:0.34, seen:false, art:'#452B38', audio:true},
+  {t:'奥本海默',          s:'2023 · 4K · 3h',       dur:'3:00:00', p:0,    seen:false, art:'#33322B'},
+  {t:'新世纪福音战士',    s:'1995 · 720p · 26 集',  dur:'23:40',   p:0.07, seen:false, art:'#3D2F44'},
+  {t:'沙丘 2',            s:'2024 · 4K · 2h46m',    dur:'2:46:00', p:0.45, seen:false, art:'#4A3B2A'},
+  {t:'鬼灭之刃 柱训练篇', s:'2024 · 1080p · 8 集',  dur:'24:00',   p:0.88, seen:false, art:'#3A2C3F'},
+  {t:'蓝色星球 II',       s:'2017 · 4K · 6 集',     dur:'50:00',   p:1.0,  seen:true,  art:'#1F3B4A'},
+  {t:'星际穿越 OST',      s:'音乐 · FLAC · 16 首',  dur:'1:03:00', p:0.12, seen:false, art:'#2D3348', audio:true},
+  {t:'疯狂的麦克斯',      s:'2015 · 4K · 2h',       dur:'2:00:00', p:0,    seen:false, art:'#4A3026'},
+  {t:'进击的巨人 最终季', s:'2023 · 1080p · 28 集', dur:'24:00',   p:0.31, seen:false, art:'#3B3626'},
+];
+
+const SETTINGS = [
+  {g:'媒体文件夹', rows:[
+    {t:'已添加 3 个文件夹', v:'›'},
+    {t:'重新扫描媒体库',    v:'›'},
+  ]},
+  {g:'内容源与插件', rows:[
+    {t:'插件管理',     v:'4 个已装'},
+    {t:'网络存储',     v:'2 个'},
+    {t:'局域网门户',   v:'已开启'},
+  ]},
+  {g:'播放', rows:[
+    {t:'断点续播',   v:'开'},
+    {t:'自动连播',   v:'开'},
+    {t:'默认音轨',   v:'第一条'},
+  ]},
+  {g:'外观', rows:[
+    {t:'主题',       v:'深色'},
+    {t:'按键提示',   v:'Xbox'},
+  ]},
+];
+
+let variant = 'a', tab = 0;
+
+function setVariant(v){
+  variant = v;
+  document.getElementById('btnA').classList.toggle('on', v==='a');
+  document.getElementById('btnB').classList.toggle('on', v==='b');
+  render();
+}
+function setTab(t){
+  tab = t;
+  for(let i=0;i<4;i++) document.getElementById('tab'+i).classList.toggle('on', i===t);
+  render();
+}
+
+function sidebar(){
+  const cls = variant==='b' ? 'sidebar b' : 'sidebar';
+  const logo = variant==='b' ? 'YIUF' : 'Yiuf Player';
+  return `<div class="${cls}">
+    <div class="logo">${logo}</div>
+    ${NAV.map((n,i)=>`<div class="nav-item ${i===tab?'active':''}">
+      <span class="ico">${n.icon}</span><span>${n.label}</span></div>`).join('')}
+  </div>`;
+}
+
+function header(title, sub){
+  return `<div class="header ${variant==='b'?'b':''}">
+    <h1>${title}</h1>${sub?`<span class="sub">${sub}</span>`:''}
+  </div>`;
+}
+
+function footer(){
+  const hints = variant==='b'
+    ? [['A','打开'],['B','返回'],['Y','视图'],['X','选项']]
+    : [['A','打开'],['B','返回'],['Y','重新扫描'],['X','文件夹选项'],['↑','播放列表']];
+  return `<div class="footer">${hints.map(h=>
+    `<span class="key"><i>${h[0]}</i>${h[1]}</span>`).join('')}</div>`;
+}
+
+// ---------- A 版页面 ----------
+function pageA(){
+  const c = ITEMS.slice(0,5);
+  if(tab===0){
+    return header('媒体库','8 个视频 · 1 首音乐') + `
+      <div class="a-grid">
+        ${c.slice(0,4).map((it,i)=>`
+          <div class="a-card"><div class="frame">
+            <div class="art" style="background:linear-gradient(155deg,${it.art},#141C24)"></div>
+            <div class="cap"><div class="t">${it.t}</div><div class="s">${it.s}</div></div>
+          </div></div>`).join('')}
+      </div>
+      <div style="height:8px"></div>
+      <div class="a-grid">
+        ${c.slice(4,5).map(it=>`
+          <div class="a-card"><div class="frame">
+            <div class="art" style="background:linear-gradient(155deg,${it.art},#141C24)"></div>
+            <div class="cap"><div class="t">${it.t}</div><div class="s">${it.s}</div></div>
+          </div></div>
+          <div class="a-card" style="opacity:.35"><div class="frame">
+            <div class="art" style="background:#1C2027"></div>
+            <div class="cap"><div class="t">—</div></div>
+          </div></div>`).join('')}
+      </div>
+      <div style="padding:22px 32px 0">
+        <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px">
+          <span style="font-size:14px;font-weight:600">最近添加</span>
+          <span style="font-size:12px;color:#717884">按修改时间</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:14px">
+          ${ITEMS.slice(5,10).map(it=>`
+            <div style="display:flex;gap:9px;align-items:center;padding:7px;border-radius:9px;background:#181B20">
+              <div style="width:56px;height:32px;border-radius:5px;flex:none;
+                background:linear-gradient(150deg,${it.art},#141C24)"></div>
+              <div style="min-width:0">
+                <div style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.t}</div>
+                <div style="font-size:11px;color:#717884">${it.dur}</div>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>` + footer();
+  }
+  if(tab===1){
+    const rows=[['内部存储','/sdcard','›'],['电影','12 个视频','›'],['下载','QuarkCloudDrive','›'],['音乐','8 首','›']];
+    return header('文件','') + rows.map(r=>`
+      <div class="a-row"><div class="card">
+        <div style="width:46px;height:46px;border-radius:13px;background:rgba(42,47,55,.55);
+          display:flex;align-items:center;justify-content:center;color:#A8AFBA">▤</div>
+        <div class="txt"><div class="t">${r[0]}</div><div class="s">${r[1]}</div></div>
+        <div class="badge">${r[2]}</div>
+      </div></div>`).join('') + footer();
+  }
+  if(tab===2){
+    return header('历史','') + `
+      <div class="empty"><div class="big">◷</div>
+        <div class="t">还没有观看记录</div>
+        <div class="s">播放过的内容会自动出现在这里</div></div>` + footer();
+  }
+  return header('设置','') + SETTINGS.map(g=>g.rows.map(r=>`
+    <div class="a-setting"><div class="card">
+      <div class="tile">⚙</div>
+      <div class="txt"><div class="t">${r.t}</div></div>
+      <div class="val">${r.v}</div>
+    </div></div>`).join('')).join('') + footer();
+}
+
+// ---------- B 版页面 ----------
+function pageB(){
+  if(tab===0){
+    return header('媒体库','共 9 项') + `
+      <div style="display:flex;gap:8px;padding:0 32px 18px">
+        <span style="font-size:13px;padding:5px 12px;border-radius:999px;
+          background:rgba(26,159,255,.16);color:#7CC4FF;border:1px solid rgba(26,159,255,.35)">全部</span>
+        <span style="font-size:13px;padding:5px 12px;border-radius:999px;
+          background:transparent;color:#8A929D;border:1px solid #2B3038">未看完</span>
+        <span style="font-size:13px;padding:5px 12px;border-radius:999px;
+          background:transparent;color:#8A929D;border:1px solid #2B3038">已看完</span>
+      </div>
+      <div class="b-grid">
+        ${ITEMS.slice(0,10).map((it,i)=>`
+          <div class="b-card ${i===0?'sel':''}">
+            <div class="art" style="background:linear-gradient(155deg,${it.art},#12191F)">
+              <div class="pill ${it.seen?'done':''}">${it.seen?'已看完':it.p>0?'继续 ' + Math.round(it.p*100) + '%':'未看'}</div>
+              ${it.audio?'<div style="position:absolute;right:8px;bottom:8px;font-size:12px;opacity:.8">♪</div>':''}
+              <div class="over">
+                <div class="t">${it.t}</div>
+                <div class="s">${it.dur}</div>
+              </div>
+            </div>
+            ${it.p>0 && !it.seen ? `<div style="position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.1)">
+              <div style="width:${it.p*100}%;height:100%;background:#1A9FFF"></div></div>`:''}
+          </div>`).join('')}
+      </div>
+      <div style="padding:22px 32px 0">
+        <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px">
+          <span style="font-size:14px;font-weight:600">最近添加</span>
+          <span style="font-size:12px;color:#717884">按修改时间</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:14px">
+          ${ITEMS.slice(5,10).map(it=>`
+            <div style="display:flex;gap:9px;align-items:center;padding:7px;border-radius:9px;background:#181B20">
+              <div style="width:56px;height:32px;border-radius:5px;flex:none;
+                background:linear-gradient(150deg,${it.art},#141C24)"></div>
+              <div style="min-width:0">
+                <div style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.t}</div>
+                <div style="font-size:11px;color:#717884">${it.dur}</div>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>` + footer();
+  }
+  if(tab===1){
+    const rows=[['内部存储','/sdcard','128 GB · 可用 74 GB'],
+                ['电影 Movies','12 个视频','48.2 GB'],
+                ['下载 Download','QuarkCloudDrive 等 3 个','13.7 GB'],
+                ['音乐 Music','8 首','612 MB']];
+    return header('文件','内部存储') + `
+      <div class="colhead"><span style="flex:1">名称</span><span style="width:150px;text-align:right">大小</span></div>
+      ${rows.map((r,i)=>`
+        <div class="b-row ${i===0?'sel':''}">
+          <div style="width:40px;height:40px;border-radius:10px;flex:none;
+            background:rgba(42,47,55,.7);display:flex;align-items:center;justify-content:center;
+            color:${i===0?'#1A9FFF':'#8A929D'};font-size:16px">▤</div>
+          <div class="main"><div class="t">${r[0]}</div>
+            <div class="meta"><span>${r[1]}</span></div></div>
+          <div class="dur" style="font-size:12px;color:#717884">${r[2]}</div>
+        </div>`).join('')}` + footer();
+  }
+  if(tab===2){
+    return header('历史','最近 30 天') + `
+      <div class="colhead"><span style="flex:1">名称</span><span style="width:120px;text-align:right">进度</span></div>
+      ${ITEMS.filter(i=>i.p>0).map((it,i)=>`
+        <div class="b-row ${i===0?'sel':''}">
+          <div class="thumb" style="background:linear-gradient(160deg,${it.art},#16232F)"></div>
+          <div class="main"><div class="t">${it.t}</div>
+            <div class="meta"><span>${it.seen?'已看完':'看到了 ' + Math.round(it.p*100) + '%'}</span>
+              <span class="dot"></span><span>${it.dur}</span></div></div>
+          <div class="dur" style="font-size:12px">${it.seen?'✓':'继续'}</div>
+          <div class="prog"><i style="width:${it.p*100}%"></i></div>
+        </div>`).join('')}` + footer();
+  }
+  // 设置页：左列分组导航 + 右列当前分组内容。
+  // 为什么不是双列面板网格：面板多少决定了高度，组少的主题右侧会空一大片。
+  // 「左导航 + 右内容」在任何数据类型下都能铺满，也和电视端设置页的习惯一致。
+  const groups = SETTINGS.map((g,i)=>({...g, i}));
+  const activeG = SETTINGS[2];  // 默认选中「播放」组，演示用
+  return header('设置','') + `
+    <div style="display:grid;grid-template-columns:220px 1fr;gap:28px;padding:0 32px">
+      <div style="display:flex;flex-direction:column;gap:2px">
+        ${groups.map(g=>`
+          <div style="padding:11px 14px;border-radius:9px;font-size:14px;
+            ${g.g===activeG.g?'background:rgba(26,159,255,.14);color:#7CC4FF;box-shadow:inset 2px 0 0 #1A9FFF':'color:#A8AFBA'}">
+            ${g.g}</div>`).join('')}
+      </div>
+      <div>
+        <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+          color:#717884;font-weight:600;padding:2px 0 12px">${activeG.g}</div>
+        <div class="panel">
+          ${activeG.rows.map((r,ri)=>`
+            <div class="row ${ri===0?'sel':''}">
+              <span>${r.t}</span>
+              <span class="val">${r.v}›</span>
+            </div>`).join('')}
+        </div>
+        <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+          color:#717884;font-weight:600;padding:22px 0 12px">画质与性能</div>
+        <div class="panel">
+          <div class="row"><span>硬件解码</span><span class="val">自动（VAAPI / NVDEC）›</span></div>
+          <div class="row"><span>画面比例</span><span class="val">适应窗口›</span></div>
+          <div class="row"><span>帧率上限</span><span class="val">60 fps›</span></div>
+        </div>
+        <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+          color:#717884;font-weight:600;padding:22px 0 12px">快捷键</div>
+        <div class="panel">
+          <div class="row"><span>打开</span><span class="val">A</span></div>
+          <div class="row"><span>返回</span><span class="val">B</span></div>
+          <div class="row"><span>视图与排序</span><span class="val">Y</span></div>
+          <div class="row"><span>切换标签页</span><span class="val">LB / RB</span></div>
+          <div class="row"><span>设置</span><span class="val">START</span></div>
+        </div>
+      </div>
+    </div>` + footer();
+}
+
+// ---------- 渲染 ----------
+function render(){
+  const stage = document.getElementById('stage');
+  const body = variant==='a' ? pageA() : pageB();
+  stage.innerHTML = sidebar() + `<div class="content ${variant==='b'?'b':''}">${body}</div>`;
+
+  document.getElementById('legend').innerHTML = variant==='a'
+    ? 'A 版：按实机代码 1:1 还原（侧栏 176 · 列表行 76 · 网格卡 200 高 · 一行 4 张 · 全屏 71% 是背景色）'
+    : 'B 版：改进稿 —— 侧栏 148 / 列表行 64 / 网格 16:9 严格比例且一行 5 张 / 标题压在图上 / 强调色只用于选中与进度 / 设置页改双列分组';
+}
+
+// 自适应缩放，让 1280 的舞台在窗口里放得下
+function fit(){
+  const s = Math.min(1, (window.innerWidth - 64) / 1280);
+  document.getElementById('stage').style.transform = `scale(${s})`;
+  document.getElementById('stage').style.marginBottom = (800 * (s-1)) + 'px';
+}
+window.addEventListener('resize', fit);
+fit(); render();
+</script>
+</body>
+</html>

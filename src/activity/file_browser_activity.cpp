@@ -33,6 +33,7 @@
 #include "activity/now_playing_activity.hpp"
 #include "view/media_cell.hpp"
 #include "view/status_strip_view.hpp"
+#include "view/top_tab_bar.hpp"
 #include "view/media_folder_card.hpp"
 #include "view/media_grid_card.hpp"
 #include "view/media_thumb.hpp"
@@ -56,6 +57,7 @@
 #include "theme/muvik_theme.hpp"
 #include "ui/icons.hpp"
 #include "utils/i18n.hpp"
+#include "utils/video_probe.hpp"
 #include "activity/player_activity.hpp"
 #include <borealis/views/scrolling_frame.hpp>
 #include <borealis/views/header.hpp>
@@ -353,20 +355,65 @@ brls::View* FileBrowserActivity::createContentView() {
     tab_frame_->addTab(i18n::tr("tabs.settings", "设置"), BRLS_ASSET("icon/nav/settings.png"),
                        [this]() -> brls::View* { return createSettingsView(); });
 
-    frame_ = new brls::AppletFrame(tab_frame_);
-    frame_->setTitle("Yiuf Player");
+    // 隐藏 borealis 的左侧栏：设计稿是顶部横向标签栏。
+    //
+    // 不能直接不要 TabFrame —— 它的 addTab 把「创建内容」的回调挂在
+    // SidebarItem 的聚焦事件上，换掉 Sidebar 就断了内容切换。
+    // 这里把侧栏宽度设为 0，导航逻辑仍归 borealis，只是不画出来。
+    if (auto* sb = dynamic_cast<brls::Sidebar*>(tab_frame_->getView("brls/tab_frame/sidebar"))) {
+        sb->setWidth(0.0f);
+        sb->setVisibility(brls::Visibility::GONE);
+    }
 
-    // 顶栏右侧补上时间 / 电量。
-    // 掌机上这两项是用户唯一能确认「还有多少电、几点了」的地方，
-    // 而它们在任何页面都需要可见。
+    frame_ = new brls::AppletFrame(tab_frame_);
+    // 标题由我们自己的品牌区画，清空默认标题文字
+    frame_->setTitle("");
+
+    // 顶栏：品牌区 + 横向标签栏（设计稿布局）+ 右侧状态。
+    //
+    // 三样都在 AppletFrame 的 header 里横向排布：
+    //   左  TopTabBar   —— 品牌 logo/字 + 四个胶囊标签 + L1/R1 提示
+    //   右  StatusStrip —— 时间 / 电量
+    // 中间不留弹性空白，两者各自 grow。
     if (auto* header = frame_->getHeader()) {
+        auto* tabs = new view::TopTabBar();
+        std::vector<view::TopTabBar::Tab> tab_list;
+        tab_list.push_back({i18n::tr("tabs.library", "媒体库")});
+        tab_list.push_back({i18n::tr("tabs.files", "文件")});
+        tab_list.push_back({i18n::tr("tabs.history", "历史")});
+        tab_list.push_back({i18n::tr("tabs.settings", "设置")});
+        tabs->setTabs(tab_list);
+        tabs->setActive(0);
+        // 点击标签 → 交给 TabFrame 的原有链路（focusTab 会触发 addTab 里的回调）
+        tabs->setOnSelect([this](int idx) {
+            if (this->tab_frame_) this->tab_frame_->focusTab(idx);
+        });
+        tabs->setGrow(1.0f);
+        header->addView(tabs);
+        top_tab_bar_ = tabs;
+
         auto* status = new view::StatusStripView();
         status->setGrow(0.0f);
-        // 用 RIGHT 对齐塞进 header：header 是横向 Box，
-        // 标题 Label 会自动 grow 吃掉左侧空间。
         header->addView(status);
     }
-    frame_->setIcon(BRLS_ASSET("icon/icon.png"));
+    // 不再用 AppletFrame 的默认图标：品牌区已经画了 logo-mark，
+    // 两者并存会出现两个相似图标。
+    frame_->setIcon("");
+
+    // 把时间从底栏搬到顶栏。
+    //
+    // 视觉评审：「设计稿在右上角集中展示 Wi-Fi、电量、时间；
+    // 当前实现只有一个闪电图标，而把带秒数的时间错误地放到了左下角。」
+    //
+    // BottomBar 的时间是 BRLS_BIND 的 Label，直接隐藏即可；
+    // 顶栏的 StatusStripView 已经会画时间（之前为了避重复去掉过，
+    // 现在底栏不画了，正好还原）。
+    if (auto* footer = frame_->getFooter()) {
+        if (auto* clock = footer->getView("brls/hints/time")) {
+            clock->setVisibility(brls::Visibility::GONE);
+        }
+    }
+    
 
     // 手柄设置/菜单键 (BUTTON_START / ☰)：直接切换到「设置」标签页，而不是闪退
     frame_->registerAction("设置", brls::ControllerButton::BUTTON_START, [this](brls::View*) {
@@ -1595,6 +1642,24 @@ bool FileBrowserActivity::buildResumeHero(ResumeHeroSpec& out) const {
     out = ResumeHeroSpec{};
     out.item = *it;
     out.title = it->displayTitle();
+
+    // 探测分辨率与编码，供续播块的 chips 使用。
+    //
+    // 这个调用只读容器头、不解码，实测毫秒级。但它发生在渲染路径上，
+    // 所以仍然只在「确实要显示主视觉」时执行（本函数提前 return false
+    // 的分支不会走到这里）。
+    {
+        const VideoProbe probe = probeVideo(it->path);
+        out.resolution_label = probe.resolutionLabel();
+        // 编码名转成用户看得懂的写法：ffmpeg 给的是 "h264"/"hevc"/"av1"
+        const std::string& c = probe.codec;
+        if (c == "h264") out.codec_label = "H.264";
+        else if (c == "hevc") out.codec_label = "HEVC";
+        else if (c == "av1") out.codec_label = "AV1";
+        else if (c == "vp9") out.codec_label = "VP9";
+        else if (c == "mpeg4") out.codec_label = "MPEG-4";
+        else out.codec_label.clear();   // 不认识的就不显示，别硬塞英文键名
+    }
     out.position = pick->position;
     out.duration = pick->duration;
     out.can_resume = canResume(*pick);
@@ -1668,7 +1733,19 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         want_thumbs.push_back(hero_spec.item);
 
         auto* hero = new ResumeHero(hero_spec);
-        hero->setWidthPercentage(100.0f);
+        // 沉浸式：让剧照铺满整个屏幕宽度。
+        //
+        // 视觉评审指出设计稿的续播区是「全屏沉浸式背景」，而当前实现
+        // 被包在带圆角的封闭卡片里、四周有黑边留白，像广告 Banner。
+        //
+        // 实现上只靠负 margin 不够：实测把 marginRight 调到 -63 之后，
+        // 右边缘仍停在 x=1217（屏幕宽 1280）—— 负 margin 只影响定位，
+        // 宽度仍按父容器的 100% 算。所以宽度要额外多给一个边距的量。
+        //
+        // 左 margin 负值 + 宽度超出 100% 的这半份，合起来刚好铺满。
+        hero->setMarginLeft(-CONTENT_SAFE_MARGIN);
+        hero->setWidthPercentage(
+            100.0f + (CONTENT_SAFE_MARGIN * 2.0f / 1184.0f) * 100.0f);
         hero->setHeight(hero->isCompact() ? ResumeHero::COMPACT_H : ResumeHero::HEIGHT);
         hero->setIdentity(hero_spec.item.path);
         const MediaItem hero_item = hero_spec.item;

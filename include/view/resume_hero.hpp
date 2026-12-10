@@ -40,6 +40,12 @@ struct ResumeHeroSpec {
     int64_t position = 0;     // 上次停留（秒）
     int64_t duration = 0;     // 总时长（秒）
     bool can_resume = false;  // canResume() 的结果，决定文案与动作
+
+    // 元信息标签（设计稿里片名下那排 chips：[1080P] [HEVC] [还剩 15 分钟]）。
+    // 由调用方用 video_probe 填好传进来 —— 续播块本身不做文件 IO，
+    // 保持"纯绘制"的职责边界，也方便单测。
+    std::string resolution_label;   // "4K" / "1080P" / "720P" … 空表示不显示
+    std::string codec_label;        // "H.264" / "HEVC" …         空表示不显示
 };
 
 class ResumeHero : public brls::Box {

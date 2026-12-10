@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Yiuf Player — 设计稿 v2（库能力内）</title>
+<style>
+/* ============================================================
+   设计语言：「暗房」
+
+   灵感：剪片室 / 放映间的观感。
+   —— 屏幕是唯一光源，UI 是银幕边缘的金属框
+   —— 不用纯黑（会有空洞感），用极深的中性灰蓝
+   —— 强调色只出现在「光」的位置：进度、选中、播放中
+   —— 层级靠**明度差**而不是描边，所以卡片没有边框
+
+   与前作（A/B 两版）的关键区别：
+   1. 取消所有 1px 描边 —— 这是最重的「模板感」来源
+   2. 圆角分级：容器 18 / 卡片 10 / 小元素 6（有节奏，不统一）
+   3. 引入「胶片颗粒」纹理层（噪点图，nanoVG 可做）
+   4. 卡片不并排成网格，而是**大小错落**（一屏一个大焦点 + 若干小卡）
+   ============================================================ */
+
+:root{
+  /* 表面阶梯：从"最远"到"最近"，差值不平均 —— 这是避免模板感的关键 */
+  --void:#07090C;        /* 屏幕外/最深，比纯黑暖一点 */
+  --bg:#0B0E12;          /* 页面底 */
+  --bg-2:#0F1319;        /* 内容区底 */
+  --card:#141A21;        /* 卡片 */
+  --card-hi:#1B222B;     /* 卡片悬停/选中 */
+  --edge:#242D38;        /* 只在需要分离时用的细线 */
+
+  --ink:#EEF2F7;         /* 主文字 */
+  --ink-2:#9BA6B4;       /* 次文字 */
+  --ink-3:#5F6B7A;       /* 辅助 */
+
+  /* 强调色：不是饱和蓝，而是偏青的冷光（像屏幕辉光） */
+  --glow:#4DB8FF;
+  --glow-dim:rgba(77,184,255,.14);
+  --glow-line:rgba(77,184,255,.42);
+
+  /* 暖色只在"进行中"出现，和冷光形成语义对立 */
+  --live:#FFB454;
+
+  --f-xl:34px; --f-lg:22px; --f-md:16px; --f-sm:13px; --f-xs:11px;
+
+  /* 圆角分级：容器 / 卡片 / 小元素，三档差异明显 */
+  --r-container:18px;
+  --r-card:10px;
+  --r-chip:6px;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--void); color:var(--ink);
+  font-family:"PingFang SC","Noto Sans SC",-apple-system,system-ui,sans-serif;
+  padding:20px; display:flex; flex-direction:column; align-items:center; gap:14px;
+  -webkit-font-smoothing:antialiased;
+}
+
+.bar{
+  display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:center;
+  background:#0E1217; border:1px solid var(--edge); border-radius:11px; padding:9px 13px;
+}
+.bar b{font-size:12px; color:var(--ink-3); font-weight:500; margin:0 5px 0 2px;
+  letter-spacing:.08em; text-transform:uppercase}
+.bar button{
+  background:transparent; color:var(--ink-2); border:1px solid transparent;
+  border-radius:7px; padding:5px 13px; font-size:13px; cursor:pointer;
+  font-family:inherit; transition:all .14s;
+}
+.bar button:hover{background:#171D25; color:var(--ink)}
+.bar button.on{background:var(--glow-dim); color:var(--glow); border-color:var(--glow-line); font-weight:600}
+
+.stage{
+  width:1280px; height:800px; position:relative; overflow:hidden;
+  background:var(--bg); border-radius:var(--r-container);
+  box-shadow:0 24px 80px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.035);
+  transform-origin:top center;
+}
+/* 胶片颗粒：nanoVG 里用一张噪点贴图铺满，这里用 SVG 噪声近似 */
+.stage::after{
+  content:''; position:absolute; inset:0; pointer-events:none; z-index:99;
+  opacity:.16; mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+}
+
+/* ── 侧栏：窄、无边框、靠明度分离 ── */
+.rail{
+  position:absolute; left:0; top:0; bottom:0; width:104px;
+  display:flex; flex-direction:column; align-items:center;
+  padding:26px 0; gap:4px; z-index:20;
+  background:linear-gradient(180deg,#0A0D11,#080B0E);
+}
+.rail .mark{
+  width:34px; height:34px; border-radius:9px; margin-bottom:26px;
+  background:linear-gradient(145deg,var(--glow),#1E6FA8);
+  display:flex; align-items:center; justify-content:center;
+  font-size:15px; font-weight:700; color:#04121C;
+  box-shadow:0 4px 14px rgba(77,184,255,.3);
+}
+.rail .item{
+  width:72px; height:60px; border-radius:12px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  color:var(--ink-3); font-size:10px; cursor:pointer; position:relative;
+  transition:color .14s, background .14s;
+}
+.rail .item .g{font-size:19px; line-height:1}
+.rail .item:hover{color:var(--ink-2); background:rgba(255,255,255,.03)}
+.rail .item.on{color:var(--glow); background:var(--glow-dim)}
+.rail .item.on::before{
+  content:''; position:absolute; left:0; top:50%; transform:translateY(-50%);
+  width:2px; height:22px; border-radius:0 2px 2px 0; background:var(--glow);
+  box-shadow:0 0 8px var(--glow);
+}
+
+.content{position:absolute; left:104px; right:0; top:0; bottom:0; z-index:10}
+
+/* ── 顶部：标题 + 一段"环境"信息，不用分割线 ── */
+.top{
+  padding:26px 40px 18px; display:flex; align-items:flex-end; gap:18px;
+}
+.top h1{
+  font-size:var(--f-xl); font-weight:600; letter-spacing:-.022em; line-height:1;
+}
+.top .meta{
+  font-size:var(--f-sm); color:var(--ink-3); padding-bottom:3px;
+  display:flex; align-items:center; gap:9px;
+}
+.top .sep{width:3px;height:3px;border-radius:50%;background:var(--ink-3);opacity:.5}
+.top .spacer{flex:1}
+/* 顶部右侧：状态徽标（在线/后台播放中） */
+.status{
+  display:flex; align-items:center; gap:7px; font-size:var(--f-xs);
+  color:var(--live); padding-bottom:3px;
+}
+.status .dot{
+  width:6px; height:6px; border-radius:50%; background:var(--live);
+  box-shadow:0 0 8px var(--live); animation:pulse 2.4s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+/* ── 主视觉：一个大焦点 + 右侧竖排小卡 ── */
+.hero{display:flex; gap:16px; padding:0 40px; height:322px}
+
+.spotlight{
+  flex:1; position:relative; border-radius:var(--r-card); overflow:hidden;
+  background:#10161D; cursor:pointer;
+}
+.spotlight .art{position:absolute; inset:0;
+  background:linear-gradient(150deg,#1E3A52 0%,#12212E 55%,#0C141B 100%)}
+/* 底部压暗保证文字可读 */
+.spotlight .shade{
+  position:absolute; inset:0;
+  background:linear-gradient(to top,rgba(6,9,12,.96) 0%,rgba(6,9,12,.6) 32%,transparent 62%);
+}
+.spotlight .info{
+  position:absolute; left:24px; right:24px; bottom:20px;
+}
+.spotlight .kicker{
+  font-size:var(--f-xs); letter-spacing:.16em; text-transform:uppercase;
+  color:var(--glow); font-weight:600; margin-bottom:7px;
+}
+.spotlight .name{font-size:27px; font-weight:600; letter-spacing:-.015em; margin-bottom:6px}
+.spotlight .desc{
+  font-size:var(--f-sm); color:var(--ink-2); max-width:60%;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+/* 进度：不是一条横线，而是"已观看"的时间刻度 */
+.spotlight .track{
+  margin-top:14px; height:3px; border-radius:2px;
+  background:rgba(255,255,255,.13); position:relative; max-width:52%;
+}
+.spotlight .track i{
+  position:absolute; left:0; top:0; bottom:0; width:62%;
+  background:linear-gradient(90deg,#2E8FD0,var(--glow)); border-radius:2px;
+  box-shadow:0 0 10px rgba(77,184,255,.5);
+}
+.spotlight .track em{
+  position:absolute; left:62%; top:50%; transform:translate(-50%,-50%);
+  width:9px; height:9px; border-radius:50%; background:var(--glow);
+  box-shadow:0 0 0 3px rgba(77,184,255,.2);
+}
+.spotlight .cta{
+  position:absolute; right:24px; bottom:20px;
+  display:flex; align-items:center; gap:8px;
+  font-size:var(--f-sm); color:var(--ink-2);
+}
+.spotlight .cta .k{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:26px; height:26px; border-radius:8px;
+  background:rgba(255,255,255,.1); color:var(--ink); font-size:12px; font-weight:600;
+  border:1px solid rgba(255,255,255,.14);
+}
+
+/* 右侧竖排：3 个小卡，高度不均 */
+.stack{width:236px; display:flex; flex-direction:column; gap:11px}
+.mini{
+  border-radius:var(--r-card); overflow:hidden; position:relative;
+  background:#10161D; cursor:pointer; flex:1;
+  display:flex; align-items:flex-end;
+}
+.mini .art{position:absolute; inset:0;
+  background:linear-gradient(145deg,#1D2B38,#0E161D)}
+.mini .shade{
+  position:absolute; inset:0;
+  background:linear-gradient(to top,rgba(6,9,12,.94),transparent 70%);
+}
+.mini .t{
+  position:relative; padding:9px 11px; font-size:12.5px; font-weight:500;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:100%;
+}
+.mini .t span{display:block; font-size:10.5px; color:var(--ink-3); font-weight:400; margin-top:1px}
+
+/* ── 分区标题：不做大写小字，用"序号 + 中文"的编辑感 ── */
+.sect{
+  display:flex; align-items:baseline; gap:10px;
+  padding:26px 40px 12px;
+}
+.sect .no{
+  font-size:var(--f-xs); color:var(--ink-3); font-variant-numeric:tabular-nums;
+  letter-spacing:.06em;
+}
+.sect .t{font-size:var(--f-md); font-weight:600; letter-spacing:-.01em}
+.sect .more{margin-left:auto; font-size:var(--f-xs); color:var(--ink-3)}
+
+/* ── 横向影片带：卡片高矮一致但宽度不等 ── */
+.strip{display:flex; gap:11px; padding:0 40px}
+.poster{
+  border-radius:var(--r-card); overflow:hidden; flex:none; cursor:pointer;
+  position:relative; background:#10161D; height:132px;
+}
+.poster .art{position:absolute; inset:0; background:linear-gradient(150deg,#22364A,#0F1922)}
+.poster .shade{position:absolute; inset:0;
+  background:linear-gradient(to top,rgba(6,9,12,.9),transparent 66%)}
+.poster .p{
+  position:absolute; left:0; right:0; bottom:0; height:2px;
+  background:rgba(255,255,255,.12);
+}
+.poster .p i{display:block; height:100%; background:var(--glow)}
+.poster .done{
+  position:absolute; top:7px; right:7px; width:16px; height:16px; border-radius:50%;
+  background:rgba(77,184,255,.92); color:#04121C; font-size:10px;
+  display:flex; align-items:center; justify-content:center; font-weight:800;
+}
+.poster .cap{
+  position:absolute; left:9px; right:9px; bottom:8px;
+  font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+
+/* 选中态：不是描边，而是"灯打上去" */
+.focus-ring{
+  position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  box-shadow:inset 0 0 0 2px var(--glow), inset 0 0 28px rgba(77,184,255,.18);
+}
+
+/* ── 底部条：极窄，只有按键提示，无背景 ── */
+.hints{
+  position:absolute; left:104px; right:0; bottom:0; height:52px;
+  display:flex; align-items:center; gap:20px; padding:0 40px;
+  font-size:var(--f-xs); color:var(--ink-3);
+  background:linear-gradient(to top,rgba(7,9,12,.92),transparent);
+}
+.hints .h{display:inline-flex; align-items:center; gap:6px}
+.hints .h i{
+  font-style:normal; display:inline-flex; align-items:center; justify-content:center;
+  min-width:20px; height:20px; padding:0 5px; border-radius:5px;
+  background:#161C24; color:var(--ink-2); font-size:10px; font-weight:600;
+  border:1px solid var(--edge);
+}
+
+/* ── 列表页（文件/历史用）：左图右文，行间无分隔线 ── */
+.rows{padding:0 40px}
+.row{
+  display:flex; align-items:center; gap:14px; height:68px; padding:0 14px;
+  border-radius:var(--r-card); cursor:pointer; position:relative;
+  transition:background .13s;
+}
+.row:hover{background:rgba(255,255,255,.025)}
+.row.on{background:var(--glow-dim); box-shadow:inset 0 0 0 1px var(--glow-line)}
+.row .th{width:86px; height:48px; border-radius:var(--r-chip); flex:none;
+  background:linear-gradient(150deg,#22364A,#0F1922); position:relative; overflow:hidden}
+.row .th .p{position:absolute; left:0; right:0; bottom:0; height:2px; background:rgba(255,255,255,.15)}
+.row .th .p i{display:block;height:100%;background:var(--glow)}
+.row .txt{min-width:0; flex:1}
+.row .txt .t{font-size:14.5px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.row .txt .m{font-size:11.5px; color:var(--ink-3); margin-top:3px;
+  display:flex; align-items:center; gap:7px}
+.row .txt .m .d{width:2px;height:2px;border-radius:50%;background:var(--ink-3);opacity:.55}
+.row .right{font-size:11.5px; color:var(--ink-3); flex:none}
+
+/* ── 设置页：单列，但每组用"左侧竖条+留白"制造分区感 ── */
+.groups{padding:0 40px}
+.group{margin-bottom:20px; position:relative; padding-left:16px; break-inside:avoid}
+.group::before{
+  content:''; position:absolute; left:0; top:4px; bottom:4px; width:2px;
+  background:linear-gradient(180deg,var(--glow-line),transparent); border-radius:1px;
+}
+.group .gl{
+  font-size:var(--f-xs); letter-spacing:.15em; text-transform:uppercase;
+  color:var(--ink-3); font-weight:600; margin-bottom:9px;
+}
+.gitem{
+  display:flex; align-items:center; gap:12px; height:48px; padding:0 13px;
+  border-radius:var(--r-chip); cursor:pointer; font-size:14px;
+}
+.gitem:hover{background:rgba(255,255,255,.025)}
+.gitem.on{background:var(--glow-dim); box-shadow:inset 0 0 0 1px var(--glow-line)}
+.gitem .v{margin-left:auto; font-size:12.5px; color:var(--ink-3)}
+.gitem .sw{
+  width:34px; height:19px; border-radius:10px; background:#1C242E; position:relative;
+  flex:none; transition:background .16s;
+}
+.gitem .sw::after{
+  content:''; position:absolute; top:2px; left:2px; width:15px; height:15px;
+  border-radius:50%; background:#6C7887; transition:all .16s;
+}
+.gitem .sw.on{background:rgba(77,184,255,.32)}
+.gitem .sw.on::after{left:17px; background:var(--glow); box-shadow:0 0 7px var(--glow)}
+
+/* 空态 */
+.none{
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  height:430px; gap:8px; color:var(--ink-3);
+}
+.none .g{font-size:34px; opacity:.2}
+.none .t{font-size:15px; color:var(--ink-2)}
+.none .s{font-size:12px}
+
+.legend{font-size:12px; color:#5A6675; max-width:1280px; text-align:center; line-height:1.75}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <b>页面</b>
+  <button id="t0" class="on" onclick="go(0)">媒体库</button>
+  <button id="t1" onclick="go(1)">文件</button>
+  <button id="t2" onclick="go(2)">历史</button>
+  <button id="t3" onclick="go(3)">设置</button>
+</div>
+
+<div class="stage" id="stage"></div>
+<div class="legend" id="legend"></div>
+
+<script>
+const NAV=[
+  {g:'▤', label:'媒体库'},
+  {g:'▥', label:'文件'},
+  {g:'◷', label:'历史'},
+  {g:'⚙', label:'设置'},
+];
+
+// 数据：卡片宽度不等，是为了打破"网格感"
+const STRIP=[
+  {t:'流浪地球 2', w:212, p:.62},
+  {t:'The Matrix', w:150, p:1},
+  {t:'沙丘 2', w:186, p:.45},
+  {t:'瑞克和莫蒂', w:150, p:.18},
+  {t:'奥本海默', w:132, p:0},
+  {t:'蓝眼武士', w:168, p:.77},
+];
+
+const FILES=[
+  {t:'内部存储', m:['/sdcard','128 GB · 可用 74 GB'], right:'›'},
+  {t:'电影 Movies', m:['12 个视频','48.2 GB'], right:'›'},
+  {t:'下载 Download', m:['3 个文件夹','13.7 GB'], right:'›'},
+  {t:'音乐 Music', m:['8 首','612 MB'], right:'›'},
+  {t:'局域网', m:['WebDAV · 2 个连接'], right:'›'},
+  {t:'SD 卡', m:['未插入'], right:'›'},
+  {t:'相册 DCIM', m:['142 张'], right:'›'},
+  {t:'最近删除', m:['—'], right:'›'},
+];
+
+const HISTORY=[
+  {t:'流浪地球 2', m:['看到 1h48m','2h53m'], p:.62, right:'继续'},
+  {t:'蓝眼武士 S01E03', m:['看到 18m','24m'], p:.77, right:'继续'},
+  {t:'沙丘 2', m:['看到 1h15m','2h46m'], p:.45, right:'继续'},
+  {t:'The Matrix', m:['已看完','2h16m'], p:1, right:'✓'},
+  {t:'瑞克和莫蒂 S08E05', m:['看到 4m','22m'], p:.18, right:'继续'},
+  {t:'鬼灭之刃 柱训练篇', m:['看到 21m','24m'], p:.88, right:'继续'},
+  {t:'Interstellar', m:['已看完','2h49m'], p:1, right:'✓'},
+  {t:'进击的巨人 最终季', m:['看到 7m','24m'], p:.31, right:'继续'},
+  {t:'奥本海默', m:['看到 12m','3h'], p:.07, right:'继续'},
+];
+
+// 设置项按实机 file_browser_activity.cpp 的真实结构重排
+const SETTINGS=[
+  {g:'媒体库', items:[
+    {t:'重新扫描媒体库', v:''},
+    {t:'扫描范围', v:'4 个位置'},
+  ]},
+  {g:'外观', items:[
+    {t:'主题风格', v:'深色'},
+    {t:'界面语言', v:'简体中文'},
+    {t:'按键提示', v:'Xbox'},
+  ]},
+  {g:'显示与视口', items:[
+    {t:'窗口模式', v:'全屏'},
+    {t:'画面比例', v:'适应窗口'},
+    {t:'帧率上限', v:'60'},
+  ]},
+  {g:'播放', items:[
+    {t:'断点续播', sw:true},
+    {t:'自动连播', sw:true},
+    {t:'默认音轨', v:'第一条'},
+    {t:'自动加载同名字幕', sw:true},
+  ]},
+  {g:'控制', items:[
+    {t:'手柄布局', v:'自动识别'},
+    {t:'触屏手势', sw:true},
+  ]},
+  {g:'插件', items:[
+    {t:'已安装插件', v:'4 个'},
+    {t:'插件目录', v:'查看'},
+  ]},
+  {g:'网络存储', items:[
+    {t:'已配置', v:'2 个'},
+    {t:'添加网络存储', v:''},
+  ]},
+  {g:'关于', items:[
+    {t:'解码核心与界面引擎', v:'libmpv · Borealis'},
+    {t:'开源许可证', v:'GPL-3.0'},
+  ]},
+  {g:'系统', items:[
+    {t:'退出 Yiuf Player', v:''},
+  ]},
+];
+
+let tab=0;
+function go(t){tab=t;for(let i=0;i<4;i++)document.getElementById('t'+i).classList.toggle('on',i===t);render();}
+
+function rail(){
+  return `<div class="rail">
+    <div class="mark">Y</div>
+    ${NAV.map((n,i)=>`<div class="item ${i===tab?'on':''}">
+      <span class="g">${n.g}</span><span>${n.label}</span></div>`).join('')}
+  </div>`;
+}
+
+function hints(){
+  const h = tab===0 ? [['A','打开'],['B','返回'],['Y','视图'],['X','详情']]
+          : tab===3 ? [['A','确认'],['B','返回'],['←→','调整']]
+          : [['A','打开'],['B','返回'],['Y','刷新']];
+  return `<div class="hints">${h.map(x=>
+    `<span class="h"><i>${x[0]}</i>${x[1]}</span>`).join('')}</div>`;
+}
+
+function head(title, meta, extra){
+  return `<div class="top">
+    <h1>${title}</h1>
+    <div class="meta">${meta}</div>
+    <div class="spacer"></div>
+    ${extra||''}
+  </div>`;
+}
+
+// ---------- 媒体库 ----------
+function pageLibrary(){
+  const live = `<div class="status"><span class="dot"></span>后台播放中</div>`;
+  return head('媒体库', `<span>9 项</span><span class="sep"></span><span>最近更新 2 小时前</span>`, live) + `
+    <div class="hero">
+      <div class="spotlight">
+        <div class="art"></div><div class="shade"></div>
+        <div class="focus-ring"></div>
+        <div class="info">
+          <div class="kicker">继续观看</div>
+          <div class="name">流浪地球 2</div>
+          <div class="desc">2023 · 4K HDR · 科幻 / 灾难 · 2 小时 53 分</div>
+          <div class="track"><i></i><em></em></div>
+        </div>
+        <div class="cta"><span class="k">A</span>从 1:48:12 继续</div>
+      </div>
+      <div class="stack">
+        <div class="mini"><div class="art"></div><div class="shade"></div>
+          <div class="t">沙丘 2<span>45% · 2h46m</span></div></div>
+        <div class="mini"><div class="art"></div><div class="shade"></div>
+          <div class="t">蓝眼武士 S01E03<span>77% · 24m</span></div></div>
+        <div class="mini"><div class="art"></div><div class="shade"></div>
+          <div class="t">星际牛仔 OST<span>音乐 · 12%</span></div></div>
+      </div>
+    </div>
+
+    <div class="sect"><span class="no">01</span><span class="t">继续观看</span>
+      <span class="more">6 项</span></div>
+    <div class="strip">
+      ${STRIP.map((s,i)=>{
+        const done = s.p>=1;
+        return `<div class="poster" style="width:${s.w}px">
+          <div class="art"></div><div class="shade"></div>
+          ${i===0?'<div class="focus-ring"></div>':''}
+          ${done?'<div class="done">✓</div>':''}
+          <div class="cap">${s.t}</div>
+          ${s.p>0&&!done?`<div class="p"><i style="width:${s.p*100}%"></i></div>`:''}
+        </div>`;}).join('')}
+    </div>` + hints();
+}
+
+// ---------- 文件 ----------
+function pageFiles(){
+  return head('文件', `<span>内部存储</span><span class="sep"></span><span>4 个位置</span>`) + `
+    <div class="rows">
+      ${FILES.map((f,i)=>`
+        <div class="row ${i===0?'on':''}">
+          <div class="th"><div class="p"><i style="width:0"></i></div></div>
+          <div class="txt"><div class="t">${f.t}</div>
+            <div class="m">${f.m.map((m,j)=>j?`<span class="d"></span><span>${m}</span>`:`<span>${m}</span>`).join('')}</div>
+          </div>
+          <div class="right">${f.right}</div>
+        </div>`).join('')}
+    </div>` + hints();
+}
+
+// ---------- 历史 ----------
+function pageHistory(){
+  return head('历史', `<span>最近 30 天</span><span class="sep"></span><span>5 项</span>`) + `
+    <div class="rows">
+      ${HISTORY.map((h,i)=>`
+        <div class="row ${i===0?'on':''}">
+          <div class="th"><div class="p"><i style="width:${h.p*100}%"></i></div></div>
+          <div class="txt"><div class="t">${h.t}</div>
+            <div class="m">${h.m.map((m,j)=>j?`<span class="d"></span><span>${m}</span>`:`<span>${m}</span>`).join('')}</div>
+          </div>
+          <div class="right" ${h.p>=1?'style="color:var(--glow)"':''}>${h.right}</div>
+        </div>`).join('')}
+    </div>` + hints();
+}
+
+// ---------- 设置 ----------
+function pageSettings(){
+  return head('设置', `<span>Yiuf Player 1.0</span>`) + `
+    <div class="groups" style="column-count:2;column-gap:30px">
+      ${SETTINGS.map((g,gi)=>`
+        <div class="group">
+          <div class="gl">${g.g}</div>
+          ${g.items.map((it,ii)=>`
+            <div class="gitem ${gi===1&&ii===0?'on':''}">
+              <span>${it.t}</span>
+              ${it.sw!==undefined
+                ? `<span class="sw ${it.sw?'on':''}" style="margin-left:auto"></span>`
+                : `<span class="v">${it.v||''}›</span>`}
+            </div>`).join('')}
+        </div>`).join('')}
+    </div>` + hints();
+}
+
+function render(){
+  const body = tab===0?pageLibrary():tab===1?pageFiles():tab===2?pageHistory():pageSettings();
+  document.getElementById('stage').innerHTML = rail() + `<div class="content">${body}</div>`;
+  document.getElementById('legend').innerHTML =
+    '设计语言「暗房」—— 无描边 · 圆角三档分级（容器18/卡片10/小件6）· 胶片颗粒 · 大小错落的卡片节奏 · 强调色只用于"光"（进度/选中/播放中）';
+}
+
+function fit(){
+  const s=Math.min(1,(window.innerWidth-56)/1280);
+  const st=document.getElementById('stage');
+  st.style.transform=`scale(${s})`;
+  st.style.marginBottom=(800*(s-1))+'px';
+}
+window.addEventListener('resize',fit); fit(); render();
+</script>
+</body>
+</html>

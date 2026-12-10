@@ -84,13 +84,27 @@ def find_install_dir():
 
 INSTALL_DIR = find_install_dir()
 
-# 真正要启动的东西：优先 build-linux/yiufplayer（在源码树里直接编译的场景），
-# 其次目录下的 yiufplayer。都不存在就仍然记录首选路径，让用户自己改。
+# 真正要启动的东西。
+#
+# **发布包必须指向 run.sh，不能直接指向 yiufplayer。**
+#
+# run.sh 做两件 Steam 快捷方式做不到的事：
+#   1. cd 到包目录（borealis 的资源路径是编译期相对路径 "./resources/"）
+#   2. 设 LD_LIBRARY_PATH 指向包内 lib/（libmpv 与整套 FFmpeg 都在那里）
+#
+# 实测踩坑：第一版把 Exe 设成 .../yiufplayer，Steam 启动时没有
+# LD_LIBRARY_PATH，报 libmpv.so.2 not found 直接退出 —— 用户看到的是
+# 「点进去闪一下就没了」。
+#
+# 优先级：run.sh（发布包） > 源码树里编译出的二进制（开发场景）。
+_run_sh = os.path.join(INSTALL_DIR, "run.sh")
 _exe_candidates = [
+    _run_sh if os.path.isfile(_run_sh) else None,
     os.path.join(INSTALL_DIR, "build-linux", "yiufplayer"),
     os.path.join(INSTALL_DIR, "yiufplayer"),
     os.path.join(INSTALL_DIR, "muvik"),
 ]
+_exe_candidates = [p for p in _exe_candidates if p]
 exe_raw = next((p for p in _exe_candidates if os.path.isfile(p)), _exe_candidates[0])
 
 # 图标：优先用户给的 icon-512.png，退回 icon.png / icon-300.png

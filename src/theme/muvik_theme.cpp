@@ -72,6 +72,18 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
 
     set(t, "brls/background", p.bg);
     set(t, "brls/clear",      p.bg);
+
+    // 隐藏顶栏/底栏的分割线。
+    //
+    // 这两条线由 BottomBar 的 lineColor 属性控制，取的是
+    // brls/applet_frame/separator 主题色。本项目此前没定义它，
+    // 于是用了 borealis 默认的白色 —— 视觉评审的反馈是
+    //「底部有一条贯穿全屏的亮白色粗分割线，把界面死死框住，
+    //  像传统机顶盒」。
+    //
+    // 设计稿里没有这两条线：顶栏与内容靠留白分隔，底栏悬浮在画面上。
+    // 把它们设成与背景同色即可隐形，不需要改外部库。
+    set(t, "brls/applet_frame/separator", p.bg);
     set(t, "brls/text",       p.text);
     set(t, "brls/text_disabled", text_disabled);
     set(t, "brls/backdrop",   nvgRGBA(0, 0, 0, 190));

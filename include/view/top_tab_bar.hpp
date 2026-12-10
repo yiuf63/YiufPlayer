@@ -1,0 +1,63 @@
+#pragma once
+
+// 顶部标签栏：横向胶囊标签 + 品牌区。
+//
+// 为什么不用 borealis 的 Sidebar：
+//   设计稿是**顶部横向标签**，而 TabFrame 的导航固定是左侧竖栏。
+//   改导航结构不能简单换皮肤 —— TabFrame::addTab 把「创建内容」的
+//   回调挂在 SidebarItem 的聚焦事件上，换掉 Sidebar 就断掉了内容切换。
+//
+//   做法：把 TabFrame 的 sidebar 宽度设为 0 隐藏掉，自己画这条标签栏，
+//   点击时调 tab_frame_->focusTab(index) 触发原有的回调链。
+//   这样焦点与 Tab 生命周期（切标签会 delete 旧 Tab）仍由 borealis 负责，
+//   我们只替换「看起来是什么样」。
+//
+// 设计稿参考：docs/design-refs/gemini-library.jpg 顶部
+//   左：ice 色播放符号 + "Yiuf"
+//   中：被 L1 / R1 键位夹住的四个胶囊标签，当前项为白底黑字
+//   右：状态（时间/电量，由 StatusStripView 单独绘制）
+
+#include <borealis.hpp>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace muvik::view {
+
+class TopTabBar : public brls::View {
+public:
+    struct Tab {
+        std::string label;
+    };
+
+    TopTabBar();
+
+    void setTabs(std::vector<Tab> tabs);
+    // 当前选中项。-1 表示还没选。
+    void setActive(int index);
+    int getActive() const { return active_; }
+
+    // 点击某个标签时回调（参数是索引）。
+    void setOnSelect(std::function<void(int)> cb) { on_select_ = std::move(cb); }
+
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              brls::Style style, brls::FrameContext* ctx) override;
+
+private:
+    // 命中测试：返回点击位置对应的标签索引，-1 表示没命中。
+    //
+    // 不能叫 hitTest —— 那会遮蔽 View 的同名虚函数（-Woverloaded-virtual）。
+    int tabAtPoint(float lx, float ly, float width, float height) const;
+
+    std::vector<Tab> tabs_;
+    int active_ = -1;
+    std::function<void(int)> on_select_;
+
+    // 品牌区宽度：设计稿里 logo + 字约占 12% 宽度
+    static constexpr float BRAND_W = 240.0f;
+    static constexpr float TAB_H = 44.0f;
+    static constexpr float TAB_GAP = 10.0f;
+    static constexpr float TAB_PAD_X = 22.0f;
+};
+
+} // namespace muvik::view
