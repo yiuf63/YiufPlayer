@@ -90,6 +90,9 @@ if [ "$ONLY_UI" -eq 0 ]; then
     run_check "头文件完整性" python3 scripts/check_includes.py
     run_check "字体格式" python3 scripts/check_font.py
     run_check "禁止阻塞式输入" python3 scripts/check_no_blocking_ime.py
+    # 平台分支守卫：Android 不链接 libcurl，webdav_client 的桩实现
+    # 若漏了某个被外部调用的方法，只有 Android 链接才会报错。
+    run_check "Android 桩实现完整" python3 scripts/check_android_symbols.py
 
     # 发布前清单：只在有安装规则可验证时跑
     run_check "发布前清单" python3 tests/tools/release_check.py --dev

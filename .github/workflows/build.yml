@@ -14,7 +14,17 @@ jobs:
   # ── 1. 单元测试 + 文档一致性（最快，先跑）──
   test-macos:
     name: 单元测试与文档检查
-    runs-on: macos-14
+    # macos-15，不是 macos-14 —— GitHub 已于 2026-11-02 下线 macOS 14 镜像。
+#
+# 下线后 `runs-on: macos-14` 的任务会在**启动前**被取消（约 1 秒），
+# annotation 只写一句「The configuration 'macos-14-arm64-us-default'
+# is not supported」，没有任何日志。实测：本次推送后 macOS job 1 秒失败。
+#
+# 后果很隐蔽：这个 job 跑的是单元测试 + 文档一致性 + 头文件完整性，
+# 从 11-02 起它一次都没真正执行过，而 CI 一直显示「有任务失败」——
+# 很容易被当成噪声忽略。用编号镜像而不是 macos-latest，避免
+# Xcode/SDK 在无意间升级。
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 

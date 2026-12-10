@@ -500,6 +500,24 @@ std::string WebDAVClient::urlDecode(const std::string& in) { return in; }
 
 std::string WebDAVClient::urlEncode(const std::string& in) { return in; }
 
+// Android 上 WebDAV 整体不可用（未链接 curl），但 network_browser_activity
+// 仍会调用这个函数判断是否需要给「编辑账号」入口。
+//
+// **这个桩是补上去的。** 原本这一段只保留了 listDirectory / testConnection /
+// buildPlayUrl / urlDecode / urlEncode 五个桩，漏了 isCredentialError ——
+// Android 链接立刻失败：
+//
+//   ld.lld: error: undefined symbol:
+//     muvik::WebDAVClient::isCredentialError(const std::string&)
+//
+// 这个缺陷只在 Android 链接期暴露，桌面/Linux 构建都看不到（那边有真实实现）。
+// 是推送后跑 CI 才发现的。
+bool WebDAVClient::isCredentialError(const std::string& err) {
+    // 平台不支持，不存在「凭据失效」这回事。
+    (void)err;
+    return false;
+}
+
 #endif  // !defined(ANDROID)
 
 } // namespace muvik
