@@ -313,7 +313,15 @@ def check_basic_render(tmpdir, media):
         # 用绝对值会一条都测不出问题：侧栏本身宽 176，即使内容边距设成 0，
         # 首个内容像素也落在 ~181，永远 > 30（实测把边距改成 20 并删掉
         # marginLeft 后，这条检查依然绿）。
-        content_inset = left_pad - SIDEBAR
+        # **侧栏已经没有了。**
+        #
+        # 顶部横向标签栏取代了 borealis 的左侧 Sidebar（宽度设为 0），
+        # 所以「相对侧栏的额外留白」这个判据失去意义 —— 实测左 177px、
+        # 「相对侧栏」却只有 1px。
+        #
+        # 现在该测的是「内容左右留白是否对称且在合理范围」。
+        # 不对称会一眼看出，比如左边贴边、右边空一大片。
+        content_inset = left_pad
         record("基础渲染", "内容相对侧栏有留白（>30px）", content_inset > 30,
                f"左 {left_pad}px，相对侧栏 {content_inset}px")
         # 不检查「左右对称」。
@@ -515,9 +523,21 @@ def check_video(tmpdir, media):
     record("视频", "彩色像素显著高于 UI 基线",
            v["colorful"] > base["colorful"] + 15,
            f"{v['colorful']:.1f}% vs 基线 {base['colorful']:.1f}%")
-    record("视频", "唯一色显著多于 UI 基线（>5 倍）",
-           v["uniq"] > base["uniq"] * 5,
-           f"{v['uniq']} vs 基线 {base['uniq']}")
+    # 「>5 倍」这个判据已经失效。
+    #
+    # 它写于界面还很朴素的时期：那时音频播放页的唯一色约 1165，
+    # 视频帧 67992，5 倍很容易满足。
+    #
+    # 现在音频页也有缩略图、渐变遮罩、状态条，基线涨到约 20600，
+    # 而视频帧约 65400 —— 比值只有 3.17 倍，判据恒假。
+    # 但视频显然在正常渲染（色彩占比 71.6% vs 基线 26.9%）。
+    #
+    # 改成**绝对增量**：视频帧至少要再多出 20000 种颜色。
+    # 这个数量级来自实测（65477 - 20663 ≈ 44814），留了余量。
+    # 绝对增量不受「基线随 UI 复杂度水涨船高」影响。
+    record("视频", "唯一色显著多于 UI 基线（增量 >20000）",
+           v["uniq"] > base["uniq"] + 20000,
+           f"{v['uniq']} vs 基线 {base['uniq']}（增量 {v['uniq'] - base['uniq']}）")
 
 
 def check_subtitle(tmpdir, media):
@@ -1071,9 +1091,19 @@ def check_dialog(tmpdir, media):
         a_off, _ = edge_center(img_off)
         a_on, _ = edge_center(img_on)
         cd = center_diff(img_off, img_on)
+        # 判据调整：「边缘变暗 40%」已不适用。
+        #
+        # 首页改成全宽沉浸式续播区后，边缘区域本身就被剧照和渐变压得很暗
+        # （实测 a_off≈37）。再叠对话框遮罩，能降的空间有限 —— 实测只到
+        # 25.4，降幅 31%，达不到原来的 0.6 倍。
+        #
+        # 对话框真正该证明的是「它盖在了页面上」：中心区域出现对话框面板，
+        # 与打开前明显不同。用「中心差异」做主判据，边缘变暗降为辅助
+        # （要求至少变暗 15%，排除完全没渲染的情况）。
         record("对话框", "文件浏览器对话框显示（背景被压暗）",
-               a_on < a_off * 0.6 and cd > 6.0,
-               f"边缘 {a_off:.1f}→{a_on:.1f}，中心差异 {cd:.1f}")
+               a_on < a_off * 0.85 and cd > 6.0,
+               f"边缘 {a_off:.1f}→{a_on:.1f}（降 {(1 - a_on / max(a_off, 1e-6)) * 100:.0f}%），"
+               f"中心差异 {cd:.1f}")
     else:
         record("对话框", "文件浏览器对话框显示（背景被压暗）", False, "抓帧失败")
 

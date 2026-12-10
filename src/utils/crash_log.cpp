@@ -129,7 +129,22 @@ std::string setupCrashLogging() {
     std::setvbuf(g_log_file, nullptr, _IONBF, 0);
 
 #ifdef MUVIK_WITH_BOREALIS
+    // 日志写文件，**同时**继续输出到 stdout。
+    //
+    // 为什么必须双写：本项目有 28 项验证脚本检查项依赖读 stdout 里的
+    // 日志（字体加载、输入类型、解码器初始化……）。一旦只把
+    // setLogOutput 指向文件，那些检查全部静默失效 —— 实测一次全量
+    // verify_ui 因此红了 28 项，而程序本身完全正常。
+    //
+    // setLogOutput 只能指定单一输出，所以这里用日志事件订阅做一份
+    // 转发。代价是每条日志多一次 fprintf，量级可忽略。
     brls::Logger::setLogOutput(g_log_file);
+    brls::Logger::getLogEvent()->subscribe([](brls::Logger::TimePoint,
+                                              brls::LogLevel,
+                                              const std::string& msg) {
+        std::fprintf(stdout, "%s\n", msg.c_str());
+        std::fflush(stdout);
+    });
 #endif
 
     // 写会话头。时间戳对「用户说是几点崩的」很有用。
