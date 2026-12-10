@@ -55,6 +55,29 @@ if (ANDROID)
     message(STATUS "libmpv（Android 预编译）：${ANDROID_MPV_LIBS}")
 else ()
     pkg_check_modules(MPV REQUIRED mpv)
+
+    # pkg-config 的 mpv.pc 里 Requires.private 可能引用没装的包
+    # （实测 GitHub macOS runner：`brew install mpv` 后
+    #  `Package 'libarchive', required by 'mpv', not found`）。
+    #
+    # 这种情况下 pkg-config 仍能报出 mpv 的 Cflags，但 MPV_INCLUDE_DIRS
+    # 可能只包含依赖列表的一部分或为空，于是编译期报
+    #   fatal error: 'mpv/client.h' file not found
+    # 而配置阶段是成功的 —— 错误推迟到编译期才暴露。
+    #
+    # 兜底：直接用 MPV_INCLUDEDIR（pkg-config 单独给出的 --variable），
+    # 它一定是 mpv 自己的头文件目录。
+    if ("${MPV_INCLUDE_DIRS}" STREQUAL "")
+        if (DEFINED MPV_INCLUDEDIR AND NOT "${MPV_INCLUDEDIR}" STREQUAL "")
+            set(MPV_INCLUDE_DIRS "${MPV_INCLUDEDIR}")
+            message(STATUS "MPV_INCLUDE_DIRS 为空，回退到 MPV_INCLUDEDIR: ${MPV_INCLUDEDIR}")
+        endif ()
+    endif ()
+    if ("${MPV_INCLUDE_DIRS}" STREQUAL "")
+        message(FATAL_ERROR
+            "找不到 libmpv 头文件目录。pkg-config 找到了 mpv 但没给出 include 路径，"
+            "通常是 mpv 的某个依赖包没装。请检查 `pkg-config --cflags mpv` 的输出。")
+    endif ()
 endif ()
 
 # 若指定了 MPV_ROOT，确认 pkg-config 解析到的确实来自该前缀，

@@ -30,7 +30,12 @@ jobs:
 
       - name: 安装依赖
         run: |
-          brew install mpv ffmpeg fmt tinyxml2
+          # libarchive 必须显式装：mpv 的 pkg-config 文件里
+          # Requires.private 引用了它，缺了会报
+          #   Package 'libarchive', required by 'mpv', not found
+          # 此时 mpv 本身能"找到"，但 include 路径解析不全，编译期才报
+          # 'mpv/client.h' file not found —— 配置阶段看起来是成功的。
+          brew install mpv ffmpeg fmt tinyxml2 libarchive
 
       - name: 配置
         run: |
