@@ -74,15 +74,13 @@ jobs:
         # 这条守卫防止有人（包括未来的我）再把调用写回去。
         run: python3 scripts/check_no_blocking_ime.py
 
-      - name: 发布前清单
-        # 安装规则、desktop/AASA 元数据、许可证随包分发等 28 项。
-        # 历史上曾有「图标声明 512 实际 256」「curl 许可证没随包分发」
-        # 这类问题只在装完之后才暴露。
-        #
-        # --no-launch：跳过「安装后启动」。那一步要起真实窗口，
-        # GitHub 的 macOS runner 是 headless，实测 rc=-6（SIGABRT）
-        # 并把整个 job 拖到 15 分钟超时被取消。静态项在 CI 上照常检查。
-        run: python3 tests/tools/release_check.py --dev --no-launch
+      # 发布前清单已移到 Linux job。
+      #
+      # 原因：安装规则本身写在 `if (UNIX AND NOT APPLE)` 里，是纯 Linux
+      # 逻辑，在 macOS 上要临时改 CMake 条件才能验证 —— 既别扭又慢。
+      # 而且 macOS job 同时承担编译 + 24 组单元测试，实测会撞 15 分钟
+      # 默认上限被取消（cancelled，日志都不完整）。把它挪到 Linux 侧
+      # 更合理也更快。
 
   # ── 2. Linux 构建（Steam Deck 目标，验证编译与链接）──
   # 注意：这里只验证「能编译、能链接」。
@@ -156,6 +154,16 @@ jobs:
           ldd -r build-linux/yiufplayer 2>&1 | grep "undefined symbol" && exit 1 || true
           echo "--- 检查关键依赖 ---"
           ldd build-linux/yiufplayer | grep -E "mpv|avutil|glfw|GL" || exit 1
+
+      - name: 发布前清单
+        # 安装规则、desktop/AASA 元数据、许可证随包分发、图标尺寸等 28 项。
+        # 历史上曾有「图标声明 512 实际 256」「curl 许可证没随包分发」
+        # 这类问题只在装完之后才暴露。
+        #
+        # 放在 Linux 侧：安装规则本来就是 `if (UNIX AND NOT APPLE)`。
+        # --no-launch：runner 无窗口系统，跳过「安装后启动」那一步
+        # （它要起真实窗口，headless 下必然 SIGABRT）。
+        run: python3 tests/tools/release_check.py --dev --no-launch
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
