@@ -62,9 +62,11 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     const float cy = y + INSET_TOP;
     const float cw = width - INSET_X * 2.0f;
     const float ch = height - INSET_TOP - INSET_BOTTOM;
-    const float thumbH = ch - CAPTION_H;
+    const float thumbH = ch;   // 整图铺满，文字叠印在上面
     const float r = ui::radius::md;
 
+    // 底板只在没有缩略图时可见（有图时整图会盖住它）。
+    // 保留是为了 n==0 的空目录仍有形体。
     ui::fillRoundRect(vg, cx, cy, cw, ch, r,
                       focused ? ui::mix(pal.surfaceRaised, pal.accent, 0.16f) : pal.surface);
 
@@ -120,12 +122,27 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, count);
     }
 
-    // 文字区
-    const float tx = cx + 12.0f;
-    const float maxW = cw - 24.0f;
-    ui::textClipped(vg, tx, cy + thumbH + 22.0f, ui::font::body(), focused ? ui::hex(0xFFFFFF) : pal.text,
-                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name_, maxW,
-                    ui::Weight::Strong);
+    // ── 文字叠印在图上（对齐设计稿）──
+    //
+    // 原来文字在独立的深色区域里（图在上、字在下）。视觉评审：
+    //「设计稿是无外框感的全尺寸单张封面，文字直接叠加在图片左下方，
+    //  更具流媒体质感」。
+    //
+    // 叠印之后必须压一层底部渐变，否则浅色画面上文字读不出来 ——
+    // 这与续播区遇到的是同一类问题。
+    {
+        const float scrim_h = ch * 0.52f;
+        NVGpaint g = nvgLinearGradient(vg, 0, cy + ch - scrim_h, 0, cy + ch,
+                                       nvgRGBAf(0, 0, 0, 0.0f),
+                                       nvgRGBAf(0, 0, 0, 0.88f));
+        nvgBeginPath(vg);
+        nvgRect(vg, cx, cy + ch - scrim_h, cw, scrim_h);
+        nvgFillPaint(vg, g);
+        nvgFill(vg);
+    }
+
+    const float tx = cx + 14.0f;
+    const float maxW = cw - 28.0f;
 
     std::string sub;
     if (videos_ > 0) sub += std::to_string(videos_) + " " + i18n::tr("common.videos", "视频");
@@ -134,14 +151,24 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
         sub += std::to_string(audios_) + " " + i18n::tr("common.audios", "音乐");
     }
     if (sub.empty()) sub = i18n::tr("common.empty", "空文件夹");
-    ui::textClipped(vg, tx, cy + thumbH + 44.0f, ui::font::caption(), focused ? pal.text : pal.textMute,
+
+    // 副标题在下、主标题在上，都贴卡片底部
+    const float sub_y = cy + ch - 16.0f;
+    const float title_y = sub_y - 22.0f;
+
+    ui::textClipped(vg, tx, sub_y, ui::font::caption(),
+                    ui::rgba(pal.textDim, 0.95f),
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, sub, maxW);
 
+    ui::textClipped(vg, tx, title_y, ui::font::title(),
+                    ui::hex(0xFFFFFF),
+                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name_, maxW,
+                    ui::Weight::Strong);
+
+    // 焦点：只描边，不铺底。设计稿的卡片没有独立信息栏，
+    // 焦点靠一圈强调色描边表达即可。
     if (focused) {
-        // 多层氛围光晕：细描边定边界，外侧柔光漫射赋予硬件级悬浮发光质感
         ui::drawFocusGlow(vg, cx, cy, cw, ch, r, pal.accent);
-    } else {
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.75f), 1.0f);
     }
 }
 

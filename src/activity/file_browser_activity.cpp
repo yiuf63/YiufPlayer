@@ -1775,8 +1775,59 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         }
     }
 
-    library_list_->addView(
-        new SectionHeader(i18n::tr("common.folders", "文件夹") + " · " + std::to_string(groups.size())));
+    // ── 段标题行：左侧大标题，右侧筛选 chips ──
+    //
+    // 设计稿是「全部媒体」+ 右侧一排胶囊（全部/电影/剧集/音乐）。
+    // 这里复用 ToolButton 的 compact 模式（高 34、内边距小），
+    // 它自带 setActive（选中态）和点击处理，比自己画一套可交互控件省事
+    // 也更可靠 —— 焦点由框架管理，不必自己算命中。
+    {
+        auto* head = new brls::Box();
+        head->setAxis(brls::Axis::ROW);
+        head->setWidthPercentage(100.0f);
+        head->setHeight(48.0f);
+        head->setAlignItems(brls::AlignItems::CENTER);
+        head->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
+
+        // 左侧标题
+        auto* title = new brls::Label();
+        title->setText(i18n::tr("library.all_media", "全部媒体"));
+        title->setFontSize(ui::font::title());
+        title->setTextColor(ui::palette().text);
+        head->addView(title);
+
+        // 右侧 chips
+        auto* chips = new brls::Box();
+        chips->setAxis(brls::Axis::ROW);
+        chips->setAlignItems(brls::AlignItems::CENTER);
+
+        const auto cur = LibraryViewOptions::get().content;
+        struct ChipDef { const char* id; LibraryContent value; std::string label; };
+        const ChipDef defs[] = {
+            {"all",   LibraryContent::All,       i18n::tr("library.filter_all", "全部")},
+            {"video", LibraryContent::VideoOnly, i18n::tr("library.filter_video", "视频")},
+            {"audio", LibraryContent::AudioOnly, i18n::tr("library.filter_audio", "音乐")},
+        };
+        for (const auto& d : defs) {
+            auto* b = new ToolButton(d.label, ui::Icon::None, 13.0f);
+            b->setCompact(true);
+            b->setActive(cur == d.value);
+            const std::string id = d.id;
+            const LibraryContent val = d.value;
+            b->registerClickAction([this, val](brls::View*) {
+                LibraryViewOptions::get().content = val;
+                LibraryViewOptions::get().save();
+                // 重建内容：筛选变了要重新取列表
+                this->renderLibraryContent();
+                return true;
+            });
+            (void)id;
+            b->setMarginLeft(8.0f);
+            chips->addView(b);
+        }
+        head->addView(chips);
+        library_list_->addView(head);
+    }
 
 
     // 一行 4 张。卡片自己左右各让 8，"缝"就有了，容器不需要管间距。
