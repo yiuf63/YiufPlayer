@@ -25,6 +25,8 @@ class ViewSheet;
 
 class FileBrowserActivity : public brls::Activity {
 public:
+    // 打开搜索软键盘。public 是为了让冒烟测试走真实用户路径。
+    void promptSearch();
     FileBrowserActivity();
     ~FileBrowserActivity() override;
 
@@ -80,7 +82,6 @@ private:
     // 工具行：唯一的视图入口 + 搜索
     brls::Box* makeLibraryToolbar();
     void refreshToolbar();
-    void promptSearch();
     void openViewSheet();
 
     // 交互对话框

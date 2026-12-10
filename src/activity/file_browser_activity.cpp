@@ -34,6 +34,7 @@
 #include "view/media_cell.hpp"
 #include "view/status_strip_view.hpp"
 #include "view/top_tab_bar.hpp"
+#include "view/virtual_keyboard.hpp"
 #include "view/media_folder_card.hpp"
 #include "view/media_grid_card.hpp"
 #include "view/media_thumb.hpp"
@@ -215,7 +216,20 @@ public:
         if (content_) {
             std::vector<brls::View*> items;
             collectFocusables(content_, items);
-            if (!items.empty()) return items[0];
+            if (!items.empty()) {
+                // **跳过工具按钮，优先给内容卡。**
+                //
+                // 加了「全部媒体 + 筛选 chips」这一行后，冒烟测试红了 5 项：
+                // 按 A 进不去文件夹、打不开视频。原因是 chips 也是可聚焦的
+                // 控件，在 DOM 序里排在文件夹卡之前，首焦点被它们抢走。
+                //
+                // 首焦点应该给「用户最可能想操作的东西」= 内容卡。
+                // 筛选是低频操作，方向键向上一步就能到，与搜索框同理。
+                for (auto* v : items) {
+                    if (!dynamic_cast<ToolButton*>(v)) return v;
+                }
+                return items[0];
+            }
         }
         return brls::Box::getDefaultFocus();
     }
@@ -629,6 +643,11 @@ brls::View* FileBrowserActivity::createContentView() {
                     } else {
                         brls::Logger::warning("media_info: 库里没有视频");
                     }
+                } else if (kind == "search") {
+                    // 手柄软键盘。放在这里是为了能被 verify_ui.py 抓到：
+                    // 桌面平台的 ImeManager 会阻塞在 stdin，无法用截图验证，
+                    // 所以必须能单独触发我们自己的键盘。
+                    this->promptSearch();
                 } else {
                     brls::Logger::warning("未知的 MUVIK_OPEN_DIALOG: {}", kind);
                 }
@@ -1098,15 +1117,24 @@ void FileBrowserActivity::refreshToolbar() {
 }
 
 void FileBrowserActivity::promptSearch() {
-    brls::Application::getImeManager()->openForText(
-        [this](std::string text) {
-            // 空串 = 清空搜索（IME 里删光再确认，是唯一不需要额外按钮的清除方式）
+    // 用自带的手柄软键盘，不用 borealis 的 ImeManager。
+    //
+    // 原因（Deck Verified 的硬性条件）：桌面平台的 DesktopImeManager
+    // 实现是 std::getline(std::cin, line) —— 在 Steam 游戏模式下没有
+    // 终端可读，这一行会**永久阻塞**：用户点搜索框，界面直接冻住，
+    // 只能强制退出。Valve 的要求是「任何文本输入都必须能纯手柄完成，
+    // 不得卡在桌面输入法」。
+    view::VirtualKeyboard::show(
+        i18n::tr("library.search_title", "搜索媒体库"),
+        library_query_,
+        [this](std::string text, bool confirmed) {
+            if (!confirmed) return;
+            // 空串 = 清空搜索
             library_query_ = text;
             refreshToolbar();
             renderLibraryContent();
         },
-        i18n::tr("library.search_title", "搜索媒体库"),
-        i18n::tr("library.search_hint", "输入片名的一部分，留空表示不筛选"), 64);
+        64);
 }
 
 void FileBrowserActivity::openViewSheet() {
@@ -1817,6 +1845,9 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
             auto* b = new ToolButton(d.label, ui::Icon::None, 13.0f);
             b->setCompact(true);
             b->setActive(cur == d.value);
+            // 注意：chips 会出现在 DOM 序里文件夹卡之前，从而抢走首焦点。
+            // 这个问题在 LibraryRootBox::getDefaultFocus 里统一处理
+            // （跳过 ToolButton，优先给内容卡），不在每个 chip 上单独设。
             const std::string id = d.id;
             const LibraryContent val = d.value;
             b->registerClickAction([this, val](brls::View*) {

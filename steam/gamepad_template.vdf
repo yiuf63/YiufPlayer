@@ -1,10 +1,10 @@
 "controller_mappings"
 {
 	"version"		"3"
-	"game"		"Muvik"
-	"title"		"Muvik Official Gamepad Configuration"
-	"description"		"Official Standard Controller Configuration for Muvik media player. Full controller navigation, playback controls, and on-screen keyboard support."
-	"creator"		"Muvik Team"
+	"game"		"Yiuf Player"
+	"title"		"Yiuf Player Official Gamepad Configuration"
+	"description"		"Official Standard Controller Configuration for Yiuf Player media player. Full controller navigation, playback controls, and on-screen keyboard support."
+	"creator"		"Yiuf Player Team"
 	"group"
 	{
 		"id"		"0"

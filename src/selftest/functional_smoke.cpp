@@ -326,6 +326,60 @@ void runFunctionalSmoke() {
         // 会稳定地报 FAIL 而代码其实是对的。
     }});
 
+    // ── 手柄软键盘 ──
+    //
+    // 为什么必须单独验证：桌面平台的 ImeManager 是
+    // std::getline(std::cin)，在 Steam 游戏模式下会**永久阻塞**。
+    // 自建软键盘要证明三件事，缺一不可：
+    //   ① 能弹出（不阻塞）
+    //   ② 方向键能在按键间移动焦点
+    //   ③ A 能输入字符、B 能取消
+    // 抓帧只能看到「画出来了」，证明不了 ②③。
+    steps.push_back({300, "打开搜索软键盘", []() {
+        auto* top = brls::Application::getTopActivity();
+        brls::Logger::info("[smoke] 软键盘：顶层={} 栈深={}", (void*)top, stackDepth());
+        if (top) {
+            // 通过公开方法触发，而不是直接 new 一个键盘 ——
+            // 要验证的是「用户在搜索框按 A」这条真实路径。
+            auto* fba = dynamic_cast<muvik::FileBrowserActivity*>(top);
+            if (fba) fba->promptSearch();
+        }
+        check("软键盘打开后栈深增加", stackDepth() >= 2,
+              "深度=" + std::to_string(stackDepth()));
+    }});
+
+    steps.push_back({250, "方向键移动焦点", []() {
+        brls::View* before = brls::Application::getCurrentFocus();
+        brls::Application::injectButton(brls::BUTTON_NAV_RIGHT);
+        brls::View* after = brls::Application::getCurrentFocus();
+        check("按右方向键后焦点变化", before != after,
+              std::string("前=") + (before ? before->describe() : "空") +
+              " 后=" + (after ? after->describe() : "空"));
+    }});
+
+    steps.push_back({200, "按 A 输入字符", []() {
+        // 输入前后无法直接读键盘内部状态，用「焦点仍是某个按键」+
+        // 「栈深未变」间接确认没有异常。
+        size_t d0 = stackDepth();
+        brls::Application::injectButton(brls::BUTTON_A);
+        check("按 A 后键盘仍在", stackDepth() == d0,
+              "深度 " + std::to_string(d0) + " -> " + std::to_string(stackDepth()));
+    }});
+
+    // 按 B 与「断言已退出」必须分成两步。
+    //
+    // popActivity() 带退出动画，是**异步**的：在同一个回调里立刻读
+    // 栈深，看到的还是旧值 2。第一版写成一步，于是稳定报
+    // 「深度 2 -> 2」—— 看起来像 B 键没生效，实际是断言时机错了。
+    steps.push_back({200, "按 B 取消", []() {
+        brls::Application::injectButton(brls::BUTTON_B);
+    }});
+
+    steps.push_back({400, "确认软键盘已关闭", []() {
+        check("按 B 后离开软键盘", stackDepth() < 2,
+              "深度=" + std::to_string(stackDepth()));
+    }});
+
     // 6. 汇总
     steps.push_back({300, "汇总", []() {
         if (g_failures == 0) {
