@@ -40,6 +40,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 缓存 Homebrew
+        # mpv 的依赖树很大，命中缓存能省掉大部分安装时间。
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/Homebrew
+            /usr/local/Homebrew/Library/Homebrew
+          key: brew-${{ runner.os }}-mpv-libarchive-fmt-v1
+
       - name: 安装依赖
         run: |
           # libarchive 必须显式装：mpv 的 pkg-config 文件里
@@ -47,7 +56,19 @@ jobs:
           #   Package 'libarchive', required by 'mpv', not found
           # 此时 mpv 本身能"找到"，但 include 路径解析不全，编译期才报
           # 'mpv/client.h' file not found —— 配置阶段看起来是成功的。
-          brew install mpv ffmpeg fmt tinyxml2 libarchive
+          # **只装真正需要的。**
+          #
+          # 实测：`brew install mpv` 在 GitHub 的 Intel runner 上跑了
+          # 1794 秒（30 分钟）—— mpv 有 40+ 个依赖（含 deno、yt-dlp、
+          # molten-vk 等与本项目无关的），全部从源码装。
+          #
+          # 精简后：
+          #   · mpv       —— 必须（链接 libmpv）
+          #   · libarchive —— mpv 的 pkg-config 依赖，keg-only
+          #   · fmt       —— borealis 用
+          #   · ffmpeg    —— 缩略图抽帧（已随 mpv 装，显式列出更清楚）
+          #   tinyxml2 去掉：已内嵌在 external/borealis/library/lib/extern/
+          brew install mpv libarchive fmt
           # libarchive 是 keg-only：pkg-config 文件在
           # $(brew --prefix libarchive)/lib/pkgconfig，但不在默认搜索路径里。
           # 而 mpv 的 .pc 在 Requires.private 里引用它，缺了就解析不全
