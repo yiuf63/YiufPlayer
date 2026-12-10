@@ -58,6 +58,31 @@ BIN = _resolve_bin("build")
 RESULTS = []
 
 
+def _stdbuf_prefix():
+    """返回关闭 stdout 缓冲的前缀命令；平台不支持时返回空列表。
+
+    为什么需要平台判断：
+        `stdbuf` 是 GNU coreutils 的工具，**macOS 默认没有**
+        （装了 coreutils 也是叫 gstdbuf）。CI 的 macOS runner 上
+        release_check 因此报：
+
+            ✗ 从安装目录启动成功
+              ([Errno 2] No such file or directory: 'stdbuf')
+
+        看起来像「安装后启动失败」，实际是工具缺失 —— 又是
+        「工具跑不起来被误读成被测对象有问题」。
+
+        另外：程序自己的日志落盘已经在 crash_log 里对每条日志
+        fflush，所以即使没有 stdbuf，重定向到文件时日志也不会丢。
+        stdbuf 只在「用管道读、进程被 kill」的场景下才有必要。
+    """
+    import shutil as _sh
+    for cand in ("stdbuf", "gstdbuf"):
+        if _sh.which(cand):
+            return [cand, "-o0"]
+    return []
+
+
 def record(group, name, ok, detail=""):
     RESULTS.append((group, name, ok, detail))
 
@@ -90,7 +115,7 @@ def run_player(env_extra, timeout=60, args=None):
     env = os.environ.copy()
     env.setdefault("MUVIK_FULLSCREEN", "0")
     env.update({k: str(v) for k, v in env_extra.items()})
-    cmd = ["stdbuf", "-o0", str(BIN)] + (args or [])
+    cmd = _stdbuf_prefix() + [str(BIN)] + (args or [])
     try:
         p = subprocess.run(
             cmd, cwd=str(BIN.parent), env=env, timeout=timeout,
