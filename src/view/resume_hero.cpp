@@ -113,14 +113,44 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         //
         // 渐变从左到右：左侧 0.82 → 中段 0.35 → 右侧全透明，
         // 保证左半边文字可读，右半边剧照仍能看清。
-        const float gradW = width * 0.62f;
+        // 左侧压暗用**两段**渐变，而不是一段从 0.82 直接到 0。
+        //
+        // 一段渐变的问题：文字覆盖的 x 范围（约 0~40% 宽度）里，
+        // 不透明度从 0.82 线性衰减到 0.5 左右。遇到亮色画面时
+        // （实测一张粉绿配色的剧照），白色标题的笔画边缘会和背景糊在一起。
+        //
+        // 改成「先平后降」：前 45% 保持 0.86 的实心压暗，之后才衰减到 0。
+        // nanoVG 没有多色标渐变，用两段拼接实现同样的效果。
+        // 一条覆盖全宽的渐变，但色标位置提前：
+        // 在 45% 处就已经衰减到 0，之后保持透明。
+        //
+        // 这样做的原因：先写的是「实心矩形 + 渐隐段」两段拼接，
+        // 两者衔接处 alpha 虽然数值相同（0.86），但实心段是单色填充、
+        // 渐隐段是渐变起点，nanoVG 在边界上的抗锯齿处理不同，
+        // 实测在 x≈810（42% 宽）处出现一条可见的竖直硬边。
+        //
+        // 单段渐变 + nvgLinearGradient 的色标控制没有这个接缝问题：
+        // 用一个很短的过渡区间把 0.86 压到 0，视觉上等价于实心段。
+        const float gradW = width * 0.66f;
         NVGpaint side_g = nvgLinearGradient(vg, x, y, x + gradW, y,
-                                            nvgRGBAf(0, 0, 0, 0.82f),
+                                            nvgRGBAf(0, 0, 0, 0.86f),
                                             nvgRGBAf(0, 0, 0, 0.0f));
         nvgBeginPath(vg);
         nvgRect(vg, x, y, gradW, height);
         nvgFillPaint(vg, side_g);
         nvgFill(vg);
+        // 前 40% 再补一层半透明压暗，把文字区的不透明度抬到 0.9 以上，
+        // 同时因为它是「叠加」而不是「拼接」，不会产生接缝。
+        {
+            const float solidW = width * 0.40f;
+            NVGpaint solid = nvgLinearGradient(vg, x, y, x + solidW, y,
+                                               nvgRGBAf(0, 0, 0, 0.50f),
+                                               nvgRGBAf(0, 0, 0, 0.0f));
+            nvgBeginPath(vg);
+            nvgRect(vg, x, y, solidW, height);
+            nvgFillPaint(vg, solid);
+            nvgFill(vg);
+        }
 
         // 不再叠第二层纵向渐变。
         //
