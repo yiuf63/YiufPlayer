@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "activity/file_picker_activity.hpp"
+#include "view/virtual_keyboard.hpp"
 #include "utils/scanner.hpp"
 #include "view/media_cell.hpp"
 #include "ui/icons.hpp"
@@ -194,7 +195,7 @@ void FilePickerActivity::renderRoot() {
     manual->setChevron(true);
     manual->registerClickAction([this](brls::View*) {
         const bool file_mode = isFileMode();
-        brls::Application::getImeManager()->openForText(
+        muvik::view::openForText(
             [this, file_mode](std::string text) {
                 std::error_code ec;
                 if (text.empty()) return;

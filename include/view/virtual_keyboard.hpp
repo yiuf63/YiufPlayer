@@ -32,6 +32,17 @@
 
 namespace muvik::view {
 
+// 兼容 borealis 的 openForText 调用约定，便于批量替换。
+//
+// 为什么提供这个：DesktopImeManager::openForText 是 std::getline(std::cin)，
+// 在 Steam 游戏模式下永久阻塞。项目里曾有 14 处调用它 —— 只改搜索框
+// 是不够的，其余 13 处同样会冻住界面。包成同名函数后，调用点只需
+// 把 `brls::Application::getImeManager()->openForText` 换成
+// `muvik::view::openForText`，参数完全不变。
+void openForText(std::function<void(std::string)> f, const std::string& headerText = "",
+                 const std::string& subText = "", int maxStringLength = 64,
+                 const std::string& initialText = "");
+
 class VirtualKeyboard {
 public:
     // 弹出手柄文本输入。完成时回调 (text, confirmed)；confirmed=false 表示取消。

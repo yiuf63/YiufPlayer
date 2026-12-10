@@ -29,6 +29,24 @@ namespace muvik::view {
 // 下游为它补了一个 getText()：submitEvent 是 Event<> 不带参数，
 // 提交时拿不到用户输入。见 external/borealis/PATCHES.md。
 
+void openForText(std::function<void(std::string)> f, const std::string& headerText,
+                 const std::string& subText, int maxStringLength,
+                 const std::string& initialText) {
+    // subText 不用：EditTextDialog 的 hint 位留空更清爽，标题已说明用途。
+    (void)subText;
+    VirtualKeyboard::show(
+        headerText, initialText,
+        [f](std::string text, bool confirmed) {
+            // 取消时**不回调**。
+            //
+            // 与 borealis 的 openForText 语义一致：那个实现只在用户输入
+            // 后调用一次。若取消也回调，调用方会把空串当成「用户清空了」，
+            // 于是取消操作反而覆盖了原值。
+            if (confirmed && f) f(std::move(text));
+        },
+        maxStringLength);
+}
+
 void VirtualKeyboard::show(const std::string& header, const std::string& initial,
                            std::function<void(std::string, bool)> onDone, int maxLength) {
     auto* dialog = new brls::EditTextDialog();

@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 #include "activity/plugin_manager_activity.hpp"
+#include "view/virtual_keyboard.hpp"
 #include "view/media_cell.hpp"
 #include "ui/design.hpp"
 #include "ui/icons.hpp"
@@ -124,7 +125,7 @@ void PluginManagerActivity::render() {
 
     list_->addView(makeRow(ui::Icon::Plus, "从 ZIP 包安装插件",
                            "输入 .zip 路径，自动解压并校验", [this]() {
-        brls::Application::getImeManager()->openForText(
+        muvik::view::openForText(
             [this](std::string path) {
                 if (path.empty()) return;
                 PluginInstaller::Result r = PluginInstaller::installFromZip(path);
@@ -232,7 +233,7 @@ void PluginManagerActivity::render() {
                                              field.label, display_val,
                                              [this, pid, f_key, f_label, d]() {
                             d->close();
-                            brls::Application::getImeManager()->openForText(
+                            muvik::view::openForText(
                                 [this, pid, f_key, f_label](std::string v) {
                                     PluginConfigStore::getInstance().set(pid, f_key, v);
                                     PluginConfigStore::getInstance().save();
@@ -270,7 +271,7 @@ void PluginManagerActivity::render() {
                                      cur_url.empty() ? "未设置（点击填写）" : cur_url,
                                      [this, stem, d]() {
                     d->close();
-                    brls::Application::getImeManager()->openForText(
+                    muvik::view::openForText(
                         [this, stem](std::string v) {
                             PluginConfigStore::getInstance().set(stem, "url", v);
                             PluginConfigStore::getInstance().save();
@@ -289,7 +290,7 @@ void PluginManagerActivity::render() {
                                      cur_user.empty() ? "未设置（可选）" : cur_user,
                                      [this, stem, d]() {
                     d->close();
-                    brls::Application::getImeManager()->openForText(
+                    muvik::view::openForText(
                         [this, stem](std::string v) {
                             PluginConfigStore::getInstance().set(stem, "user", v);
                             PluginConfigStore::getInstance().save();
@@ -307,7 +308,7 @@ void PluginManagerActivity::render() {
                                      cur_pass.empty() ? "未设置（可选）" : "已设置",
                                      [this, stem, d]() {
                     d->close();
-                    brls::Application::getImeManager()->openForText(
+                    muvik::view::openForText(
                         [this, stem](std::string v) {
                             PluginConfigStore::getInstance().set(stem, "pass", v);
                             PluginConfigStore::getInstance().save();

@@ -2954,7 +2954,7 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             auto* name_row = new MediaCell(ui::Icon::Sliders, "显示名称", source->name);
             name_row->setChevron(true);
             name_row->registerClickAction([source, name_row](brls::View*) {
-                brls::Application::getImeManager()->openForText([source, name_row](std::string text) {
+                muvik::view::openForText([source, name_row](std::string text) {
                     if (!text.empty()) {
                         source->name = text;
                         name_row->setSubtitle(text);
@@ -2967,7 +2967,7 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             auto* url_row = new MediaCell(ui::Icon::Sliders, "服务器地址 (URL)", source->url);
             url_row->setChevron(true);
             url_row->registerClickAction([source, url_row](brls::View*) {
-                brls::Application::getImeManager()->openForText([source, url_row](std::string text) {
+                muvik::view::openForText([source, url_row](std::string text) {
                     if (!text.empty()) {
                         source->url = text;
                         url_row->setSubtitle(text);
@@ -2980,7 +2980,7 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             auto* user_row = new MediaCell(ui::Icon::Sliders, "账号 (可留空)", source->username.empty() ? "(未填写)" : source->username);
             user_row->setChevron(true);
             user_row->registerClickAction([source, user_row](brls::View*) {
-                brls::Application::getImeManager()->openForText([source, user_row](std::string text) {
+                muvik::view::openForText([source, user_row](std::string text) {
                     source->username = text;
                     user_row->setSubtitle(text.empty() ? "(未填写)" : text);
                 }, "请输入用户名", "若无需账号认证可留空", 64, source->username);
@@ -2991,7 +2991,7 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             auto* pass_row = new MediaCell(ui::Icon::Lock, "密码 (可留空)", source->password.empty() ? "(未填写)" : "••••••••");
             pass_row->setChevron(true);
             pass_row->registerClickAction([source, pass_row](brls::View*) {
-                brls::Application::getImeManager()->openForText([source, pass_row](std::string text) {
+                muvik::view::openForText([source, pass_row](std::string text) {
                     source->password = text;
                     pass_row->setSubtitle(text.empty() ? "(未填写)" : "••••••••");
                 }, "请输入密码", "若无需密码可留空", 64, source->password);

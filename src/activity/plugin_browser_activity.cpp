@@ -4,6 +4,7 @@
 #include <thread>
 #include <vector>
 #include "activity/plugin_browser_activity.hpp"
+#include "view/virtual_keyboard.hpp"
 #include "activity/player_activity.hpp"
 #include "activity/series_activity.hpp"
 #include "plugin/plugin_manager.hpp"
@@ -317,7 +318,7 @@ void PluginBrowserActivity::render() {
 }
 
 void PluginBrowserActivity::promptSearch() {
-    brls::Application::getImeManager()->openForText(
+    muvik::view::openForText(
         [this](std::string text) {
             while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.erase(0, 1);
             while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.pop_back();

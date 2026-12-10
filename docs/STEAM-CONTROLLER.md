@@ -42,7 +42,11 @@
 针对传统桌面应用在电视/掌机上“无法手柄打字”的最大痛点，Yiuf Player 实现了**双保险输入机制**：
 
 1. **内置 QWERTY 屏幕虚拟键盘**（`external/borealis/library/lib/views/edit_text_dialog.cpp`，本项目已接线并修复焦点缺陷，见 PATCHES.md 修改 15）：
-   - 当调用 `Application::getImeManager()->openForText(...)` 时自动弹出；
+   - **不要调用 `Application::getImeManager()->openForText(...)`**：桌面平台的
+     实现是 `std::getline(std::cin)`，Steam 游戏模式下永久阻塞。
+     项目内统一用 `muvik::view::openForText(...)`，它走这个对话框。
+     目前 14 处调用点已全部切换，并有守护脚本
+     `scripts/check_no_blocking_ime.py` 防止回退（已接入 CI）；
    - 具备 3 种布局模式：
      - **Mode 0**：小写字母、数字、常用标点；
      - **Mode 1**：大写字母（Shift 切换）；

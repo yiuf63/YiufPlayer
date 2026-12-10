@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include "activity/network_browser_activity.hpp"
+#include "view/virtual_keyboard.hpp"
 #include "activity/player_activity.hpp"
 #include "utils/webdav_client.hpp"
 #include "model/network_source.hpp"
@@ -85,10 +86,10 @@ void NetworkBrowserActivity::showEditCredentialsDialog() {
     // 这样「只改用户名」的场景不用重输密码。
     auto src = std::make_shared<NetworkSource>(source_);
 
-    brls::Application::getImeManager()->openForText(
+    muvik::view::openForText(
         [this, src](std::string user) {
             if (!user.empty()) src->username = user;
-            brls::Application::getImeManager()->openForText(
+            muvik::view::openForText(
                 [this, src](std::string pass) {
                     if (!pass.empty()) src->password = pass;
 

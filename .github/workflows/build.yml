@@ -41,6 +41,12 @@ jobs:
       - name: 头文件完整性（Linux 兼容性守卫）
         run: python3 scripts/check_includes.py
 
+      - name: 禁止阻塞式输入（Deck Verified 守卫）
+        # borealis 的 DesktopImeManager::openForText 是
+        # std::getline(std::cin)，在 Steam 游戏模式下永久阻塞。
+        # 这条守卫防止有人（包括未来的我）再把调用写回去。
+        run: python3 scripts/check_no_blocking_ime.py
+
   # ── 2. Linux 构建（Steam Deck 目标，验证编译与链接）──
   # 注意：这里只验证「能编译、能链接」。
   # 真实渲染与硬件解码必须在 Steam Deck 实机验证，
