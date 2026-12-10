@@ -330,7 +330,14 @@ def main():
         check("许可证审计脚本存在", False, str(audit))
     else:
         try:
-            r = subprocess.run([sys.executable, str(audit)],
+            # **必须显式传 --binary。**
+            #
+            # license_audit 默认找 build/muvik 或 build/yiufplayer，
+            # 而本脚本构建到 build-release-check/。不传就会审计一个
+            # 不存在的文件，报「✗ 许可证审计可执行 (…/build/yiufplayer)」——
+            # 看起来像产物不可分发，实际是路径没对上。
+            abin = ROOT / "build-release-check" / "yiufplayer"
+            r = subprocess.run([sys.executable, str(audit), "--binary", str(abin)],
                                capture_output=True, text=True, timeout=180)
             # **先剥掉 ANSI 颜色码。**
             #

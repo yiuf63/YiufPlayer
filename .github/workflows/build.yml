@@ -24,10 +24,19 @@ jobs:
 # 从 11-02 起它一次都没真正执行过，而 CI 一直显示「有任务失败」——
 # 很容易被当成噪声忽略。用编号镜像而不是 macos-latest，避免
 # Xcode/SDK 在无意间升级。
-    runs-on: macos-15
-    # 显式设上限：默认 15 分钟一旦撞上就是「cancelled」，日志不完整、
-    # 看不出卡在哪。设 25 分钟并在超时时能明确知道是超时。
-    timeout-minutes: 25
+    # **macos-15-intel，不是 macos-15（arm64）。**
+    #
+    # GitHub 自 2026-11 起 macOS arm64 runner 容量严重不足：
+    # 任务排队约 15 分钟后被取消，annotation 是
+    #   "The job was not acquired by Runner of type hosted"
+    # 而 queue 时间**不计入 timeout-minutes**（该上限只在 runner 接手后
+    # 才开始计时），所以靠配置绕不过去。
+    #
+    # 实测：连续三次 macos-15 全是 901 秒 cancelled，零步骤执行。
+    # Intel 池是独立容量，本项目的 CI 只需要「能编译 + 能跑单测」，
+    # 架构不影响结论（发布用的 arm64 包在本地与真机验证）。
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
