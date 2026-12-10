@@ -354,6 +354,10 @@ if (USE_LIBROMFS)
     target_compile_definitions(borealis PRIVATE USE_LIBROMFS)
 endif ()
 
+# 主程序链接了 borealis，让 crash_log 把 borealis 的日志接到文件。
+# 单元测试不链接 borealis，靠不定义这个宏把相关调用排除掉。
+target_compile_definitions(yiufplayer PRIVATE MUVIK_WITH_BOREALIS=1)
+
 target_include_directories(yiufplayer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     ${MPV_INCLUDE_DIRS}

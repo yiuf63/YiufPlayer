@@ -24,6 +24,7 @@
 #include "view/qr_code_view.hpp"
 #include "network/web_portal.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/crash_log.hpp"
 #include "model/metadata_store.hpp"
 #include <filesystem>
 #include <cstdio>
@@ -58,7 +59,16 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // 0. 定位资源目录。
+    // 0. 启用落盘日志与崩溃处理。
+    //
+    // **比定位资源目录更早**：资源定位失败本身就可能让程序崩溃，
+    // 那时候也需要有日志。这是唯一一个允许排在 ResourceLocator 之前的初始化。
+    const std::string log_path = muvik::setupCrashLogging();
+    if (!log_path.empty()) {
+        brls::Logger::info("日志文件: {}", log_path);
+    }
+
+    // 0.1 定位资源目录。
     //    borealis 把资源路径编译进二进制且为相对路径，因此必须把工作目录
     //    切到资源目录的父目录，否则从桌面启动器 / Flatpak 启动时
     //    字体与图标会加载失败。
@@ -345,5 +355,6 @@ int main(int argc, char* argv[]) {
     muvik::WebPortal::getInstance().stop();
     muvik::AudioPlayer::getInstance().shutdown();
 
+    muvik::closeCrashLogging();
     return EXIT_SUCCESS;
 }

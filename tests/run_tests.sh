@@ -84,6 +84,7 @@ TESTS=(
     "metadata_store|tests/unit/test_metadata_store.cpp|src/model/metadata_store.cpp src/utils/app_paths.cpp|"
     "media_library|tests/unit/test_media_library.cpp|src/model/media_library.cpp src/utils/scanner.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-DTESTING_WITHOUT_BOREALIS"
     "concurrency|tests/unit/test_concurrency.cpp|src/model/media_library.cpp src/model/metadata_store.cpp src/utils/scanner.cpp src/utils/app_paths.cpp src/utils/playback_history.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-lpthread -DTESTING_WITHOUT_BOREALIS"
+    "crash_log|tests/unit/test_crash_log.cpp|src/utils/crash_log.cpp src/utils/app_paths.cpp|-DTESTING_WITHOUT_BOREALIS"
     "plugin_config|tests/unit/test_plugin_config.cpp|src/plugin/plugin_config_store.cpp src/utils/app_paths.cpp|"
     "playback_history|tests/unit/test_playback_history.cpp|src/utils/playback_history.cpp src/utils/app_paths.cpp|"
     "display_mode|tests/unit/test_display_mode.cpp|src/utils/display_mode.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-DTESTING_WITHOUT_BOREALIS"

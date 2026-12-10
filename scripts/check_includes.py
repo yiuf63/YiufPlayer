@@ -60,7 +60,16 @@ def check_file(path: Path) -> list[str]:
 
     missing = []
     for sym, header in SYMBOLS.items():
-        if sym not in code:
+        # 必须做**带边界的匹配**，不能用 `sym in code`。
+        #
+        # 实测踩到的误报：`std::set` 是 `std::setvbuf` 的前缀，
+        # crash_log.cpp 里只有 C 的 setvbuf（不需要 <set>），
+        # 却因此被报「缺少 <set>」。
+        #
+        # 边界定义：符号后面不能紧跟标识符字符。
+        # 这样 std::set 不会命中 std::setvbuf / std::setw / std::setfill，
+        # 但仍能命中 std::set<、std::set{、str | std::set 等真实用法。
+        if not re.search(re.escape(sym) + r"(?![A-Za-z0-9_])", code):
             continue
         # 头文件里已经 include 了就不算缺失
         if header in text:
