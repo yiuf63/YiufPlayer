@@ -412,6 +412,11 @@ brls::View* FileBrowserActivity::createContentView() {
         if (auto* clock = footer->getView("brls/hints/time")) {
             clock->setVisibility(brls::Visibility::GONE);
         }
+        // Wi-Fi 也搬到顶栏：设计稿把 Wi-Fi / 电量 / 时间集中放在右上角，
+        // 而底栏的 wireless 组件固定在左下，观感上像孤零零挂在那里。
+        if (auto* wifi = footer->getView("brls/wireless")) {
+            wifi->setVisibility(brls::Visibility::GONE);
+        }
     }
     
 

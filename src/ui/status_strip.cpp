@@ -4,6 +4,7 @@
 
 #include <borealis.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <string>
@@ -131,6 +132,16 @@ StatusInfo sampleStatus() {
     info.battery_percent = readBattery(charging);
     info.charging = charging;
 
+    // Wi-Fi 信号。只有平台确实能报时才设值。
+    if (auto* platform = brls::Application::getPlatform()) {
+        if (platform->canShowWirelessLevel()) {
+            const int lv = platform->getWirelessLevel();
+            // 0 在多数桌面平台是「没实现」的返回值，不是真实信号。
+            // 只在 >0 时显示。
+            if (lv > 0) info.wifi_level = std::min(lv, 3);
+        }
+    }
+
     g_cache.info = info;
     g_cache.last = now;
     g_cache.valid = true;
@@ -206,6 +217,25 @@ void drawStatusStrip(void* vg_raw, float right_x, float y, float height,
         text(vg, bx - 8.0f - tw, cy, font::detail(), pal.textDim,
              NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pbuf);
         x = bx - 8.0f - tw - 18.0f;
+    }
+
+    // Wi-Fi：三根弧线，按信号格数点亮
+    if (info.wifi_level >= 0) {
+        const float r = 11.0f;
+        const float wx = x - r - 14.0f;
+        const float wy = cy + 4.0f;
+        // 从内到外三层弧，对应 1/2/3 格
+        for (int i = 0; i < 3; ++i) {
+            const float rr = r * (0.45f + 0.28f * static_cast<float>(i));
+            const bool on = (i < info.wifi_level);
+            // 用弧线（nvgArc）画，角度从 200° 到 340°（朝上）
+            nvgBeginPath(vg);
+            nvgArc(vg, wx, wy, rr, NVG_PI * 1.15f, NVG_PI * 1.85f, NVG_CW);
+            nvgStrokeColor(vg, on ? pal.text : ui::rgba(pal.textMute, 0.35f));
+            nvgStrokeWidth(vg, 2.0f);
+            nvgStroke(vg);
+        }
+        x = wx - r - 16.0f;
     }
 
     // 时间（设计稿放在右上角，与 Wi-Fi/电量成组）。

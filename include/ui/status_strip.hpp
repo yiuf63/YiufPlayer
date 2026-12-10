@@ -20,6 +20,13 @@ struct StatusInfo {
     std::string clock;      // "HH:MM"，空串表示不显示
     int battery_percent = -1;  // -1 表示未知
     bool charging = false;
+    // Wi-Fi 信号格数 0-3。-1 表示「不可用」，不画图标。
+    //
+    // 为什么要区分 -1 和 0：桌面 Linux 上 borealis 的
+    // getWirelessLevel() 直接 return 0（没有实现），而 0 格的正确含义是
+    //「连上了但信号极差」。两者画出来都是空图标，但语义完全不同 ——
+    // 所以拿不到真实值时干脆不画，避免误导。
+    int wifi_level = -1;
 };
 
 // 采集状态。内部带缓存：电量/时间每秒级刷新足够，
