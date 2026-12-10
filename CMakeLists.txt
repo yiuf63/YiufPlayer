@@ -192,8 +192,20 @@ if (ANDROID)
     # 后续可把 curl 交叉编译进 jniLibs 再打开。
     message(STATUS "Android：暂不链接 libcurl（网络源插件不可用）")
     set(CURL_FOUND FALSE)
+    set(MUVIK_CURL_LIB "")
 else ()
     find_package(CURL REQUIRED)
+    # **不要用生成器表达式链接导入目标。**
+    #
+    # 原来写的是 $<$<NOT:$<PLATFORM_ID:Android>>:CURL::libcurl>，
+    # 在 Linux 上实测链接命令里根本没有 -lcurl，导致 webdav_client.cpp
+    # 所有 curl_* 符号未定义：
+    #   undefined reference to `curl_easy_init' / curl_easy_strerror' ...
+    # 而 find_package 明明找到了 /usr/lib/x86_64-linux-gnu/libcurl.so。
+    #
+    # 原因：生成器表达式里的 ALIAS/IMPORTED 目标在某些 CMake 版本下
+    # 不会被正确展开到链接行。改成先算好变量再直接用。
+    set(MUVIK_CURL_LIB CURL::libcurl)
 endif ()
 
 if (APPLE)
@@ -417,7 +429,7 @@ target_link_libraries(yiufplayer PRIVATE
     borealis
     quickjs
     $<$<BOOL:${USE_LIBROMFS}>:${LIBROMFS_LIBRARY}>
-    $<$<NOT:$<PLATFORM_ID:Android>>:CURL::libcurl>
+    ${MUVIK_CURL_LIB}
     ${MPV_LIBRARIES}
     ${PLATFORM_LIBS}
     $<$<NOT:$<PLATFORM_ID:Android>>:pthread>
