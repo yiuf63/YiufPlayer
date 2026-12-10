@@ -106,6 +106,10 @@ def main():
     ap = argparse.ArgumentParser(description="发布前清单检查")
     ap.add_argument("--prefix", help="安装到指定目录（默认用临时目录）")
     ap.add_argument("--keep", action="store_true", help="保留安装目录")
+    ap.add_argument("--no-launch", action="store_true",
+                    help="跳过「安装后启动」检查。"
+                         "CI 或者无窗口系统的环境用：那段要起真实窗口，"
+                         "headless 下必然失败/超时，不代表代码有问题。")
     ap.add_argument("--dev", action="store_true",
                     help="开发模式：GPL 依赖仅警告不判失败（发布检查务必不加此参数）")
     args = ap.parse_args()
@@ -239,7 +243,15 @@ def main():
 
     # ── 5. 安装后能启动 ─────────────────────────────────────
     section("安装后启动")
-    if sys.platform == "darwin":
+    if args.no_launch:
+        # 无窗口环境（CI 的 headless runner）跳过。
+        #
+        # 实测：GitHub 的 macOS runner 上这一步 rc=-6（SIGABRT），
+        # 把整个 job 拖到 15 分钟超时被取消。启动真实窗口需要
+        # 窗口系统，headless 下测不了 —— 跳过并明确标注，不要
+        # 让「环境不支持」看起来像「代码坏了」。
+        print("    跳过：--no-launch（无窗口系统环境）")
+    elif sys.platform == "darwin":
         # 用抓帧让程序自行退出，避免依赖窗口管理器
         grab = prefix / "smoke.ppm"
         env = os.environ.copy()

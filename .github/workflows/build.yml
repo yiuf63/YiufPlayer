@@ -25,6 +25,9 @@ jobs:
 # 很容易被当成噪声忽略。用编号镜像而不是 macos-latest，避免
 # Xcode/SDK 在无意间升级。
     runs-on: macos-15
+    # 显式设上限：默认 15 分钟一旦撞上就是「cancelled」，日志不完整、
+    # 看不出卡在哪。设 25 分钟并在超时时能明确知道是超时。
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -72,10 +75,14 @@ jobs:
         run: python3 scripts/check_no_blocking_ime.py
 
       - name: 发布前清单
-        # 安装规则、desktop/AASA 元数据、许可证随包分发等 31 项。
+        # 安装规则、desktop/AASA 元数据、许可证随包分发等 28 项。
         # 历史上曾有「图标声明 512 实际 256」「curl 许可证没随包分发」
         # 这类问题只在装完之后才暴露。
-        run: python3 tests/tools/release_check.py --dev
+        #
+        # --no-launch：跳过「安装后启动」。那一步要起真实窗口，
+        # GitHub 的 macOS runner 是 headless，实测 rc=-6（SIGABRT）
+        # 并把整个 job 拖到 15 分钟超时被取消。静态项在 CI 上照常检查。
+        run: python3 tests/tools/release_check.py --dev --no-launch
 
   # ── 2. Linux 构建（Steam Deck 目标，验证编译与链接）──
   # 注意：这里只验证「能编译、能链接」。
