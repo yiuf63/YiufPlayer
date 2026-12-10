@@ -109,7 +109,10 @@ def grab(tmpdir, name, env_extra, timeout=60, args=None, start=150):
     pattern = Path(tmpdir) / f"{name}.ppm"
     e = dict(env_extra)
     e["MUVIK_FRAMEGRAB"] = str(pattern)
-    e.setdefault("MUVIK_FRAMEGRAB_START", start)
+    # start=None 表示「用 AT_MS 按时间抓帧」，不要再塞按帧数的变量。
+    # 两者同时存在时以 START 为准，会抓到界面还没画完的早期帧。
+    if start is not None and "MUVIK_FRAMEGRAB_AT_MS" not in e:
+        e.setdefault("MUVIK_FRAMEGRAB_START", start)
     rc, log = run_player(e, timeout=timeout, args=args)
     files = sorted(Path(tmpdir).glob(f"{name}*.ppm"))
     return rc, log, files
@@ -1303,6 +1306,130 @@ def check_track_memory(tmpdir, media):
            f"恢复为 #{second}（期望 #2）")
 
 
+def check_ui_consistency(tmpdir, media):
+    """各页面顶栏都必须有状态条（时间/电量/无线）。
+
+    为什么需要这组检查：
+        顶部状态条是逐个页面手工接的（主页在 FileBrowserActivity、
+        其余在 view::attachStatusStrip）。漏接一个页面不会报错，也不会
+        让任何现有测试变红 —— 只是进到那个页面就看不到时间和电量。
+        掌机上这是基础信息，用户会当成 bug。
+
+        这类「某些页面对、某些页面漏」的不一致，只能靠逐页抓帧对比发现。
+
+    判据设计：
+        状态条位于顶栏右侧。取右上角区域（宽度 22%、高度 3.5%），
+        统计亮像素。有状态条时有文字与图标，没有时是纯背景色。
+        用「亮像素占比」而不是「有没有某颜色」，避免主题微调后失效。
+    """
+    section("UI 一致性：顶栏状态条")
+    import numpy as np
+
+    # (名称, 环境变量) —— 每个都是用户能真实到达的页面
+    pages = [
+        ("媒体库", {"MUVIK_START_TAB": "0"}),
+        ("文件", {"MUVIK_START_TAB": "1"}),
+        ("历史", {"MUVIK_START_TAB": "2"}),
+        ("设置", {"MUVIK_START_TAB": "3"}),
+        ("目录选择器", {"MUVIK_OPEN_DIALOG": "folder_picker"}),
+    ]
+
+    # 页面需要一个已建好的媒体库才有内容可渲染。
+    # 这里用测试专用的配置目录，指向 make_media 造的素材。
+    cfg = Path(tmpdir) / "cfg_consist"
+    (cfg / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    if media:
+        lib = cfg / "yiufplayer" / "libraries.dat"
+        lib.write_text(
+            "# Yiuf media libraries v1\n"
+            "# path|display_name|recursive|added_at|scraper_binding\n"
+            f"{media}|测试|1|1700000000|\n", encoding="utf-8")
+
+    results = []
+    imgs = []
+    for i, (name, env) in enumerate(pages):
+        e = {
+            "XDG_CONFIG_HOME": str(cfg),
+            "MUVIK_WINDOW": "1280x800",
+            # 必须用 AT_MS 而不是 START（帧数）：等界面真正画完再抓，
+            # 否则抓到的是启动过程中的空屏（实测 START=150 时全是黑屏，
+            # 于是「右上角亮像素 0%」误报成「没有状态条」）。
+            "MUVIK_FRAMEGRAB_AT_MS": "3500",
+        }
+        e.update(env)
+        # **必须只给 AT_MS，不能同时带 START。**
+        #
+        # grab() 内部有 `e.setdefault("MUVIK_FRAMEGRAB_START", start)`，
+        # 只要调用时传了 start 就会写入按帧数抓帧；而按帧数抓到的往往是
+        # 界面还没画完的早期帧（实测 150 帧时整幅图只有 255 种颜色、
+        # 右上角亮像素 0%）——看起来像「没有状态条」，实际是抓早了。
+        #
+        # 这里传 start=None 并显式写 AT_MS，确保走时间路径。
+        # 4.5 秒：扫描是异步的，3.5 秒时媒体库可能还没扫完，
+        # 界面停在空态（「这些文件夹里还没有媒体文件」）。
+        # 空态下四个标签内容看起来一样，会让「各页面确实是不同画面」失效。
+        e["MUVIK_FRAMEGRAB_AT_MS"] = "4500"
+        e.pop("MUVIK_FRAMEGRAB_START", None)
+        rc, log, files = grab(tmpdir, f"consist_{i}", e, timeout=90)
+        if not files:
+            record("一致性", f"{name} 能抓帧", False, "无帧")
+            continue
+        img = load_ppm(files[0])
+        h, w = img.shape[:2]
+        # 右上角区域：状态条就在这一带。
+        #
+        # 高度从严限制在顶栏内（1%~4.5%）。曾试过放到 5%，结果把下方
+        # 的通知浮层也框了进来 —— 通知「媒体库扫描完成」正好压在状态条
+        # 上，亮像素全部来自通知，于是「没有状态条」的页面也能通过。
+        # 那个误判反过来暴露了真实的遮挡缺陷（已修，通知现在下移到顶栏
+        # 之下，见 PATCHES.md 修改 16）。
+        # 实测状态条落在 y≈36~50（800 高时即 4.5%~6.2%）。
+        # 取 3.5%~7.5% 覆盖它并留余量，同时避开上方品牌区（y<30）
+        # 与下方通知浮层（已下移到 header 之下，约 y>92）。
+        y0, y1 = int(h * 0.035), int(h * 0.075)
+        x0, x1 = int(w * 0.75), int(w * 0.99)
+        region = img[y0:y1, x0:x1]
+        if region.size == 0:
+            record("一致性", f"{name} 区域有效", False, "区域为空")
+            continue
+        imgs.append(img)
+        import shutil as _s; _s.copy(files[0], f"/tmp/ck_{i}.ppm")
+        lum = region.astype(float).mean(axis=2)
+        # 背景色约 #090F1B（亮度 ~15），文字/图标是亮色（>120）
+        bright = (lum > 120).mean() * 100.0
+        results.append((name, bright))
+
+    if not results:
+        record("一致性", "至少抓到一个页面", False, "全部失败")
+        return
+
+    # 每个页面都该有状态条
+    for name, bright in results:
+        record("一致性", f"{name} 右上角有状态条", bright > 0.15,
+               f"亮像素 {bright:.2f}%")
+
+    # 页面之间的差异不能太大 —— 差异大说明某些页面样式没统一
+    vals = [b for _, b in results]
+    spread = max(vals) - min(vals)
+    record("一致性", "各页面状态条密度接近（样式统一）", spread < 6.0,
+           f"最大差 {spread:.2f} 个百分点")
+
+    # **额外加一条：确认这些真的是不同的页面。**
+    #
+    # 上面五项如果全是同一个数值（例如都 9.17%），很可能是抓到了同一帧
+    # ——比如 MUVIK_START_TAB 没生效、或每张图都是同一个页面。
+    # 「数值恰好相同」看着像通过，实际可能是检查根本没区分开各页面。
+    # 实测第一版就是这样：五项全 9.17%，查下来是抓帧参数不对。
+    if len(imgs) >= 2:
+        min_diff = 100.0
+        for i in range(len(imgs)):
+            for j in range(i + 1, len(imgs)):
+                d = np.abs(imgs[i].astype(int) - imgs[j].astype(int)).sum(axis=2)
+                min_diff = min(min_diff, (d > 20).mean() * 100)
+        record("一致性", "各页面确实是不同画面", min_diff > 1.0,
+               f"最小差异 {min_diff:.2f}%")
+
+
 def check_functional(tmpdir, media):
     """功能级冒烟：断言「操作之后真的有用」，而不只是「没崩」。
 
@@ -1528,6 +1655,7 @@ CHECKS = {
     "functional": check_functional,
     "search": check_search,
     "font_scale": check_font_scale,
+    "consistency": check_ui_consistency,
     "asan": check_asan,
     "soak": check_soak,
     "dialog": check_dialog,

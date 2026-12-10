@@ -29,6 +29,17 @@ NotificationManager::NotificationManager()
     float width = Application::getStyle().getMetric("brls/notification/width");
     this->setWidth(width);
     this->setTranslationX(Application::ORIGINAL_WINDOW_WIDTH - width);
+
+    // 顶部让出 AppletFrame 的 header 高度。
+    //
+    // 原因：通知默认从 y=0 开始，正好压在顶栏右上角的时间/电量/无线图标上。
+    // 项目自定义了顶栏（品牌 + 标签 + 状态条），状态条就在右上角 ——
+    // 通知一出现就与之叠字，两行都看不清。
+    //
+    // 实测截图：通知「媒体库扫描完成」直接盖在「01:07」和无线图标上。
+    // 这不只是测试时的问题，用户每次扫描完成都会看到。
+    auto style = Application::getStyle();
+    this->setTranslationY(style.getMetric("brls/applet_frame/header_height"));
     this->setAxis(Axis::COLUMN);
 }
 
