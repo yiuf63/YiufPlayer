@@ -1,0 +1,46 @@
+// SteamPipe 应用构建脚本（app build）
+//
+// 用途：把本地打包好的产物上传成 Steam depot。
+//
+// 前置：
+//   1. Steamworks 后台已创建应用，拿到真实 AppID
+//   2. 已在后台创建 depot，拿到真实 DepotID
+//   3. 本机装有 steamcmd，且已用有权限的账号登录过
+//
+// 用法：
+//   # 把下面的 123456 / 123457 换成真实数字
+//   steamcmd +login <你的账号> +run_app_build ../scripts/app_build_123456.vdf +quit
+//
+// **这个文件不能直接跑**：里面的 123456 / 123457 是占位符。
+// 用 scripts/prepare-steampipe.py 生成真实配置。
+//
+// 格式参考：Steamworks 文献库 > Uploading to Steam
+// 字段含义：
+//   AppID           应用 ID
+//   Desc            本次构建的说明（只显示在 Steamworks 后台日志里）
+//   BuildOutput     上传日志目录
+//   ContentRoot     本地内容根目录（depot 内容从这里取）
+//   SetLive         上传后直接设为默认分支（Beta 阶段建议留空）
+//   Preview         只演练不上传（调试 ContentRoot 路径时有用）
+
+"appbuild"
+{
+	"appid"		"123456"
+	"desc"		"Yiuf Player Linux build"
+	"buildoutput"	"../build_output"
+	"contentroot"	"../content"
+	"setlive"	""
+	"preview"	"0"
+
+	"depots"
+	{
+		// Linux / SteamOS depot
+		//
+		// 只上传 Linux 产物。将来若要 Windows 版，加一个独立 depot，
+		// 各平台内容不能混在同一个 depot 里。
+		"123457"
+		{
+			"File"		"depot_build_linux.vdf"
+		}
+	}
+}

@@ -1,0 +1,56 @@
+// SteamPipe depot 构建脚本
+//
+// 用途：定义「哪些本地文件进 depot、映射到游戏目录的什么位置」。
+//
+// 用法：由 app_build_template.vdf 引用，不单独执行。
+// 用 scripts/prepare-steampipe.py 生成的版本里 123457 是真实数字。
+//
+// ContentRoot  相对于 app_build 文件所在目录
+// FileMapping  一组「本地 → depot」映射
+//   LocalPath  本地路径（相对 ContentRoot）
+//   DepotPath  游戏安装目录下的路径（"." 表示根）
+//   Recursive  是否递归（1 = 是）
+//
+// 格式参考：Steamworks 文献库 > Uploading to Steam
+
+"DepotBuildConfig"
+{
+	"DepotID"		"123457"
+	"ContentRoot"		"../content"
+	"FileMapping"
+	{
+		"LocalPath"	"*"
+		"DepotPath"	"."
+		"recursive"	"1"
+	}
+
+	// 排除不该进 depot 的东西。
+	//
+	// 这些在本地跑过之后会出现在包里，但它们属于「用户本机状态」，
+	// 上传上去等于把开发者的播放历史、日志分发给所有用户。
+	"FileExclusion"
+	{
+		"LocalPath"	"*.log"
+	}
+	"FileExclusion"
+	{
+		"LocalPath"	"config/*"
+	}
+	"FileExclusion"
+	{
+		"LocalPath"	"*.dat"
+	}
+	"FileExclusion"
+	{
+		"LocalPath"	"thumbnails/*"
+	}
+	// macOS 在压缩/拷贝时产生的元数据文件，Linux 上无用
+	"FileExclusion"
+	{
+		"LocalPath"	".DS_Store"
+	}
+	"FileExclusion"
+	{
+		"LocalPath"	"._*"
+	}
+}

@@ -178,3 +178,65 @@ SDK 接入是「锦上添花」，且如果处理不好（Steam 未运行时崩�
 6. **填商店页 + 内容调查**，提交商店页审核
 7. **上传 depot**，跑满 5 分钟，提交构建审核
 8. 两个审核都过 → 设定发行日期
+
+---
+
+## 九、SteamPipe 上传配置（已准备）
+
+代码在 `scripts/`：
+
+| 文件 | 用途 |
+| :--- | :--- |
+| `app_build_template.vdf` | 应用构建模板（含 `<APPID>` / `<DEPOTID>` 占位符） |
+| `depot_build_linux_template.vdf` | depot 内容定义与排除规则 |
+| `prepare-steampipe.py` | 从发行包组装 depot 内容 + 填真实 ID + 检查启动条件 |
+
+### 用法
+
+```bash
+# 1. 组装内容并检查（不连 Steam，可离线）
+python3 scripts/prepare-steampipe.py \
+    --package dist/yiufplayer-steamos-x86_64-20261210
+
+# 2. 拿到真实 ID 后生成上传配置
+python3 scripts/prepare-steampipe.py \
+    --package dist/yiufplayer-steamos-x86_64-20261210 \
+    --appid <真实AppID> --depotid <真实DepotID>
+
+# 3. 上传
+steamcmd +login <账号> +run_build steampipe/scripts/app_build.vdf +quit
+```
+
+### 上传前的自动检查
+
+脚本会验证三件事，任一不满足就退出码 1，避免传上「装了也用不了」的包：
+
+1. `yiufplayer` 可执行文件存在
+2. `run.sh` 有可执行权限**且**设置了 `LD_LIBRARY_PATH`
+   （从 Steam 启动时工作目录不可控，缺这个会找不到 libmpv）
+3. `resources/` 与 `lib/` 非空，且 `resources/font/` 里有 `.ttf`
+   （缺字体则界面一个文字都不显示）
+
+**三项检查都做过反向验证**：分别去掉可执行位、删 `lib/`、删字体目录，
+都能被正确捕获。
+
+### 会被排除的文件
+
+`README.txt`、`add_to_steam.py`、`muvik`（旧名兼容软链）、
+`config/`、`thumbnails/`、`*.log`、`*.dat`、`.DS_Store`、`._*`
+
+排除 `config/` `*.dat` `*.log` 不只是体积问题：开发者本机跑过之后包内会有
+播放历史与日志，上传上去等于分发给所有用户。
+
+### 当前 depot 构成
+
+```
+lib/             356 个文件   212.8 MB
+resources/        80 个文件    18.0 MB
+yiufplayer                      7.3 MB
+run.sh                           ~0 MB
+```
+
+总计约 238 MB。Steam 对 depot 无体积上限，这个量级正常
+（Steam Linux Runtime 提供 glibc/ALSA/Vulkan，但**不含 libmpv 与 FFmpeg**，
+所以这部分必须自带）。
