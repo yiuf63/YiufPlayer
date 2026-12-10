@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "activity/file_picker_activity.hpp"
+#include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
 #include "utils/scanner.hpp"
 #include "view/media_cell.hpp"
@@ -92,6 +93,8 @@ brls::View* FilePickerActivity::createContentView() {
     scroller_->setContentView(list_);
 
     frame_ = new brls::AppletFrame(scroller_);
+    // 顶栏补上时间 / 电量：掌机上这些信息不该因为进了二级页就消失。
+    view::attachStatusStrip(frame_);
     frame_->setTitle(title_);
     return frame_;
 }

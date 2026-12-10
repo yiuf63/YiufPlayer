@@ -380,6 +380,21 @@ void runFunctionalSmoke() {
               "深度=" + std::to_string(stackDepth()));
     }});
 
+    // ── 目录选择器的默认焦点 ──
+    //
+    // file_picker / network_browser / plugin_browser / plugin_manager
+    // 这 4 个 Activity 都**没有显式设置焦点**。如果框架不自动给默认焦点，
+    // 页面一打开就没有焦点，手柄完全失效 —— 而这类问题用截图看不出来
+    // （界面画得好好的，只是按键没反应）。
+    // 用环境变量 MUVIK_OPEN_DIALOG=folder_picker 走真实路径，
+    // 相关断言由 verify_ui.py 检查（冒烟测试跑起来时该变量已生效）。
+    // 这里只断言「焦点不为空」——它决定了手柄在这类页面上能不能用。
+    steps.push_back({400, "当前页面有焦点", []() {
+        brls::View* f = brls::Application::getCurrentFocus();
+        check("当前页面有可聚焦控件", f != nullptr,
+              f ? std::string("焦点=") + f->describe() : "焦点为空（手柄会失效）");
+    }});
+
     // 6. 汇总
     steps.push_back({300, "汇总", []() {
         if (g_failures == 0) {

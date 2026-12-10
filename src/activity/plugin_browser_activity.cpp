@@ -4,6 +4,7 @@
 #include <thread>
 #include <vector>
 #include "activity/plugin_browser_activity.hpp"
+#include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
 #include "activity/player_activity.hpp"
 #include "activity/series_activity.hpp"
@@ -43,6 +44,8 @@ brls::View* PluginBrowserActivity::createContentView() {
     scroller_->setContentView(list_);
 
     frame_ = new brls::AppletFrame(scroller_);
+    // 顶栏补上时间 / 电量：掌机上这些信息不该因为进了二级页就消失。
+    view::attachStatusStrip(frame_);
     frame_->setTitle(plugin_name_);
     return frame_;
 }

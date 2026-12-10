@@ -1,4 +1,5 @@
 #include "activity/series_activity.hpp"
+#include "view/status_strip_view.hpp"
 
 #include <algorithm>
 #include <vector>
@@ -166,6 +167,8 @@ brls::View* SeriesActivity::createContentView() {
                             });
 
     frame_ = new brls::AppletFrame(root);
+    // 顶栏补上时间 / 电量：掌机上这些信息不该因为进了二级页就消失。
+    view::attachStatusStrip(frame_);
     frame_->setTitle(series_.title.empty() ? i18n::tr("media.series_detail", "剧集详情") : series_.title);
     frame_->setIcon(BRLS_ASSET("icon/icon.png"));
 

@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 #include "activity/plugin_manager_activity.hpp"
+#include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
 #include "view/media_cell.hpp"
 #include "ui/design.hpp"
@@ -55,6 +56,8 @@ brls::View* PluginManagerActivity::createContentView() {
     scroller_->setContentView(list_);
 
     frame_ = new brls::AppletFrame(scroller_);
+    // 顶栏补上时间 / 电量：掌机上这些信息不该因为进了二级页就消失。
+    view::attachStatusStrip(frame_);
     frame_->setTitle("插件管理");
     return frame_;
 }

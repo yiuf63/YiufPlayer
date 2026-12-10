@@ -648,6 +648,10 @@ brls::View* FileBrowserActivity::createContentView() {
                     // 桌面平台的 ImeManager 会阻塞在 stdin，无法用截图验证，
                     // 所以必须能单独触发我们自己的键盘。
                     this->promptSearch();
+                } else if (kind == "folder_picker") {
+                    // 打开目录选择器。它是 4 个「没有显式设置焦点」的
+                    // Activity 之一，用来验证框架能自动给出默认焦点。
+                    this->promptAddFolder();
                 } else {
                     brls::Logger::warning("未知的 MUVIK_OPEN_DIALOG: {}", kind);
                 }

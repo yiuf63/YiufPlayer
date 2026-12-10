@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include "activity/network_browser_activity.hpp"
+#include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
 #include "activity/player_activity.hpp"
 #include "utils/webdav_client.hpp"
@@ -38,6 +39,8 @@ brls::View* NetworkBrowserActivity::createContentView() {
     scroll->setContentView(list_);
 
     frame_ = new brls::AppletFrame(scroll);
+    // 顶栏补上时间 / 电量：掌机上这些信息不该因为进了二级页就消失。
+    view::attachStatusStrip(frame_);
     frame_->setTitle(currentTitle());
     return frame_;
 }
