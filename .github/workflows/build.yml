@@ -13,7 +13,7 @@ concurrency:
 jobs:
   # ── 1. 单元测试 + 文档一致性（最快，先跑）──
   test-macos:
-    name: 单元测试与文档检查
+    name: macOS 编译验证
     # macos-15，不是 macos-14 —— GitHub 已于 2026-11-02 下线 macOS 14 镜像。
 #
 # 下线后 `runs-on: macos-14` 的任务会在**启动前**被取消（约 1 秒），
@@ -36,7 +36,10 @@ jobs:
     # Intel 池是独立容量，本项目的 CI 只需要「能编译 + 能跑单测」，
     # 架构不影响结论（发布用的 arm64 包在本地与真机验证）。
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    # 上限设 45 分钟：实测 `brew install mpv` 在 Intel runner 上约
+    # 30 分钟（40+ 依赖从源码编译），缓存命中后应显著下降。
+    # 这里放宽是为了让「首次冷启动」也能跑完，而不是每次都撞上限。
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -86,8 +89,9 @@ jobs:
       - name: 编译
         run: cmake --build build -j$(sysctl -n hw.ncpu)
 
-      - name: 单元测试
-        run: ./tests/run_tests.sh
+      # 单元测试已移到 Linux job（见那边的注释：macOS 的 brew install mpv
+      # 在 GitHub runner 上要 30 分钟以上，job 会被 timeout 取消）。
+      # 这个 job 只负责证明「macOS 上能编译通过」。
 
       - name: 文档与实现一致性
         run: python3 tests/tools/check_docs.py
@@ -184,6 +188,19 @@ jobs:
           ldd -r build-linux/yiufplayer 2>&1 | grep "undefined symbol" && exit 1 || true
           echo "--- 检查关键依赖 ---"
           ldd build-linux/yiufplayer | grep -E "mpv|avutil|glfw|GL" || exit 1
+
+      - name: 单元测试
+        # 单元测试放在 Linux 侧而不是 macOS 侧。
+        #
+        # 原因（实测）：macOS job 的 `brew install mpv` 在 GitHub Intel
+        # runner 上要跑 **1800 秒以上**（mpv 有 40+ 个依赖全部从源码装），
+        # 连续三次把 job 拖到 timeout-minutes 上限被 cancelled，
+        # 后面配置/编译/单测一步都没跑。
+        #
+        # 单元测试是跨平台的（自建框架 + 不依赖窗口系统），Linux 侧
+        # 依赖齐全、耗时可控。macOS 的编译验证仍然保留在 test-macos
+        # （它只需要「能编过」，不需要跑完单测）。
+        run: ./tests/run_tests.sh
 
       - name: 发布前清单
         # 安装规则、desktop/AASA 元数据、许可证随包分发、图标尺寸等 28 项。
