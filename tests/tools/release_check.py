@@ -16,6 +16,7 @@
 
 import argparse
 import os
+import pathlib
 import re
 import shutil
 import struct
@@ -167,7 +168,21 @@ def main():
             p = icons[0]
             try:
                 w, h = png_size(p)
-                m = re.search(r"(\d+)x(\d+)", str(p))
+                # **只从 hicolor 之后的路径段里找尺寸。**
+                #
+                # 第一版对整个绝对路径做 re.search(r"(\d+)x(\d+)")，
+                # 而临时目录名是 mkdtemp 生成的随机串 —— 实测 CI 上是
+                #   /var/folders/.../T/muvik_release_54x7on/share/icons/...
+                #                                  ^^^^
+                # 正则先匹配到了目录名里的 54x7，于是报
+                #   「路径 54x7 / 图片 256x256」看起来像图标装错了位置。
+                #
+                # 本地开发机临时目录名恰好不含数字，所以一直没复现。
+                rel = str(p)
+                idx = rel.find("icons/hicolor/")
+                if idx >= 0:
+                    rel = rel[idx:]
+                m = re.search(r"(\d+)x(\d+)", rel)
                 declared = f"{m.group(1)}x{m.group(2)}" if m else "?"
                 check("图标路径尺寸与图片一致",
                       declared == f"{w}x{h}",
@@ -236,8 +251,31 @@ def main():
                                cwd=tempfile.gettempdir(), env=env, timeout=90,
                                capture_output=True, text=True)
             out = r.stdout + r.stderr
-            check("从安装目录启动成功", r.returncode == 0,
-                  f"rc={r.returncode}")
+            # 失败时把程序日志的最后几行带出来。
+            #
+            # 否则只知道 "rc=-6"（SIGABRT），完全看不出是哪一步挂了 ——
+            # CI 上重新跑一次要几分钟，没有日志等于盲猜。
+            if r.returncode != 0:
+                tail = "\n".join(
+                    ln for ln in out.splitlines()[-12:] if ln.strip())
+                # 程序自己的日志文件（crash_log 写到配置目录）也带上 ——
+                # stdout 可能因为缓冲或崩溃丢失，文件里有 fflush 保障。
+                logf = ""
+                try:
+                    cfg = env.get("XDG_CONFIG_HOME") or str(
+                        pathlib.Path.home() / ".config")
+                    cand = pathlib.Path(cfg) / "yiufplayer" / "yiufplayer.log"
+                    if cand.exists():
+                        lines = cand.read_text(
+                            encoding="utf-8", errors="ignore").splitlines()
+                        logf = "\n--- 程序日志 ---\n" + "\n".join(lines[-15:])
+                except Exception:
+                    pass
+                check("从安装目录启动成功", False,
+                      f"rc={r.returncode}（负值 = 被信号杀死）\n{tail}{logf}")
+                print()
+            else:
+                check("从安装目录启动成功", True, f"rc={r.returncode}")
             m = re.search(r"资源目录: (\S+)", out)
             check("启动时定位到安装路径的资源",
                   bool(m) and str(prefix) in m.group(1) or "instroot" in out,
