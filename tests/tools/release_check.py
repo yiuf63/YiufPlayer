@@ -90,11 +90,33 @@ def install_to(prefix):
         if patched == backup:
             return False, "未找到安装条件分支"
         cm.write_text(patched, encoding="utf-8")
-        subprocess.run(["cmake", "-B", "build", "-DCMAKE_BUILD_TYPE=Release",
-                        ],
-                       cwd=str(ROOT), stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=600)
-        r = subprocess.run(["cmake", "--install", "build", "--prefix", str(prefix)],
+        # **必须真的编译，不能只配置。**
+        #
+        # 第一版只跑了 `cmake -B build`（配置），直接 `--install`。
+        # 本地能过是因为 build/ 里有上次编译的产物；CI 是干净目录，
+        # 于是报
+        #   file INSTALL cannot find ".../build/yiufplayer"
+        # 而这条检查从没在 Linux CI 上跑过，所以一直没暴露。
+        #
+        # 构建目录用 build-release-check，避免覆盖开发者的 build/。
+        bdir = "build-release-check"
+        r = subprocess.run(
+            ["cmake", "-B", bdir, "-DCMAKE_BUILD_TYPE=Release"],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=900)
+        if r.returncode != 0:
+            msg = r.stdout + r.stderr
+            # 环境问题（未同意 Xcode 许可、缺编译器）与代码问题要分开报，
+            # 否则看起来像「安装规则写错了」。
+            if "Xcode license" in msg:
+                return False, ("环境不可用：Xcode 许可未同意。\n"
+                               "  在终端执行 sudo xcodebuild -license 后重跑。")
+            return False, "配置失败：\n" + msg[-1500:]
+        r = subprocess.run(
+            ["cmake", "--build", bdir, "-j"],
+            cwd=str(ROOT), capture_output=True, text=True, timeout=1800)
+        if r.returncode != 0:
+            return False, "编译失败：\n" + (r.stdout + r.stderr)[-1500:]
+        r = subprocess.run(["cmake", "--install", bdir, "--prefix", str(prefix)],
                            cwd=str(ROOT), capture_output=True, text=True,
                            timeout=600)
         return r.returncode == 0, r.stdout + r.stderr
