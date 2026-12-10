@@ -330,3 +330,45 @@ static Activity* getTopActivity()
 ---
 
 以上修改均为健壮性加固或可选的扩展点，未改变 Borealis 现有公开 API 的语义。
+
+---
+
+## 修改 15：EditTextDialog 的焦点与取值
+
+**文件**：
+- `library/lib/views/edit_text_dialog.cpp`
+- `library/include/borealis/views/edit_text_dialog.hpp`
+
+**背景**：`EditTextDialog` 是一个功能完整的 446 行手柄软键盘（三页布局、
+URL 快捷短语、B 取消 / X 退格 / Y 空格 / LB·RB 移光标 / START 提交），
+但 **DesktopPlatform::getImeManager() 返回的是 DesktopImeManager**，
+其 `openForText` 实现为 `std::getline(std::cin)` —— 在 Steam 游戏模式下
+没有终端可读，会永久阻塞。于是 `EditTextDialog` 从未被任何代码调用过，
+是死代码，两个缺陷因此一直没被发现。
+
+**问题 1：焦点落在容器上，方向键无法在键位间移动**
+
+XML 里根 Box 写了 `focusable="true"`，而 `open()` 调用
+`giveFocus(getDefaultFocus())`，于是焦点停在整个对话框上。
+用户按方向键，焦点在容器内不动 —— 软键盘完全不可用。
+
+实测（接入后跑冒烟测试）：
+
+```
+FAIL  按右方向键后焦点变化
+前=brls::EditTextDialog (id="brls/container")
+后=brls::EditTextDialog (id="brls/container")
+```
+
+**修改**：`focusable="true"` → `"false"`。焦点交给内部的按键（它们本来就
+`setFocusable(true)`）。
+
+**问题 2：提交事件不传值**
+
+`submitEvent` 是 `Event<>`（不带参数），提交时调用方拿不到用户输入的
+字符串，而 `content` 是 private。
+
+**修改**：头文件增加 `const std::string& getText() const`。
+
+**验证**：接入后冒烟测试 4 项全过（弹出不阻塞 / 方向键移动焦点 /
+A 输入 / B 取消并退出）。

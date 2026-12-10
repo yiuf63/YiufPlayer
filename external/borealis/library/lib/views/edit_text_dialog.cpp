@@ -24,7 +24,7 @@ namespace brls
         axis="column"
         justifyContent="flexStart"
         alignItems="center"
-        focusable="true"
+        focusable="false"
         hideHighlight="true"
         backgroundColor="@theme/brls/backdrop">
 

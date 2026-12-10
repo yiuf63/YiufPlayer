@@ -12,6 +12,12 @@ class EditTextDialog : public Box
     ~EditTextDialog() override;
     void open();
     void setText(const std::string& value);
+    // 取当前文本。
+    //
+    // 为什么需要加这个：submitEvent 是 Event<>（不带参数），
+    // 提交时调用方拿不到用户输入的字符串，只能自己再管一份状态。
+    // 上游没提供 getter，而 content 是 private，所以必须在本类内暴露。
+    const std::string& getText() const { return this->content; }
     void setHeaderText(const std::string& value);
     void setHintText(const std::string& value);
     void setCountText(const std::string& value);

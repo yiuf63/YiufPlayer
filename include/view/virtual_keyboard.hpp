@@ -26,47 +26,18 @@
 // 不做 IME 候选词：中文输入需要词库与组词引擎，属于另一个量级的工程。
 // 本键盘覆盖 ASCII，中文搜索请用英文片名或已刮削的标题。
 
-#include <borealis.hpp>
 #include <functional>
 #include <string>
 #include <vector>
 
 namespace muvik::view {
 
-class VirtualKeyboard : public brls::Box {
+class VirtualKeyboard {
 public:
-    // 弹出键盘。完成时回调 (result, confirmed)。
-    // confirmed=false 表示用户按 B 取消。
+    // 弹出手柄文本输入。完成时回调 (text, confirmed)；confirmed=false 表示取消。
     static void show(const std::string& header, const std::string& initial,
                      std::function<void(std::string, bool)> onDone,
                      int maxLength = 128);
-
-private:
-    VirtualKeyboard(std::string header, std::string initial, int maxLength);
-
-    struct Key {
-        std::string label;   // 显示文字
-        std::string insert;  // 实际插入的字符（空表示功能键）
-        int action = 0;      // 0=输入 1=退格 2=切换页 3=确认 4=取消 5=左移 6=右移
-    };
-
-    void buildLayout(int page);
-    void refreshLabel();
-    void moveFocus(int dx, int dy);
-
-    void onKey(brls::View* view);
-    void bindKeyActions(brls::Box* btn);
-
-    std::string header_;
-    std::string text_;
-    std::string initial_;
-    int max_length_;
-    int page_ = 0;              // 0=小写 1=大写 2=符号
-    int focus_idx_ = 0;
-    std::vector<Key> keys_;
-    std::vector<brls::Box*> rows_;
-    class brls::Label* input_label_ = nullptr;
-    std::function<void(std::string, bool)> on_done_;
 };
 
 } // namespace muvik::view
