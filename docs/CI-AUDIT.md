@@ -57,26 +57,55 @@ pkg_check_modules(SWSCALE libswscale)      # ← CI 漏了这个
 **已验证断言本身能被证伪**：用三种模拟日志分别喂给检查逻辑，
 降级和显式关闭都正确报错、齐全时正确通过。
 
-### 2. TrimUI job 传了不存在的 cmake 选项（实测）
+### 2. ~~TrimUI job 传了不存在的 cmake 选项~~ —— **这一条是错的，已撤回**
 
-```yaml
--DUSE_SDL2=ON           # ← CMakeLists 里没有这个选项
--DUSE_SYSTEM_SDL2=ON    # ← 同上
+上一轮我写：「`-DUSE_SDL2=ON -DUSE_SYSTEM_SDL2=ON` 在 CMakeLists 里不存在，
+只警告不失败，所以从未生效」，并把这两个选项删掉了。
+
+**这个结论完全错误。** 错在只 grep 了顶层 `CMakeLists.txt` 的 `option(`，
+没查 `external/borealis/library/CMakeLists.txt`。实际：
+
+```
+CMakeLists.txt:404:                    if (USE_SDL2 AND NOT ANDROID)
+external/borealis/library/CMakeLists.txt:69:  if (UNIX AND NOT APPLE AND NOT USE_SDL2)
+external/borealis/library/CMakeLists.txt:76:  if (USE_SDL2)
+external/borealis/library/CMakeLists.txt:77:  if (USE_SYSTEM_SDL2)
 ```
 
-实测 CMake 对未使用的手工变量**只警告不失败**：
+`USE_SDL2` 不仅存在，它还是**选择 borealis 平台后端的开关**。
+更糟的是：删掉它之后，构建走了 GLFW 分支，才会连带需要 X11 和
+Wayland —— 我上一轮「补 X11/Wayland 依赖」是在给一个错误方向打补丁。
+
+已在 commit 中恢复这两个选项，并移除 X11 / Wayland / wayland-protocols /
+libxkbcommon 这些**因为走错分支才需要**的依赖。
+
+#### 判断依据：TrimUI 实际用什么后端
+
+查 [官方固件 release notes](https://github.com/trimui/firmware_smartpro)：
+
+> Update SDL2 to 2.30.8, fix USB controller keyboard hotplug issue.
+
+以及[用户实测](https://msx.org/forum/msx-talk/emulation/openmsx-for-trimui-smart-pro-handheld?page=1)：
+
+> I added a call to SDL_GetRendererInfo() and it returns "opengles2".
+
+**结论：TrimUI Smart Pro 用 SDL2 + OpenGL ES，没有 X11 也没有 Wayland。**
+所以 `-DUSE_SDL2=ON -DUSE_SYSTEM_SDL2=ON` 不但有效，而且正是必需的。
+
+硬件：Allwinner A133P / PowerVR GE8300 / 1280×720
+（[handhelds.wiki](https://handhelds.wiki/index.php?title=TrimUI_Smart_Pro)）。
+
+#### 实测：SDL2 后端能配置 + 编译 + 链接
 
 ```
-CMake Warning (unused-cli):
-  Manually-specified variables were not used by the project:
-    USE_SDL2
-    USE_SYSTEM_SDL2
+-- SDL2
+-- Find SDL2: -L/usr/lib/x86_64-linux-gnu -lSDL2
+-- Configuring done
+[156/156] Linking CXX executable yiufplayer
+7,381,160 字节
 ```
 
-所以原 job 的 SDL2 配置**从未生效**。实际生效的是 `-DMUVIK_USE_GLES3=ON`。
-本项目也没有 SDL2 平台后端（只有 GLFW），`libsdl2-dev` 是多余依赖。
-
-修复：删掉两个无效选项和 `libsdl2-dev`。
+构建步骤从 205 降到 156（不再编译内置 GLFW 与 X11/Wayland 后端）。
 
 ### 3. TrimUI job 的 cmake 版本不足以配置（静态确认）
 

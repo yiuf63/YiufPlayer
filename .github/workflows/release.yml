@@ -180,7 +180,7 @@ jobs:
           path: yiufplayer-android-arm64.apk
           retention-days: 7
 
-  # ── 4. TrimUI Smart Pro 构建（Linux aarch64 / SDL2）──
+  # ── 4. TrimUI Smart Pro 构建（aarch64 / SDL2 + GLES，与设备固件一致）──
   build-trimui:
     name: 构建 TrimUI Smart Pro (tg5040 aarch64)
     runs-on: ubuntu-24.04
@@ -204,20 +204,15 @@ jobs:
               build-essential cmake ninja-build pkg-config git \
               python3 \
               libgles2-mesa-dev libegl1-mesa-dev \
-              libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-              libwayland-dev libxkbcommon-dev wayland-protocols \
-              libdbus-1-dev \
+              libsdl2-dev \
               libmpv-dev libavutil-dev libavformat-dev libavcodec-dev libswscale-dev \
               libcurl4-openssl-dev libfontconfig1-dev libfreetype6-dev
-            # X11 开发包是必须的：GLFW 的 CMake 里 find_package(X11) 是
-            # find_package_handle_standard_args 的 REQUIRED 形式，缺了直接
-            # 配置失败。实测（ubuntu:22.04 仅装 build-essential+cmake）：
-            #   Could NOT find X11 (missing: X11_X11_INCLUDE_PATH X11_LIB_X11_LIB)
-            #   src/CMakeLists.txt:183 (find_package)  -> Configuring incomplete
             cmake --version | head -1
             cmake -B build-trimui -G Ninja \
               -DCMAKE_BUILD_TYPE=Release \
               -DPLATFORM_DESKTOP=ON \
+              -DUSE_SDL2=ON \
+              -DUSE_SYSTEM_SDL2=ON \
               -DMUVIK_USE_GLES3=ON \
               -DMUVIK_USE_EGL=ON
             cmake --build build-trimui -j$(nproc)
