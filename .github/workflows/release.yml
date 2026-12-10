@@ -190,18 +190,30 @@ jobs:
         uses: docker/setup-qemu-action@v3
       - name: 编译 aarch64 二进制
         run: |
-          docker run --rm --platform linux/arm64 -v "$PWD:/src" -w /src ubuntu:20.04 bash -c '
+          # 用 22.04 而不是 20.04。
+          #
+          # 原因：CMakeLists 要求 cmake >= 3.18，20.04 自带 3.16。
+          # 原方案靠 `pip3 install cmake` 补，但 QEMU 模拟 arm64 下
+          # **实测跑了 30 分钟以上没完成**（pip 要下 ~30MB wheel 再解包）。
+          # 22.04 自带 3.22.1，直接满足要求，这一步完全不需要。
+          # 顺带 libmpv 也从 0.32 升到 0.34。
+          docker run --rm --platform linux/arm64 -v "$PWD:/src" -w /src ubuntu:22.04 bash -c '
             set -e
             export DEBIAN_FRONTEND=noninteractive
             apt-get update && apt-get install -y --no-install-recommends \
               build-essential cmake ninja-build pkg-config git \
-              python3 python3-pip \
+              python3 \
               libgles2-mesa-dev libegl1-mesa-dev \
+              libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+              libwayland-dev libxkbcommon-dev wayland-protocols \
+              libdbus-1-dev \
               libmpv-dev libavutil-dev libavformat-dev libavcodec-dev libswscale-dev \
               libcurl4-openssl-dev libfontconfig1-dev libfreetype6-dev
-            # Ubuntu 20.04 自带 cmake 3.16，而 CMakeLists 要求 3.18。
-            # pip 装的新版落在 /usr/local/bin，在 PATH 里排在 /usr/bin 前面。
-            pip3 install cmake
+            # X11 开发包是必须的：GLFW 的 CMake 里 find_package(X11) 是
+            # find_package_handle_standard_args 的 REQUIRED 形式，缺了直接
+            # 配置失败。实测（ubuntu:22.04 仅装 build-essential+cmake）：
+            #   Could NOT find X11 (missing: X11_X11_INCLUDE_PATH X11_LIB_X11_LIB)
+            #   src/CMakeLists.txt:183 (find_package)  -> Configuring incomplete
             cmake --version | head -1
             cmake -B build-trimui -G Ninja \
               -DCMAKE_BUILD_TYPE=Release \
@@ -214,6 +226,28 @@ jobs:
         run: |
           mkdir -p package/YiufPlayer
           cp build-trimui/yiufplayer package/YiufPlayer/
+
+          # 把 libmpv 与完整依赖闭包打进包内 lib/。
+          #
+          # launch.sh 里早就写了 `LD_LIBRARY_PATH=...:$BIN_PATH/lib:...`，
+          # 但**打包时从来没有创建过那个目录** —— TrimUI 是嵌入式系统，
+          # 不可能有 libmpv，缺这个目录启动必然失败。
+          #
+          # 必须在 arm64 容器里收集：宿主机是 x86_64，收集出来的是错的架构。
+          echo "=== 收集 TrimUI(arm64) 依赖闭包 ==="
+          docker run --rm --platform linux/arm64 -v "$PWD:/src" -w /src ubuntu:22.04 bash -c '
+            set -e
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq libmpv-dev python3
+            mkdir -p package/YiufPlayer
+            bash scripts/collect-mpv-libs.sh package/YiufPlayer package/YiufPlayer/yiufplayer
+          '
+          if [ ! -d package/YiufPlayer/lib ] || [ -z "$(ls -A package/YiufPlayer/lib 2>/dev/null)" ]; then
+            echo "::error::TrimUI 包的 lib/ 为空，启动会因缺 libmpv 失败"
+            exit 1
+          fi
+          echo "已内置 $(ls package/YiufPlayer/lib | wc -l) 个库文件"
           cp build-trimui/yiufplayer package/YiufPlayer/muvik
           cp -r resources package/YiufPlayer/
           cp resources/icon/icon-300.png package/YiufPlayer/icon.png 2>/dev/null || cp resources/icon/icon-512.png package/YiufPlayer/icon.png
