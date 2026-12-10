@@ -40,11 +40,36 @@ def section(t):
     print(f"\n\033[36m══ {t} ══\033[0m")
 
 
+class ToolUnavailable(RuntimeError):
+    """外部工具不可用（未安装、许可未同意等）。
+
+    与「工具跑通了但结果为空」必须区分开 —— 前者是环境问题，
+    后者才是产物问题。
+    """
+
+
 def deps(binary):
     """列出二进制直接依赖的动态库（macOS otool / Linux ldd）。"""
     if sys.platform == "darwin":
         r = subprocess.run(["otool", "-L", str(binary)],
                            capture_output=True, text=True)
+        # **必须检查返回码与 stderr。**
+        #
+        # 实测踩坑：macOS 上未同意 Xcode 许可时，otool 会直接退出并往
+        # stderr 打「You have not agreed to the Xcode license agreements」，
+        # stdout 是空的。原代码不判返回码，把空 stdout 当成「这个二进制
+        # 没有任何动态依赖」，于是审计报「✗ 链接了 libmpv（未找到）」——
+        # 看起来像产物把 mpv 静态链接了，实际是工具根本没用起来。
+        #
+        # 这类「工具失败被误读成数据为空」是自动化检查最隐蔽的失效方式，
+        # 必须显式区分。
+        if r.returncode != 0:
+            msg = (r.stderr or r.stdout or "").strip()
+            if "Xcode license" in msg:
+                raise ToolUnavailable(
+                    "otool 不可用：Xcode 许可未同意。\n"
+                    "  在终端执行 sudo xcodebuild -license 后再跑。")
+            raise ToolUnavailable(f"otool 执行失败（rc={r.returncode}）：{msg[:200]}")
         lines = r.stdout.splitlines()[1:]
         out = []
         for ln in lines:
@@ -100,7 +125,11 @@ def avutil_license(lib):
 
 
 def main():
-    default_bin = str(ROOT / "build" / "muvik" if (ROOT / "build" / "muvik").exists() else ROOT / "build" / "muvik")
+    # 三元表达式两边原来写成同一个值（恒等式），等于没有回退逻辑。
+    # 现在真的按优先级找：muvik → yiufplayer。
+    default_bin = str(ROOT / "build" / "muvik")
+    if not Path(default_bin).exists():
+        default_bin = str(ROOT / "build" / "yiufplayer")
     ap = argparse.ArgumentParser(description="产物级许可证审计")
     ap.add_argument("--binary", default=default_bin)
     ap.add_argument("--strict", action="store_true",
@@ -116,7 +145,15 @@ def main():
 
     # ── 1. 直接依赖 ─────────────────────────────────────────
     section("直接依赖")
-    direct = deps(binary)
+    try:
+        direct = deps(binary)
+    except ToolUnavailable as e:
+        # 环境不可用时**不能**笼统报「未找到 libmpv」——
+        # 那会让人以为产物有问题（甚至以为 mpv 被静态链接了），
+        # 实际只是 otool/nm 用不了。必须明确说清是什么不可用。
+        check("依赖审计工具可用", False, str(e).split("\n")[0])
+        report(args.strict)
+        return 1
     mpv = [d for d in direct if "libmpv" in d.lower()]
     check("链接了 libmpv", bool(mpv), mpv[0] if mpv else "未找到")
 
