@@ -57,6 +57,14 @@ run_check() {
         PASSED+=("$name")
     else
         local rc=$?
+        # 退出码 2 = 环境不可用（如 Xcode 许可未同意），记为跳过而非失败。
+        # 否则本地每跑必红，久而久之没人再看这个脚本。
+        if [ "$rc" -eq 2 ]; then
+            printf '%s    ○ 跳过（环境不可用）%s\n' "$Y" "$N"
+            SKIPPED+=("$name（环境不可用）")
+            rm -f "$log"
+            return 0
+        fi
         printf '%s    ✗ 失败（退出码 %d）%s\n' "$R" "$rc" "$N"
         # 失败时把最后 15 行贴出来，不用再去翻日志文件
         sed 's/^/      /' "$log" | tail -15

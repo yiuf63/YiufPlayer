@@ -147,6 +147,15 @@ def main():
         print("\n安装失败，后续检查跳过")
         for n, o, d in RESULTS:
             print(f" {'✓' if o else '✗'} {n} {d}")
+        # **环境不可用与代码缺陷要分开。**
+        #
+        # 「环境不可用：Xcode 许可未同意」这类是机器配置问题，
+        # check-all.sh 若把它算失败，本地每跑一次都红一次，久而久之
+        # 所有人都会忽略这个检查 —— 那是守卫失效的典型路径。
+        # 用退出码 2 表示 SKIP，让调用方区别对待。
+        if log.startswith("环境不可用"):
+            print("\n（环境问题，非代码缺陷：本次记为 SKIP）")
+            return 2
         return 1
 
     # 注意：下面这三处原先写成
