@@ -70,7 +70,21 @@ for f in "$ROOT"/build/quickjs/libquickjs.a "$ROOT"/.build-tests/libquickjs.a; d
 done
 
 PLUGIN_SRCS="src/plugin/plugin_manager.cpp src/plugin/plugin_config_store.cpp src/plugin/js_plugin.cpp src/plugin/js_runtime.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp src/utils/media_name_parser.cpp src/utils/network_utils.cpp"
-PLUGIN_FLAGS="$BOREALIS_INC $QUICKJS_INC $FMT_LIB $QUICKJS_LIB $(pkg-config --libs libcurl) -ldl -lpthread"
+# curl 链接参数：优先 pkg-config，失败时退回 -lcurl。
+#
+# 为什么需要兜底：`$(pkg-config --libs libcurl)` 失败时**静默返回空串**，
+# 于是 plugin_manager.cpp 的 curl_* 符号在链接期全部 undefined：
+#   undefined reference to `curl_global_init' / `curl_easy_init' ...
+# 而主程序那边走的是 CMake 的 FindCURL，两者互不影响 —— 所以会出现
+# 「主程序构建成功、单元测试编译失败」这种割裂现象。
+#
+# 实测：GitHub 的 ubuntu-24.04 runner 上就这样红过一次。
+CURL_LIBS="$(pkg-config --libs libcurl 2>/dev/null)"
+if [ -z "$CURL_LIBS" ]; then
+    # pkg-config 没给出来（缺 .pc 或没装 pkg-config），退回裸库名。
+    CURL_LIBS="-lcurl"
+fi
+PLUGIN_FLAGS="$BOREALIS_INC $QUICKJS_INC $FMT_LIB $QUICKJS_LIB $CURL_LIBS -ldl -lpthread"
 
 TESTS=(
     "series_detector|tests/unit/test_series_detector.cpp|src/model/series_detector.cpp src/model/metadata_store.cpp src/utils/playback_history.cpp src/utils/app_paths.cpp|"
@@ -95,7 +109,7 @@ TESTS=(
     "workshop_dlc|tests/unit/test_workshop_dlc.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
     "scraper|tests/unit/test_scraper.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
     "js_plugin|tests/unit/test_js_plugin.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
-    "network_source|tests/unit/test_network_source.cpp|src/model/network_source.cpp src/utils/webdav_client.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp|$BOREALIS_INC $(pkg-config --libs libcurl) -DTESTING_WITHOUT_BOREALIS"
+    "network_source|tests/unit/test_network_source.cpp|src/model/network_source.cpp src/utils/webdav_client.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp|$BOREALIS_INC $CURL_LIBS -DTESTING_WITHOUT_BOREALIS"
 )
 
 PASS=0
