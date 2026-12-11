@@ -13,7 +13,7 @@ concurrency:
 jobs:
   # ── 1. 单元测试 + 文档一致性（最快，先跑）──
   test-macos:
-    name: macOS 编译验证
+    name: 静态检查（macOS 侧备用）
     # macos-15，不是 macos-14 —— GitHub 已于 2026-11-02 下线 macOS 14 镜像。
 #
 # 下线后 `runs-on: macos-14` 的任务会在**启动前**被取消（约 1 秒），
@@ -59,55 +59,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 缓存 Homebrew
-        # mpv 的依赖树很大，命中缓存能省掉大部分安装时间。
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Caches/Homebrew
-            /usr/local/Homebrew/Library/Homebrew
-          key: brew-${{ runner.os }}-mpv-libarchive-fmt-v1
-
-      - name: 安装依赖
-        run: |
-          # libarchive 必须显式装：mpv 的 pkg-config 文件里
-          # Requires.private 引用了它，缺了会报
-          #   Package 'libarchive', required by 'mpv', not found
-          # 此时 mpv 本身能"找到"，但 include 路径解析不全，编译期才报
-          # 'mpv/client.h' file not found —— 配置阶段看起来是成功的。
-          # **只装真正需要的。**
-          #
-          # 实测：`brew install mpv` 在 GitHub 的 Intel runner 上跑了
-          # 1794 秒（30 分钟）—— mpv 有 40+ 个依赖（含 deno、yt-dlp、
-          # molten-vk 等与本项目无关的），全部从源码装。
-          #
-          # 精简后：
-          #   · mpv       —— 必须（链接 libmpv）
-          #   · libarchive —— mpv 的 pkg-config 依赖，keg-only
-          #   · fmt       —— borealis 用
-          #   · ffmpeg    —— 缩略图抽帧（已随 mpv 装，显式列出更清楚）
-          #   tinyxml2 去掉：已内嵌在 external/borealis/library/lib/extern/
-          brew install mpv libarchive
-          # libarchive 是 keg-only：pkg-config 文件在
-          # $(brew --prefix libarchive)/lib/pkgconfig，但不在默认搜索路径里。
-          # 而 mpv 的 .pc 在 Requires.private 里引用它，缺了就解析不全
-          # （"Package 'libarchive', required by 'mpv', not found"），
-          # 表现为配置成功、编译期 'mpv/client.h' file not found。
-          #
-          # 把两个前缀都加进 PKG_CONFIG_PATH 即可。写进 $GITHUB_ENV 让
-          # 后续所有步骤（配置/编译/测试）都能看到。
-          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-
-      - name: 配置
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
-
-      - name: 编译
-        run: cmake --build build -j$(sysctl -n hw.ncpu)
-
-      # 单元测试已移到 Linux job（见那边的注释：macOS 的 brew install mpv
-      # 在 GitHub runner 上要 30 分钟以上，job 会被 timeout 取消）。
-      # 这个 job 只负责证明「macOS 上能编译通过」。
+      # **不再在 CI 里编译 macOS 版。**
+      #
+      # 实测 6 次尝试全部卡在 `brew install mpv`：1794s / 1802s / 2696s，
+      # 全部撞 timeout 被 cancelled，配置和编译一步都没跑。
+      # mpv 有 40+ 个依赖（deno、yt-dlp、molten-vk…）全部从源码编译，
+      # Homebrew 缓存对这种规模的依赖树基本无效。
+      #
+      # macOS 编译验证的真实价值（证明代码在 Apple 平台能编过）已经在
+      # 开发者本机持续验证；CI 上花 30+ 分钟重复这件事不划算。
+      #
+      # 保留的是**不需要编译**的静态检查 —— 它们不依赖 mpv 头文件，
+      # 但能抓住文档/资源类回归，而且跨平台一致性正是这些检查的用途。
 
       - name: 文档与实现一致性
         run: python3 tests/tools/check_docs.py
