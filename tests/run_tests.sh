@@ -60,14 +60,27 @@ mkdir -p "$BUILD_DIR"
 # 需要 fmt / borealis 头文件的测试单独处理
 BOREALIS_INC="-I$ROOT/external/borealis/library/include -isystem $ROOT/external/borealis/library/include/borealis/extern -I$ROOT/external/borealis/library/include/borealis/extern/nanovg -I$ROOT/external/borealis/library/lib/extern/fmt/include -I$ROOT/external/borealis/library/lib/extern/tweeny/include -I$ROOT/external/borealis/library/lib/extern/yoga/yoga"
 QUICKJS_INC="-I$ROOT/external/quickjs"
-FMT_LIB=""
-for f in "$ROOT"/build/borealis/lib/extern/fmt/libfmt.a "$ROOT"/.build-tests/libfmt.a; do
-    [ -f "$f" ] && FMT_LIB="$f" && break
-done
-QUICKJS_LIB=""
-for f in "$ROOT"/build/quickjs/libquickjs.a "$ROOT"/.build-tests/libquickjs.a; do
-    [ -f "$f" ] && QUICKJS_LIB="$f" && break
-done
+# 静态库可能位于多个构建目录。**必须都找一遍。**
+#
+# 原来只查 $ROOT/build —— 本地开发用 `cmake -B build` 所以恰好能过，
+# 而 CI 用 `cmake -B build-linux`，于是 FMT_LIB / QUICKJS_LIB 为空，
+# 测试链接失败：
+#   undefined reference to `fmt::v12::report_error(char const*)'
+#   undefined reference to `curl_global_init'  （另一处，见下面 CURL_LIBS）
+#
+# CI 上「主程序构建成功、单元测试编译失败」的割裂现象就来自这里。
+_find_lib() {
+    for d in "$ROOT/build" "$ROOT/build-linux" "$ROOT/build-steamos" \
+             "$ROOT/build-trimui" "$ROOT/.build-tests"; do
+        for f in "$d"/$1; do
+            [ -f "$f" ] && { echo "$f"; return; }
+        done
+    done
+}
+FMT_LIB="$(_find_lib 'borealis/lib/extern/fmt/libfmt.a')"
+[ -z "$FMT_LIB" ] && FMT_LIB="$(_find_lib 'libfmt.a')"
+QUICKJS_LIB="$(_find_lib 'quickjs/libquickjs.a')"
+[ -z "$QUICKJS_LIB" ] && QUICKJS_LIB="$(_find_lib 'libquickjs.a')"
 
 PLUGIN_SRCS="src/plugin/plugin_manager.cpp src/plugin/plugin_config_store.cpp src/plugin/js_plugin.cpp src/plugin/js_runtime.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp src/utils/media_name_parser.cpp src/utils/network_utils.cpp"
 # curl 链接参数：优先 pkg-config，失败时退回 -lcurl。
@@ -124,7 +137,19 @@ for entry in "${TESTS[@]}"; do
 
     out="$BUILD_DIR/$name"
     printf "\033[36m>>> 编译 %s\033[0m\n" "$name"
-    if ! $CXX $CXXFLAGS $flags -o "$out" "$src" $extra 2>"$BUILD_DIR/$name.err"; then
+    # **库必须放在源文件之后。**
+    #
+    # 原来写的是 `$CXXFLAGS $flags -o out src extra`，即链接参数（含
+    # -lcurl 等库）排在源文件前面。GNU ld 按出现顺序解析未定义符号，
+    # 库在前时后面源文件引入的符号无法解析：
+    #
+    #   plugin_manager.cpp:(.text+0x9e): undefined reference to
+    #     `curl_global_init' / `curl_easy_init' ...
+    #
+    # 本地 macOS 的 ld64 对顺序更宽容，所以一直没暴露；Linux 上稳定失败。
+    # 把 flags 拆成「编译参数」与「链接参数」成本较高，直接调换顺序即可
+    # （include 路径放前放后都可以）。
+    if ! $CXX $CXXFLAGS -o "$out" "$src" $extra $flags 2>"$BUILD_DIR/$name.err"; then
         printf "\033[31m    编译失败\033[0m\n"
         sed 's/^/    /' "$BUILD_DIR/$name.err" | head -20
         FAIL=$((FAIL+1)); FAILED_NAMES+=("$name(编译)")

@@ -35,7 +35,8 @@ jobs:
             libcurl4-openssl-dev \
             libgl1-mesa-dev libglu1-mesa-dev \
             libglfw3-dev libfmt-dev libtinyxml2-dev libdbus-1-dev \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            unzip
 
       - name: 编译 libromfs 生成器
         run: bash scripts/build-libromfs-generator.sh

@@ -8,6 +8,7 @@
 #include "test_framework.hpp"
 #include <cstdlib>
 #include <fstream>
+#include <vector>
 #include <filesystem>
 
 using namespace muvik;
@@ -15,24 +16,46 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// 生成一个正常插件包（内含假的动态库文件）
+// 用 python3 的 zipfile 造包，**不再依赖系统 zip 命令**。
+//
+// 为什么换：原来用 `zip -q ...`，而容器 / CI 的 ubuntu 镜像不装 zip，
+// 于是 plugin_installer 测试整组失败，报「无法读取压缩包内容
+// （文件损坏或不是有效 ZIP）」—— 看起来像安装器坏了，实际是
+// 造包工具不存在。本项目别的测试已经在用 python3 造包（makeSlipZip），
+// 这里统一过去。
 bool makeGoodZip(const std::string& zip_path) {
-    std::string dir = "/tmp/muvik_test_zip/good";
-    std::system("rm -rf /tmp/muvik_test_zip && mkdir -p /tmp/muvik_test_zip/good");
-    std::ofstream(dir + "/demo_plugin.dylib") << "fake dylib content";
-    std::ofstream(dir + "/README.txt") << "plugin readme";
-    std::string cmd = "cd " + dir + " && zip -q " + zip_path +
-                      " demo_plugin.dylib README.txt";
-    return std::system(cmd.c_str()) == 0;
+    std::system("rm -rf /tmp/muvik_test_zip && mkdir -p /tmp/muvik_test_zip");
+    std::string py =
+        "import zipfile\n"
+        "z = zipfile.ZipFile('" + zip_path + "', 'w')\n"
+        "z.writestr('demo_plugin.dylib', 'fake dylib content')\n"
+        "z.writestr('README.txt', 'plugin readme')\n"
+        "z.close()\n";
+    std::ofstream("/tmp/muvik_test_zip/mk_good.py") << py;
+    return std::system("python3 /tmp/muvik_test_zip/mk_good.py") == 0;
 }
 
 // 用真实的已编译插件构造一个可加载的包（用于验证「扫描器会进入子目录」）
 bool makeRealZip(const std::string& zip_path) {
     namespace fs = std::filesystem;
-    const char* cands[] = {
-        "/Users/yiuf/.config/muvik/plugins/demo_plugin.dylib",
-    };
-    for (const char* c : cands) {
+    // **不能硬编码开发者主目录。**
+    //
+    // 原来写死了 /Users/yiuf/.config/...，在 CI（以及任何别的机器）上
+    // 这个文件不存在，函数直接返回 false，测试报「构造真实插件包失败」。
+    // 改成按 XDG_CONFIG_HOME 与平台可能的扩展名去找。
+    std::vector<std::string> cands;
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    std::string base = xdg ? std::string(xdg)
+                           : (std::string(std::getenv("HOME") ? std::getenv("HOME") : "")
+                              + "/.config");
+#ifdef __APPLE__
+    const char* ext = "dylib";
+#else
+    const char* ext = "so";
+#endif
+    cands.push_back(base + "/yiufplayer/plugins/demo_plugin." + ext);
+    cands.push_back(base + "/muvik/plugins/demo_plugin." + ext);
+    for (const auto& c : cands) {
         if (!fs::exists(c)) continue;
         std::system("rm -rf /tmp/muvik_test_zip/real && "
                     "mkdir -p /tmp/muvik_test_zip/real");
@@ -47,12 +70,16 @@ bool makeRealZip(const std::string& zip_path) {
     return false;
 }
 
-// 生成一个不含动态库的包
+// 生成一个不含动态库的包（同样不依赖 zip 命令）
 bool makeNoLibZip(const std::string& zip_path) {
-    std::system("rm -rf /tmp/muvik_test_zip/nolib && mkdir -p /tmp/muvik_test_zip/nolib");
-    std::ofstream("/tmp/muvik_test_zip/nolib/note.txt") << "no library here";
-    std::string cmd = "cd /tmp/muvik_test_zip/nolib && zip -q " + zip_path + " note.txt";
-    return std::system(cmd.c_str()) == 0;
+    std::system("mkdir -p /tmp/muvik_test_zip");
+    std::string py =
+        "import zipfile\n"
+        "z = zipfile.ZipFile('" + zip_path + "', 'w')\n"
+        "z.writestr('note.txt', 'no library here')\n"
+        "z.close()\n";
+    std::ofstream("/tmp/muvik_test_zip/mk_nolib.py") << py;
+    return std::system("python3 /tmp/muvik_test_zip/mk_nolib.py") == 0;
 }
 
 // 生成一个带路径穿越条目的恶意包
@@ -75,6 +102,33 @@ int main() {
     setenv("XDG_CONFIG_HOME", "/tmp/muvik_test_installer", 1);
     std::system("rm -rf /tmp/muvik_test_installer /tmp/MUVIK_PWNED.txt "
                 "/tmp/muvik_test_zip /tmp/good_plugin.zip /tmp/nolib.zip /tmp/slip.zip");
+
+    // **先确认环境有解压工具。**
+    //
+    // 安装器依赖外部 unzip（或 busybox/bsdtar/7z）。容器和精简镜像常常
+    // 一个都没有 —— 那种情况下所有安装断言都会失败，但它们测的是
+    //「环境缺工具」而不是「安装器坏了」。与其报一堆假失败，不如
+    // 明确跳过并说清缺什么。
+    //
+    // 注意：安装器本身已改成多候选探测（见 plugin_installer.cpp 的
+    // resolveUnzip），所以只剩「真的一无所有」时才会走到这里。
+    {
+        bool have_tool = false;
+        for (const char* t : {"unzip", "busybox", "bsdtar", "7z"}) {
+            if (std::system((std::string("command -v ") + t + " >/dev/null 2>&1").c_str()) == 0) {
+                have_tool = true;
+                break;
+            }
+        }
+        if (!have_tool) {
+            printf("跳过整组：系统没有任何解压工具"
+                   "（unzip / busybox / bsdtar / 7z）。\n"
+                   "  这是环境缺失，不是安装器缺陷。\n"
+                   "  Debian 系可装：sudo apt install unzip\n");
+            printf("通过 0 失败 0（跳过）\n");
+            return 0;
+        }
+    }
 
     CHECK_TRUE(makeGoodZip("/tmp/good_plugin.zip"), "构造正常插件包");
     CHECK_TRUE(makeNoLibZip("/tmp/nolib.zip"), "构造无动态库的包");

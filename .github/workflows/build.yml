@@ -135,7 +135,8 @@ jobs:
             libcurl4-openssl-dev \
             libgl1-mesa-dev libglu1-mesa-dev \
             libglfw3-dev libfmt-dev libtinyxml2-dev libdbus-1-dev \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            unzip
 
       - name: 编译 libromfs 生成器
         # 它是**宿主机**工具（把资源打成 C++ 源码），不能入库：

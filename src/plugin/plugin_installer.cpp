@@ -53,9 +53,64 @@ bool endsWith(const std::string& s, const std::string& suffix) {
 
 } // namespace
 
-bool PluginInstaller::validateZipEntries(const std::string& zip_path, std::string& err) {
+namespace {
+
+// 找一个可用的解压命令。
+//
+// **为什么需要这个（真实缺陷）**：
+//   原实现直接调 `unzip`。而 ubuntu 容器 / CI 镜像**不预装 unzip**，
+//   于是在那些环境里插件安装整组失败，报「无法读取压缩包内容
+//   （文件损坏或不是有效 ZIP）」—— 用户会以为自己的包坏了。
+//
+//   实测：容器里 6 项 plugin_installer 断言全挂，全指向同一个根因。
+//
+// SteamOS / 嵌入式设备的预装情况同样不确定，所以按常见实现依次尝试：
+//   unzip（Debian/Arch 通常有）、busybox unzip（嵌入式常见）、
+//   bsdtar（libarchive 自带，能读 zip）、7z。
+// 找到第一个可用的就用它，都没有时给出明确的安装提示。
+struct UnzipTool {
+    std::string name;       // 用于报错信息
+    std::string list_cmd;   // 列出条目（每行一个路径）
+    std::string extract_cmd;// 解压到目录
+};
+
+bool toolExists(const std::string& probe) {
     int rc = -1;
-    std::string listing = runCommand({"unzip", "-Z1", zip_path}, rc);
+    runCommand({"/bin/sh", "-c", probe + " >/dev/null 2>&1"}, rc);
+    return rc == 0;
+}
+
+std::string g_unzip_tool;   // 缓存：探测一次就够
+
+bool resolveUnzip(std::string& err) {
+    if (!g_unzip_tool.empty()) return true;
+    for (const char* cand : {"unzip", "busybox", "bsdtar", "7z"}) {
+        if (toolExists(std::string("command -v ") + cand)) {
+            g_unzip_tool = cand;
+            return true;
+        }
+    }
+    err = "系统缺少解压工具（unzip / busybox / bsdtar / 7z 都没找到）。"
+          "请先安装其一，例如 Debian 系：sudo apt install unzip";
+    return false;
+}
+
+} // namespace
+
+bool PluginInstaller::validateZipEntries(const std::string& zip_path, std::string& err) {
+    if (!resolveUnzip(err)) return false;
+    int rc = -1;
+    // 不同实现的列举参数不同
+    std::string listing;
+    if (g_unzip_tool == "unzip") {
+        listing = runCommand({g_unzip_tool, "-Z1", zip_path}, rc);
+    } else if (g_unzip_tool == "busybox") {
+        listing = runCommand({g_unzip_tool, "unzip", "-l", zip_path}, rc);
+    } else if (g_unzip_tool == "bsdtar") {
+        listing = runCommand({g_unzip_tool, "-tf", zip_path}, rc);
+    } else {
+        listing = runCommand({g_unzip_tool, "l", "-ba", zip_path}, rc);
+    }
     if (rc != 0) {
         err = "无法读取压缩包内容（文件损坏或不是有效 ZIP）";
         return false;
@@ -138,7 +193,22 @@ PluginInstaller::Result PluginInstaller::installFromZip(const std::string& zip_p
 
     // 解压到子目录
     int rc = -1;
-    runCommand({"unzip", "-o", "-q", zip_path, "-d", target}, rc);
+    // 解压也要用探测到的工具，不能写死 unzip（同 validateZipEntries 的理由）
+    if (!resolveUnzip(err)) {
+        r.message = err;
+        return r;
+    }
+    if (g_unzip_tool == "unzip") {
+        runCommand({g_unzip_tool, "-o", "-q", zip_path, "-d", target}, rc);
+    } else if (g_unzip_tool == "busybox") {
+        runCommand({g_unzip_tool, "unzip", "-o", "-q", zip_path, "-d", target}, rc);
+    } else if (g_unzip_tool == "bsdtar") {
+        std::system(("mkdir -p '" + target + "'").c_str());
+        runCommand({g_unzip_tool, "-xf", zip_path, "-C", target}, rc);
+    } else {
+        std::system(("mkdir -p '" + target + "'").c_str());
+        runCommand({g_unzip_tool, "x", "-y", "-o" + target, zip_path}, rc);
+    }
     if (rc != 0) {
         std::error_code rc2;
         fs::remove_all(target, rc2);
