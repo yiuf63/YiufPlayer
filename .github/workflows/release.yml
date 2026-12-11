@@ -119,7 +119,13 @@ jobs:
           #   Package 'libarchive', required by 'mpv', not found
           # 此时 mpv 本身能"找到"，但 include 路径解析不全，编译期才报
           # 'mpv/client.h' file not found —— 配置阶段看起来是成功的。
-          brew install mpv ffmpeg fmt tinyxml2 libarchive
+          # **不要装 brew 的 fmt。**
+          # borealis 用的是它内置的 fmt（external/borealis/library/
+          # lib/extern/fmt，12.1.0），而 brew 的 fmt 是另一个 minor 版本。
+          # 两者头文件同名但内部符号不同，链接期报：
+          #   Undefined symbols: fmt::v12::detail::allocate(unsigned long)
+          # 实测 macOS CI 因此失败。
+          brew install mpv ffmpeg tinyxml2 libarchive
           # libarchive 是 keg-only：pkg-config 文件在
           # $(brew --prefix libarchive)/lib/pkgconfig，但不在默认搜索路径里。
           # 而 mpv 的 .pc 在 Requires.private 里引用它，缺了就解析不全

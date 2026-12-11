@@ -71,7 +71,7 @@ jobs:
           #   · fmt       —— borealis 用
           #   · ffmpeg    —— 缩略图抽帧（已随 mpv 装，显式列出更清楚）
           #   tinyxml2 去掉：已内嵌在 external/borealis/library/lib/extern/
-          brew install mpv libarchive fmt
+          brew install mpv libarchive
           # libarchive 是 keg-only：pkg-config 文件在
           # $(brew --prefix libarchive)/lib/pkgconfig，但不在默认搜索路径里。
           # 而 mpv 的 .pc 在 Requires.private 里引用它，缺了就解析不全
