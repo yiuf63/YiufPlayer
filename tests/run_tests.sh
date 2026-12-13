@@ -130,6 +130,40 @@ PASS=0
 FAIL=0
 FAILED_NAMES=()
 
+# ── 并行预编译 ──
+#
+# 每个测试都是独立编译一个二进制，25 个串行编译约 110 秒，
+# 占了 check-all 一半以上的时间。先并行编译再串行执行，
+# 总时长降到约 30 秒。
+#
+# 执行必须串行：测试之间有共享环境变量（MUVIK_TEST_DAV 等），
+# 并行跑会互相干扰。
+compile_one() {
+    local entry="$1"
+    local name src extra flags
+    IFS='|' read -r name src extra flags <<< "$entry"
+    if [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]]; then
+        return 0
+    fi
+    local out="$BUILD_DIR/$name"
+    # **先删旧产物再编译。**
+    #
+    # 不删的话编译失败时上一轮的二进制还在，后面「产物存在」的检查
+    # 会放行，然后运行的是**过期的旧版本** —— 实测注入一行语法错误，
+    # 仍然显示「通过 1 失败 0」。
+    rm -f "$out"
+    # **库必须放在源文件之后** —— GNU ld 按出现顺序解析未定义符号，
+    # 库在前时后面源文件引入的符号无法解析（macOS 的 ld64 更宽容，
+    # 所以这个问题只在 Linux 上暴露）。
+    $CXX $CXXFLAGS -o "$out" "$src" $extra $flags 2>"$BUILD_DIR/$name.err"
+}
+export -f compile_one
+export CXX CXXFLAGS BUILD_DIR FILTER
+
+JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
+printf "\033[90m>>> 并行编译 %d 个测试（%d 线程）\033[0m\n" "${#TESTS[@]}" "$JOBS"
+printf '%s\n' "${TESTS[@]}" | xargs -P "$JOBS" -I{} bash -c 'compile_one "$@"' _ {}
+
 for entry in "${TESTS[@]}"; do
     IFS='|' read -r name src extra flags <<< "$entry"
     if [ -n "$FILTER" ] && [[ "$name" != *"$FILTER"* ]]; then
@@ -137,26 +171,19 @@ for entry in "${TESTS[@]}"; do
     fi
 
     out="$BUILD_DIR/$name"
-    printf "\033[36m>>> 编译 %s\033[0m\n" "$name"
-    # **库必须放在源文件之后。**
-    #
-    # 原来写的是 `$CXXFLAGS $flags -o out src extra`，即链接参数（含
-    # -lcurl 等库）排在源文件前面。GNU ld 按出现顺序解析未定义符号，
-    # 库在前时后面源文件引入的符号无法解析：
-    #
-    #   plugin_manager.cpp:(.text+0x9e): undefined reference to
-    #     `curl_global_init' / `curl_easy_init' ...
-    #
-    # 本地 macOS 的 ld64 对顺序更宽容，所以一直没暴露；Linux 上稳定失败。
-    # 把 flags 拆成「编译参数」与「链接参数」成本较高，直接调换顺序即可
-    # （include 路径放前放后都可以）。
-    if ! $CXX $CXXFLAGS -o "$out" "$src" $extra $flags 2>"$BUILD_DIR/$name.err"; then
-        printf "\033[31m    编译失败\033[0m\n"
-        sed 's/^/    /' "$BUILD_DIR/$name.err" | head -20
+    # 编译已在前面的并行阶段完成，这里只确认产物在
+    if [ ! -x "$out" ]; then
+        printf "\033[31m>>> %s 编译失败\033[0m\n" "$name"
+        # 打印实际编译错误 —— 只说「产物缺失」会让人以为是配置问题
+        if [ -s "$BUILD_DIR/$name.err" ]; then
+            sed 's/^/    /' "$BUILD_DIR/$name.err" | head -15
+        else
+            echo "    （无错误输出，检查 .build-tests/$name.err）"
+        fi
         FAIL=$((FAIL+1)); FAILED_NAMES+=("$name(编译)")
         continue
     fi
-
+    printf "\033[36m>>> 运行 %s\033[0m\n" "$name"
     echo "$out" >/dev/null
     # scraper 与 network_source 测试若存在本地 WebDAV 服务则自动启用其浏览用例
     export MUVIK_TEST_DAV=""

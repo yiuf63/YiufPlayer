@@ -131,6 +131,14 @@ find_py_with_deps() {
 }
 
 if [ "$FAST" -eq 0 ] || [ "$ONLY_UI" -eq 1 ]; then
+    # 内容齐全 ≠ 能运行。真在 Xvfb 里把包启动一次（两次：中/英），
+    # 验证 run.sh 的 LD_LIBRARY_PATH、资源定位、GL 上下文、抓帧、
+    # 语言链路。需要 yiuf-xvfb 镜像；没有则返回 2 → SKIP。
+    #
+    # 放在 --fast 跳过的分组里：它要起两次 GUI，约 15 秒，
+    # 属于「打包后跑一次」而非「每次改代码都跑」的检查。
+    run_check "发布包可运行" ./scripts/check_package_runs.sh
+
     if UI_PY=$(find_py_with_deps); then
         # 名称里不写死项数 —— 写死过「109 项」，实际早已是 114，
         # 这种数字一旦过期就会长期误导（没人会去核对）。

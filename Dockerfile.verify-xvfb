@@ -1,0 +1,14 @@
+# 发布包「能不能跑起来」验证镜像。
+#
+# 在 yiuf-verify 基础上加 Xvfb —— 容器没有显示服务，
+# 而 check_package_runs.sh 要真的走一遍 GLFW 创建窗口的启动路径。
+#
+# 用软件渲染（llvmpipe），慢但不影响「能否启动」的判定。
+FROM yiuf-verify:latest
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        xvfb xauth libgl1-mesa-dri \
+    && rm -rf /var/lib/apt/lists/*
+
+# 构建期就确认装好了，比运行期才发现好
+RUN which Xvfb >/dev/null || (echo "Xvfb 安装失败" && exit 1)

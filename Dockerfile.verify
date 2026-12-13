@@ -38,3 +38,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # 构建期就验证依赖齐全 —— 比运行时才发现「缺 libmpv.pc」好。
 # 注意模块名是 `mpv` 不是 `libmpv`（.pc 文件叫 mpv.pc）。
 RUN pkg-config --exists mpv || (echo "mpv.pc 缺失" && exit 1)
+
+# ── 可选的 Xvfb 层（发布包运行验证用）──
+#
+# `scripts/check_package_runs.sh` 需要在容器里真启动一次 GUI 程序，
+# 验证 run.sh 的 LD_LIBRARY_PATH、资源定位、GL 上下文是否都对。
+# 容器没有显示服务，所以用 Xvfb 提供虚拟 X11。
+#
+# 构建：
+#     docker build --platform linux/amd64 -f Dockerfile.verify -t yiuf-verify .
+#     docker build --platform linux/amd64 -f Dockerfile.verify-xvfb -t yiuf-xvfb .
+#
+# 或者直接在 yiuf-verify 基础上加：
+#     docker run --rm yiuf-verify apt-get install -y xvfb xauth libgl1-mesa-dri
