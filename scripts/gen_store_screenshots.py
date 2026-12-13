@@ -121,8 +121,11 @@ def main():
         ("02-files",           {"MUVIK_START_TAB": "1"}, 3000, None),
         ("03-history",         {"MUVIK_START_TAB": "2"}, 3000, None),
         ("04-settings",        {"MUVIK_START_TAB": "3"}, 3000, None),
+        # 05 用「视图与排序」浮层，不用 media_info 对话框：
+        # media_info 在没有刮削数据时显示「尚未获取影片信息」的空态，
+        # 放进商店截图等于告诉用户这功能没东西可看。
         ("05-view-sheet",      {"MUVIK_START_TAB": "0",
-                                "MUVIK_OPEN_DIALOG": "media_info"}, 4000, None),
+                                "MUVIK_OPEN_SHEET": "1"}, 4500, None),
         # 播放页：走真实点击路径（AUTOPLAY 跳过点击，少验一层）
         # 06 的 CLICK_DELAY 必须大于扫描耗时：媒体库扫描是异步的，
         # 过早点击时 getVideos() 还是空的，钩子直接打印
@@ -181,13 +184,50 @@ def main():
 
 
 def make_sample_media(d):
-    """生成测试素材。**必须用真实视频画面**，不能用纯色/噪声 ——
-    testsrc2 彩条和 life 噪点看起来像渲染 bug，不适合放进商店截图。
-    mandelbrot 有真实纹理且不会误判。"""
+    """生成商店截图用的素材。
+
+    **画面选择有讲究**：
+    - testsrc2 彩条 / life 噪点 → 看起来像渲染 bug，不能用
+    - mandelbrot 分形 → 有纹理但一眼就是「测试图」，不像真实影片
+    - gradients + 暗角 + 微粒 → 观感接近真实影片镜头，且是我们的配色
+
+    同时生成同名 `.srt`：播放器对**同前缀**的外挂字幕会自动加载
+    （`sub-auto=fuzzy`）。截图里能看到字幕，才体现「这是个能看片的播放器」
+    而不只是「能显示彩色像素的东西」。
+    """
+    # 主素材：有字幕
+    mp4 = d / "sample1.mp4"
     subprocess.run(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
-         "-i", "mandelbrot=size=640x360:rate=24:maxiter=200",
-         "-t", "12", str(d / "sample1.mp4")],
+         "-i", ("gradients=size=1280x720:rate=24"
+                ":c0=0x0f2436:c1=0x4a8fb5:c2=0x1b4a63:c3=0x08131f"
+                ":n=4:speed=0.006:duration=12"),
+         "-vf", "vignette=PI/6",
+         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+         str(mp4)],
+        check=True, stdin=subprocess.DEVNULL)
+
+    (d / "sample1.srt").write_text(
+        "1\n"
+        "00:00:00,000 --> 00:00:04,000\n"
+        "Yiuf Player\n\n"
+        "2\n"
+        "00:00:04,000 --> 00:00:08,000\n"
+        "Built for handhelds\n\n"
+        "3\n"
+        "00:00:08,000 --> 00:00:12,000\n"
+        "Plays your own library\n",
+        encoding="utf-8")
+
+    # 第二个素材：让媒体库有多条内容，截图不至于太空
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", ("gradients=size=1280x720:rate=24"
+                ":c0=0x2a1a3a:c1=0xb56a8f:c2=0x3a1b4a:c3=0x12081a"
+                ":n=4:speed=0.004:duration=10"),
+         "-vf", "vignette=PI/5",
+         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+         str(d / "sample2.mp4")],
         check=True, stdin=subprocess.DEVNULL)
 
 

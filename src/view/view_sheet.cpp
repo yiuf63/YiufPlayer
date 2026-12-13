@@ -80,21 +80,18 @@ ViewSheet::ViewSheet(std::function<void()> on_change, std::function<void()> on_c
                              this->hide();
                              return true;
                          });
-    this->registerAction(i18n::tr("common.close", "关闭"), brls::ControllerButton::BUTTON_START,
-                         [this](brls::View*) {
-                             this->hide();
-                             return true;
-                         });
-    this->registerAction(i18n::tr("common.close", "关闭"), brls::ControllerButton::BUTTON_LB,
-                         [this](brls::View*) {
-                             this->hide();
-                             return true;
-                         });
-    this->registerAction(i18n::tr("common.close", "关闭"), brls::ControllerButton::BUTTON_RB,
-                         [this](brls::View*) {
-                             this->hide();
-                             return true;
-                         });
+    // START 也不单独注册：它和 BACK 语义重复，底部提示栏会出现
+    // 两个一模一样的「关闭」，用户分不清。保留 BACK 与 B 足够 ——
+    // 掌机上关闭浮层的习惯就是 B / Back。
+    // **不要在这里注册 LB / RB。**
+    //
+    // 原本 LB 和 RB 也被绑成「关闭」，后果有两个：
+    //   1. 浮层打开时按 L1/R1 不会切标签页，而是把浮层关掉
+    //   2. 底部提示栏出现四个一模一样的「关闭」，用户完全看不出
+    //      B/BACK/START/L1/R1 有什么区别 —— 截图里特别明显
+    //
+    // 不注册即可让事件冒泡到宿主 FileBrowserActivity 的 L1/R1 处理，
+    // 行为与浮层关闭时一致。
 
     panel_ = new CardBox(ui::radius::lg, pal.surfaceRaised);
     panel_->setAxis(brls::Axis::COLUMN);
