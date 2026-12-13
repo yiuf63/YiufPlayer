@@ -1,0 +1,111 @@
+#!/bin/bash
+# 打 TrimUI Smart Pro (tg5040 / aarch64) 发布包。
+#
+# 为什么需要这个脚本：
+#   之前的 aarch64 包是**手工组装**的 —— 没有脚本、没有文档，
+#   于是它漏了一整套许可证文件（GPL-3.0 §6 要求随附），
+#   而没有任何检查会发现。
+#
+#   `package-steamos.sh` 那一侧补过同样的洞（第 51 轮）。
+#   两条分发路径 = 两处都要有。
+#
+# 用法：
+#   ./scripts/package-trimui.sh
+#   BUILD_DIR=build-trimui-aarch64 ./scripts/package-trimui.sh
+
+set -euo pipefail
+
+BUILD_DIR="${BUILD_DIR:-build-trimui}"
+STAGE="dist/YiufPlayer"
+OUT="dist/yiufplayer-tg5040-aarch64.tar.gz"
+
+echo "=== 1/3 检查产物 ==="
+if [ ! -f "$BUILD_DIR/yiufplayer" ]; then
+    echo "找不到 $BUILD_DIR/yiufplayer" >&2
+    echo "先构建：docker build --platform linux/arm64 -f Dockerfile.trimui -t muvik-trimui ." >&2
+    echo "        docker run --rm --platform linux/arm64 -v \"\$PWD:/src\" -w /src muvik-trimui" >&2
+    exit 1
+fi
+file "$BUILD_DIR/yiufplayer" | sed 's/^/    /'
+
+echo "=== 2/3 组装 ==="
+mkdir -p "$STAGE"
+cp "$BUILD_DIR/yiufplayer" "$STAGE/"
+ln -sf yiufplayer "$STAGE/muvik"
+
+# 资源
+
+cp -R resources "$STAGE/"
+rm -rf "$STAGE/resources/romfs"
+
+# lib：aarch64 的运行库
+#
+# **必须在 aarch64 容器里收集**，不能只拷构建目录里现成的。
+# 第一版只做了 `cp -R $BUILD_DIR/lib`，而那个目录根本不存在 ——
+# 打出来的包只有 14MB（正常约 99MB），装到机器上必然缺库。
+# 宿主是 macOS，没有 ldd、也没有 Linux 的 libmpv，只能靠容器。
+if [ ! -f "scripts/collect-mpv-libs.sh" ]; then
+    echo "错误：找不到 scripts/collect-mpv-libs.sh" >&2
+    exit 1
+fi
+echo "=== 收集 aarch64 依赖 ==="
+if ! docker image inspect muvik-trimui >/dev/null 2>&1; then
+    echo "镜像 muvik-trimui 不存在，先构建（约 10 分钟）：" >&2
+    echo "  docker build --platform linux/arm64 -f Dockerfile.trimui -t muvik-trimui ." >&2
+    exit 1
+fi
+docker run --rm --platform linux/arm64 \
+    -v "$PWD:/src:ro" \
+    -v "$PWD/$STAGE:/stage" \
+    muvik-trimui \
+    bash -c 'cd /stage && bash /src/scripts/collect-mpv-libs.sh /stage /stage/yiufplayer'
+if [ ! -d "$STAGE/lib" ] || [ -z "$(ls -A "$STAGE/lib" 2>/dev/null)" ]; then
+    echo "错误：库收集结果为空，产物无法在目标机运行。" >&2
+    exit 1
+fi
+echo "  自带库: $(ls "$STAGE/lib" | wc -l | tr -d ' ') 个, $(du -sh "$STAGE/lib" | cut -f1)"
+
+# TrimUI 的应用描述与启动脚本
+cat > "$STAGE/config.json" <<'JSONEOF'
+{
+  "label": "Yiuf Player",
+  "label.ch.lang": "Yiuf Player",
+  "icon": "icon.png",
+  "launch": "launch.sh",
+  "description": "手柄优先的媒体播放器 (libmpv + Borealis)"
+}
+JSONEOF
+cp "$STAGE/resources/icon/icon.png" "$STAGE/icon.png" 2>/dev/null || \
+    cp resources/icon/icon.png "$STAGE/icon.png" 2>/dev/null || true
+cp scripts/trimui-launch.sh "$STAGE/launch.sh"
+chmod +x "$STAGE/launch.sh"
+
+# ── 许可证（GPL-3.0 §6）──
+# 与 package-steamos.sh 同一套要求：GPL 全文 + 第三方许可证 + 源码链接。
+echo "=== 附带许可证 ==="
+for f in LICENSE THIRD-PARTY-NOTICES.md; do
+    if [ -f "$f" ]; then cp "$f" "$STAGE/"; echo "  $f"
+    else echo "  ⚠ 缺少 $f（GPL-3.0 分发要求随附）" >&2; fi
+done
+if [ -d licenses ]; then
+    cp -R licenses "$STAGE/"
+    echo "  licenses/ ($(ls licenses | wc -l | tr -d ' ') 个文件)"
+fi
+cat >> "$STAGE/README.txt" <<'SRCEOF'
+
+## 许可证与源码
+
+本程序以 GNU General Public License v3.0 分发，全文见随包的 `LICENSE`。
+第三方组件（libmpv / FFmpeg / borealis / curl / QuickJS 等）的许可证
+见 `licenses/` 目录与 `THIRD-PARTY-NOTICES.md`。
+
+**完整源码**（GPL-3.0 §6 要求能取得对应源码）：
+
+    https://github.com/yiuf63/YiufPlayer
+SRCEOF
+echo "  README.txt 已补源码获取说明"
+
+echo "=== 3/3 打包 ==="
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "$OUT" -C dist YiufPlayer 2>/dev/null || \
+    tar -czf "$OUT" -C dist YiufPlayer
+ls -lh "$OUT"

@@ -628,13 +628,23 @@ def main():
     # 这不仅是合规问题，Steam 审核也会看。而且它和 release_check 的
     # 「引用的许可证文件全部随包分发」是两道不同的关：那条查 install()
     # 规则，这条查**直接 tar 分发的包**（不走 install 的那条路径）。
-    pkg_script = ROOT / "scripts" / "package-steamos.sh"
-    if pkg_script.exists():
+    # **两条打包路径都要查**：SteamOS（tar 分发）和 TrimUI（SD 卡分发）。
+    # 上一轮只修了 SteamOS 那条，aarch64 包照样缺许可证。
+    for script_name, label in (("package-steamos.sh", "SteamOS"),
+                               ("package-trimui.sh", "TrimUI")):
+        pkg_script = ROOT / "scripts" / script_name
+        if not pkg_script.exists():
+            check(f"{label} 打包脚本存在", False, script_name)
+            continue
         ps = pkg_script.read_text(encoding="utf-8", errors="ignore")
-        check("打包脚本附带 LICENSE", 'cp "$f" "$STAGE/"' in ps
+        check(f"{label} 打包附带 LICENSE", 'cp "$f" "$STAGE/"' in ps
               and "LICENSE THIRD-PARTY-NOTICES.md" in ps, "")
-        check("打包脚本附带 licenses/", 'cp -R licenses "$STAGE/"' in ps, "")
-        check("打包脚本写明源码获取方式", "许可证与源码" in ps, "")
+        check(f"{label} 打包附带 licenses/", 'cp -R licenses "$STAGE/"' in ps, "")
+        check(f"{label} 打包写明源码获取方式", "许可证与源码" in ps, "")
+    # TrimUI 的启动脚本必须在仓库里（之前只存在于 dist/ 产物内，
+    # 一旦产物被覆盖就永久丢失）
+    check("TrimUI 启动脚本已入库",
+          (ROOT / "scripts" / "trimui-launch.sh").exists(), "")
 
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
