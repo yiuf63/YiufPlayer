@@ -2007,6 +2007,20 @@ void MPVPlayerView::openFile(const std::string& path, const std::string& title, 
     eof_fired_ = false;      // 新文件：允许再次触发连播
     file_loaded_ = false;    // 在收到 FILE_LOADED 前忽略 eof-reached
 
+    // 睡眠定时**故意不清除** —— 它是「从现在起 N 分钟后暂停」，
+    // 与具体文件无关。换了剧集也应当继续计时，否则用户设了 30 分钟
+    // 去睡觉，一集播完切集就失效了。
+    //
+    // 但 `sleep_tick_accum_` 必须跟着复位：它记录「上一次看到的播放
+    // 位置」，换文件后位置从 0 重来，若不复位，新集播到 N 秒时会出现
+    // 一个虚假的「位置增长」，把这段时长误计入倒计时。
+    sleep_tick_accum_ = 0;
+    if (sleep_timer_.active()) {
+        char buf[32];
+        SleepTimer::formatRemaining(sleep_timer_.remaining(), buf, sizeof(buf));
+        brls::Logger::info("[SLEEP] 换文件后继续计时，剩余 {}", buf);
+    }
+
     // **换文件必须清掉 A-B 循环。**
     //
     // A-B 区间是「本文件里的两个时间点」，换剧集后毫无意义：

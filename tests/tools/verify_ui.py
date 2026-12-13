@@ -1994,6 +1994,40 @@ def check_player_extras(tmpdir, media):
                    else ("未切集" if not switched
                          else "旧区间被静默保留（会作用到新文件上）"))
 
+            # **睡眠定时则相反：换集必须继续计时。**
+            #
+            # 它是「从现在起 N 分钟后暂停」，与具体文件无关。
+            # 用户设 30 分钟去睡觉，一集播完切集就失效，等于没设。
+            #
+            # 这里验证两个点：换文件后仍 active，且剩余时间在减少。
+            rc_sl, log_sl = run_player(
+                {"MUVIK_SLEEP_TEST": "60",
+                 "MUVIK_NEXT_EP_AT_MS": 5000,
+                 "XDG_CONFIG_HOME": str(Path(tmpdir) / "cfg_sl_switch"),
+                 "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "slsw.ppm"),
+                 "MUVIK_FRAMEGRAB_AT_MS": 16000},
+                timeout=60, args=[first])
+            sl_lines = [ln for ln in log_sl.splitlines()
+                        if "[SLEEP] 换文件后继续计时" in ln]
+            sl_switched = "[TEST] 切到下一集" in log_sl
+            # 剩余时间应当在下降（跨集延续，不是重置）
+            # 解析「剩余 M:SS」或「剩余 H:MM:SS」，统一折算成秒。
+            remain = []
+            for ln in sl_lines:
+                mm = _re.search(r"剩余 (?:(\d+):)?(\d+):(\d+)\s*$",
+                                ln.strip())
+                if not mm:
+                    continue
+                hh = int(mm.group(1) or 0)
+                remain.append(hh * 3600 + int(mm.group(2)) * 60
+                              + int(mm.group(3)))
+            declined = len(remain) >= 2 and remain[-1] < remain[0]
+            record("增强", "换剧集后睡眠定时继续计时",
+                   sl_switched and len(sl_lines) >= 2 and declined,
+                   f"切集={sl_switched} 记录={remain}"
+                   if not (sl_switched and declined)
+                   else f"剩余 {remain[0]}s → {remain[-1]}s")
+
     # ── 睡眠定时：到点必须暂停 ──────────────────────────────
     rc, log = run_player(
         {"MUVIK_SLEEP_TEST": "4",
