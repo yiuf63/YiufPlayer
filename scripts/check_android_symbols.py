@@ -87,3 +87,64 @@ if missing:
     sys.exit(1)
 
 print(f"检查通过（{len(declared)} 个声明方法在 Android 桩分支均有实现）")
+
+
+
+# ── 扩展：扫出所有 `#if !defined(ANDROID)` 位置，供人工核对 ──────────
+#
+# 原本想自动判断「这个分支是否缺 Android 实现」，实测做不到：
+#
+#   · `struct CurlWriteContext` + 静态回调 —— 只在桌面用，不需要桩
+#   · 函数体内的条件块（scanner 里 Android 多加几个存储源）—— 不是缺失
+#   · `#if defined(ANDROID)` 的专属实现 —— 方向相反
+#
+# 判据很难既抓得到真漏项又不误报。所以这里只做**清单化**：
+# 列出所有 `#if !defined(ANDROID)` 的位置和它包住的符号，
+# 新增分支时人能一眼看到"这里需要在 Android 上验证"。
+#
+# 真正的漏项检测仍然靠 Android CI 构建（那次 isCredentialError 就是 CI 发现的）。
+
+
+def list_android_guards() -> list:
+    """列出所有 `#if !defined(ANDROID)` 位置与块内首个顶层符号。"""
+    found = []
+    for f in sorted((ROOT / "src").rglob("*.cpp")):
+        lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
+        for i, ln in enumerate(lines):
+            if not re.search(r"#if\s+!defined\(ANDROID\)", ln):
+                continue
+            depth = 0
+            first_sym = ""
+            for j in range(i, len(lines)):
+                s = lines[j]
+                if re.match(r"\s*#if", s):
+                    depth += 1
+                elif re.match(r"\s*#endif", s):
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif depth == 1 and not first_sym:
+                    st = s.strip()
+                    if not st or st.startswith(("#", "//", "*", "{")):
+                        continue
+                    # 只认「定义」形态：`类型 名字(` 且行尾是 `)` 或 `{`
+                    if not (st.endswith(")") or st.endswith("{")
+                            or st.endswith(") {") or st.endswith("){")):
+                        continue
+                    mm = re.match(
+                        r"^(?:struct|class|enum|static|inline|const|unsigned|"
+                        r"[A-Za-z_][\w:<>,\s*&]*)\s+"
+                        r"([A-Za-z_]\w*)\s*\(", st)
+                    if mm and mm.group(1) not in (
+                            "if", "for", "while", "switch", "return"):
+                        first_sym = mm.group(1)
+            found.append(f"{f.name}:{i + 1}"
+                         + (f"  ({first_sym})" if first_sym else ""))
+    return found
+
+
+_guards = list_android_guards()
+print(f"  ✓ 平台分支清单（{len(_guards)} 处 `#if !defined(ANDROID)`，"
+      f"改这些文件时需在 Android 上验证）:")
+for g in _guards:
+    print(f"      {g}")
