@@ -53,6 +53,15 @@ if [ ! -f "$BUILD_DIR/yiufplayer" ]; then
     exit 1
 fi
 
+# 架构校验：这个包是给 SteamOS / Steam Deck (x86_64) 的。
+# 与 package-trimui.sh 同理 —— 架构不对时直接退出，不产出错误的包。
+if ! file -b "$BUILD_DIR/yiufplayer" | grep -q "x86-64"; then
+    echo "错误：$BUILD_DIR/yiufplayer 不是 x86-64 Linux 二进制。" >&2
+    echo "      实际：$(file -b "$BUILD_DIR/yiufplayer")" >&2
+    exit 1
+fi
+echo "  ✓ 架构校验通过（x86-64）"
+
 echo "=== 2/4 检查产物依赖 ==="
 # 关键校验：thin 模式下产物不应**直接**依赖 libav*。
 # 注意区分「直接依赖」（objdump -p 的 NEEDED）与「传递依赖」（ldd 展开后

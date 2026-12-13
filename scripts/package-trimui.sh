@@ -28,6 +28,22 @@ if [ ! -f "$BUILD_DIR/yiufplayer" ]; then
 fi
 file "$BUILD_DIR/yiufplayer" | sed 's/^/    /'
 
+# **校验架构。**
+#
+# 第 52 轮用本机 macOS 二进制测这个脚本时，把原来 99MB 的 aarch64 包
+# 覆盖成了 14MB 的残缺包 —— 因为脚本只检查「文件存在」，不检查
+# 它是哪个平台的。`dist/` 不受 git 跟踪，那个包恢复不回来。
+#
+# 这类错误必须由脚本自己拦住：架构不对时直接退出，不产生任何产物。
+if ! file -b "$BUILD_DIR/yiufplayer" | grep -q "ARM aarch64"; then
+    echo "错误：$BUILD_DIR/yiufplayer 不是 aarch64 Linux 二进制。" >&2
+    echo "      实际：$(file -b "$BUILD_DIR/yiufplayer")" >&2
+    echo "      这个包是给 TrimUI (tg5040) 用的，打包错误的架构会得到一个" >&2
+    echo "      装上去跑不起来的产物。构建方式见本文件头部的说明。" >&2
+    exit 1
+fi
+echo "  ✓ 架构校验通过（ARM aarch64）"
+
 echo "=== 2/3 组装 ==="
 mkdir -p "$STAGE"
 cp "$BUILD_DIR/yiufplayer" "$STAGE/"

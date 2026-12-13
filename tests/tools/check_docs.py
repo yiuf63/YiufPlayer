@@ -646,6 +646,20 @@ def main():
     check("TrimUI 启动脚本已入库",
           (ROOT / "scripts" / "trimui-launch.sh").exists(), "")
 
+    # **打包脚本必须校验二进制架构。**
+    #
+    # 第 52 轮我用本机 macOS 二进制测 package-trimui.sh，把原来 99MB
+    # 的 aarch64 包覆盖成 14MB 的残缺包 —— 脚本只判断「文件存在」，
+    # 不判断是哪个平台。dist/ 不受 git 跟踪，那个包装不回来。
+    #
+    # 判据：脚本里出现 `file -b` 对二进制的架构判断。
+    for script_name, label in (("package-steamos.sh", "SteamOS"),
+                               ("package-trimui.sh", "TrimUI")):
+        s = ROOT / "scripts" / script_name
+        if s.exists():
+            st = s.read_text(encoding="utf-8", errors="ignore")
+            check(f"{label} 打包校验架构", "file -b" in st, "")
+
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
         mc = main_cpp.read_text(encoding="utf-8", errors="ignore")
