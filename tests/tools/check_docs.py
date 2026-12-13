@@ -115,6 +115,16 @@ def check_behaviors(src_text, doc_text, verbose):
     """文档描述的具体数值必须和代码一致。"""
     # 快进/快退秒数：必须【文档与代码一致】，只看一边说明不了问题。
     # 实测教训：只检查源码时，把文档里的 "10 秒" 改成 "15 秒" 也照样通过。
+    #
+    # **而且要扫全部文档**：这个步长在三个文件里都写了 ——
+    #   使用指南.md     「快退 / 快进 10 秒」
+    #   UI-DESIGN.md    「← → 每次 10 秒」
+    #   STEAM-CONTROLLER.md「步长 10 秒」
+    # 只查第一个的话，另外两处改了代码后会静默过期。
+    all_docs = {}
+    for docf in sorted((ROOT / "docs").rglob("*.md")):
+        all_docs[docf.name] = docf.read_text(encoding="utf-8", errors="ignore")
+
     m = re.search(r"快退\s*/\s*快进\s*(\d+)\s*秒", doc_text)
     doc_step = m.group(1) if m else None
     check("文档写明方向键步长", bool(doc_step), f"{doc_step} 秒" if doc_step else "未找到")
@@ -122,6 +132,22 @@ def check_behaviors(src_text, doc_text, verbose):
         check("方向键步长 文档=代码",
               f"seek(-{doc_step})" in src_text and f"seek({doc_step})" in src_text,
               f"文档 {doc_step} / 代码 seeks")
+
+    # 其它文档里提到的同一数值也必须一致
+    m_code_seek = re.search(r"seek\(-?(\d+)\)", src_text)
+    if m_code_seek:
+        real_step = m_code_seek.group(1)
+        drift = []
+        for fname, dt in all_docs.items():
+            if fname == "使用指南.md":
+                continue
+            for pat in (r"每次\s*(\d+)\s*秒", r"步长\s*(\d+)\s*秒"):
+                for mm in re.finditer(pat, dt):
+                    if mm.group(1) != real_step:
+                        drift.append(f"{fname}: {mm.group(0)}")
+        check("其它文档的方向键步长一致", not drift,
+              f"实际 {real_step} 秒，但 {'、'.join(drift[:2])}" if drift
+              else f"实际 {real_step} 秒")
 
     # LB / RB 的快退快进秒数。
     #
@@ -263,7 +289,14 @@ def check_behaviors(src_text, doc_text, verbose):
 def check_data_files(src_text, doc_text):
     """文档「数据存放位置」列出的文件，代码里必须真的会生成。"""
     # 从文档表格里提取 .dat 文件名
-    listed = set(re.findall(r"([a-z_]+\.dat)", doc_text))
+    # **扫全部文档**：数据文件名可能写在使用指南之外的地方。
+    # 只扫一份的话，别的文档里写了不存在的文件名不会被发现。
+    listed = set()
+    for docf in sorted((ROOT / "docs").rglob("*.md")) + [ROOT / "README.md"]:
+        if docf.exists():
+            listed |= set(re.findall(
+                r"([a-z_]+\.dat)",
+                docf.read_text(encoding="utf-8", errors="ignore")))
     for f in sorted(listed):
         # 代码里通常会拼接文件名
         ok = f in src_text
