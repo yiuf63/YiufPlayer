@@ -922,6 +922,82 @@ def main():
     #   · HTTP User-Agent "Muvik/1.0"（外发请求会暴露旧名）
     #
     # 允许保留的只有明确标注为兼容/历史的旧名回退路径。
+    # ── 跨文档的同一指标不能各说各话 ──────────────────────────
+    #
+    # 实测踩到：启动时间在 README 写「~430 ms」、
+    # 在 STEAM-RELEASE-REQUIREMENTS.md 写「306–397 ms」——
+    # 两个单独看都不算错（不同样本），但并列出现就让人无所适从，
+    # 且无法判断哪个是当前值。
+    #
+    # 判据：两份文档里出现的「NNN–NNN ms」区间必须完全相同。
+    print("\n── 跨文档指标一致 ──")
+    readme2 = ROOT / "README.md"
+    steamd = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if readme2.exists() and steamd.exists():
+        r1 = _re.findall(r"(\d{3})\s*[–-]\s*(\d{3})\s*ms",
+                         readme2.read_text(encoding="utf-8",
+                                           errors="ignore"))
+        r2 = _re.findall(r"(\d{3})\s*[–-]\s*(\d{3})\s*ms",
+                         steamd.read_text(encoding="utf-8",
+                                          errors="ignore"))
+        # **不能因为「格式不同」就跳过。**
+        #
+        # 第一版写成「两份都有区间才比较」，于是把 README 的区间改成
+        # `430 ms`（单值）后，判据变成「至少一份未写区间」→ 跳过 → 通过。
+        # 反向验证才发现：改错了反而更绿。
+        #
+        # 正确做法：两处都提到「启动/首帧 + ms」时，一律提取里面的
+        # 所有数字区间做比较；格式不一致本身就该被报出来。
+        def _ranges(txt):
+            return _re.findall(
+                r"(\d{2,4})\s*[–-]\s*(\d{2,4})\s*ms", txt)
+        if r1 or r2:
+            same = bool(r1) and bool(r2) and r1[0] == r2[0]
+            detail = ""
+            if not r1:
+                detail = "README 未写启动时间区间"
+            elif not r2:
+                detail = "审核文档未写启动时间区间"
+            else:
+                detail = (f"README {r1[0][0]}–{r1[0][1]}ms / "
+                          f"审核 {r2[0][0]}–{r2[0][1]}ms")
+            check("启动时间在 README 与审核文档一致", same, detail)
+
+    # ── README 徽章里的数字必须与产物一致 ────────────────────
+    #
+    # GitHub 徽章的文本是**硬编码在 URL 里的静态字符串**，
+    # 不会随产物变化自动更新 —— 属于「写下就开始过期」的东西。
+    #
+    # 实测：README 写着 `Binary-6.3MB`，而 build-linux/yiufplayer
+    # 实际是 7.6MB（差 20%）。没有任何检查覆盖过它。
+    #
+    # 判据：容差 ±15%（二进制大小随编译器和链接选项波动，
+    # 但 20% 的偏差说明很久没更新了）。
+    print("\n── README 徽章数字 ──")
+    readme = ROOT / "README.md"
+    if readme.exists():
+        rt = readme.read_text(encoding="utf-8", errors="ignore")
+        m_bin = _re.search(r"badge/Binary-([0-9.]+)MB", rt)
+        if m_bin:
+            claimed = float(m_bin.group(1))
+            cand = [ROOT / "build-linux" / "yiufplayer",
+                    ROOT / "build" / "yiufplayer"]
+            actual = None
+            for c in cand:
+                if c.exists():
+                    actual = c.stat().st_size / (1024 * 1024)
+                    break
+            if actual is None:
+                check("README 二进制大小徽章", True,
+                      f"声称 {claimed}MB（本机无产物，无法核对）")
+            else:
+                diff = abs(actual - claimed) / actual
+                check("README 二进制大小徽章", diff <= 0.15,
+                      f"声称 {claimed}MB / 实际 {actual:.1f}MB"
+                      if diff <= 0.15
+                      else f"声称 {claimed}MB，实际 {actual:.1f}MB"
+                           f"（偏差 {diff * 100:.0f}%，请更新徽章）")
+
     # ── ASan 检查的状态必须写在文档里 ───────────────────────
     # 「有 ASan 检查代码」和「ASan 检查真的跑过」是两件事。
     # 实测：`verify_ui --only asan` 需要 build-asan/，

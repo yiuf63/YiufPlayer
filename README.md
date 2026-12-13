@@ -5,7 +5,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform: Linux | macOS | Android](https://img.shields.io/badge/Platform-SteamOS%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-green.svg)](RELEASE-BLOCKERS.md)
 [![C++17](https://img.shields.io/badge/Language-C%2B%2B17-orange.svg)](CMakeLists.txt)
-[![Binary Size](https://img.shields.io/badge/Binary-6.3MB-brightgreen.svg)](build-linux/muvik)
+[![Binary Size](https://img.shields.io/badge/Binary-7.6MB-brightgreen.svg)](build-linux/muvik)
 
 [English](README.md) | [简体中文](README_zh.md)
 
@@ -21,7 +21,7 @@ On gaming handhelds like **Steam Deck**, **ROG Ally**, **Legion Go**, or on livi
 
 **Yiuf Player** bridges this gap by marrying the console-grade 60FPS UI of [Borealis](https://github.com/dragonflylee/borealis) with the industry-leading decoding powerhouse of [libmpv](https://mpv.io):
 
-* **Instant Startup**: Native C++17 binary (~6.6 MB), first frame in **well under a second** (measured ~430 ms end-to-end on an Apple M4 including window creation and GL init).
+* **Instant Startup**: Native C++17 binary (~7.6 MB), first frame in **well under a second** (measured 350–420 ms end-to-end on Apple Silicon including window creation and GL init).
 * **Handheld & Controller First**: Built entirely for D-Pad, thumbsticks, triggers, and full touch gestures.
 * **SteamOS Native**: Integrates seamlessly with Steam Deck — auto-detects MicroSD cards, invokes the native Steam virtual keyboard, and provides Steam grid art assets.
 * **Pure & Free**: 100% open source under GNU GPL-3.0, zero tracking, zero mandatory cloud accounts.
