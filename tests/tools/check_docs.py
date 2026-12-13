@@ -443,6 +443,53 @@ def main():
     check("view 层 UI 文字全部走 i18n", not v_offenders,
           "、".join(v_offenders[:3]) if v_offenders else "")
 
+    # **翻译完整性：代码用到的每个 key 都必须在两个语言文件里。**
+    #
+    # 这是国际化的最终守卫。前面几条检查「代码里有没有裸中文」，
+    # 这条检查「补了 i18n::tr 之后翻译表里是不是真有这个 key」——
+    # 两者缺一不可：只做前者的话，`i18n::tr("foo.bar", "中文")`
+    # 语法上合规、检查通过，但英文环境下会回退到中文默认值。
+    #
+    # 实测这个洞真实存在过：第 38 轮之前有 49 个 key 缺翻译。
+    import json as _json
+
+    def _flat(d, prefix=""):
+        out = set()
+        for k, v in d.items():
+            key = f"{prefix}.{k}" if prefix else k
+            if isinstance(v, dict):
+                out |= _flat(v, key)
+            else:
+                out.add(key)
+        return out
+
+    zh_path = ROOT / "resources" / "i18n" / "zh-Hans" / "muvik.json"
+    en_path = ROOT / "resources" / "i18n" / "en-US" / "muvik.json"
+    if zh_path.exists() and en_path.exists():
+        try:
+            zh = _flat(_json.loads(zh_path.read_text(encoding="utf-8")))
+            en = _flat(_json.loads(en_path.read_text(encoding="utf-8")))
+        except Exception as e:
+            check("翻译文件可解析", False, str(e)[:50])
+            zh = en = set()
+        if zh or en:
+            used = set()
+            for sub in ("src",):
+                for f in (ROOT / sub).rglob("*.cpp"):
+                    used |= set(_re.findall(
+                        r'i18n::tr\("([a-z0-9_.]+)"',
+                        f.read_text(encoding="utf-8", errors="ignore")))
+            miss_zh = sorted(used - zh)
+            miss_en = sorted(used - en)
+            check("代码用到的 key 都有中文翻译", not miss_zh,
+                  "、".join(miss_zh[:3]) if miss_zh else f"{len(used)} 个 key")
+            check("代码用到的 key 都有英文翻译", not miss_en,
+                  "、".join(miss_en[:3]) if miss_en else f"{len(used)} 个 key")
+            # 两个语言文件的 key 集合必须完全一致
+            check("中英翻译键集完全对齐", zh == en,
+                  f"仅中文 {len(zh-en)} / 仅英文 {len(en-zh)}"
+                  if zh != en else f"各 {len(zh)} 条")
+
     sc = ROOT / "src" / "utils" / "scanner.cpp"
     if sc.exists():
         src_sc = sc.read_text(encoding="utf-8", errors="ignore")
