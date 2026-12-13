@@ -38,6 +38,7 @@
 #elif defined(__SDL2__)
 #include <SDL2/SDL.h>
 #else
+#include <borealis/core/platform.hpp>
 #include <borealis/platforms/glfw/glfw_video.hpp>
 #include <GLFW/glfw3.h>
 #endif
@@ -78,6 +79,20 @@ int main(int argc, char* argv[]) {
 
     // 初始化多语言支持
     muvik::i18n::init();
+
+    // **把语言同步给 Borealis 框架层。**
+    //
+    // 项目自己的 i18n 只负责 `i18n::tr()` 的翻译表；但框架自己也有
+    // 一批 `"hints/back"_i18n` 这样的字符串（AppletFrame 的返回提示、
+    // 退出确认框等），它们由 `brls::i18n` 从 `resources/i18n/<locale>/`
+    // 加载，用的是 `Platform::APP_LOCALE_DEFAULT`。
+    //
+    // 不设的话这个值是 `"auto"`，desktop 平台分支把它当空字符串处理，
+    // 日志里能看到 `Set app locale:`（空）—— 框架文字永远走 EN 默认值，
+    // 中文界面下就出现「中文界面 + 英文退出提示」的混排。
+    //
+    // 必须在 createWindow() 之前设，因为平台对象的构造里就读它。
+    brls::Platform::APP_LOCALE_DEFAULT = muvik::i18n::getResolvedLanguage();
 
     // 1. 设置 Borealis 日志级别
     brls::Logger::setLogLevel(brls::LogLevel::LOG_INFO);

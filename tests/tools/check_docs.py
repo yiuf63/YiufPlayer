@@ -27,11 +27,23 @@ def check(name, ok, detail=""):
 
 
 def read_all_sources():
-    """把 src/ 下的 .cpp/.mm/.hpp 拼成一个大字符串，方便做存在性检查。"""
+    """把 src/ 下的 .cpp/.mm/.hpp 拼成一个大字符串，方便做存在性检查。
+
+    另外**必须包含 `external/` 里被我们打过补丁的文件**：
+    `MUVIK_NO_SOFT_FULLSCREEN` 就只存在于
+    `external/borealis/.../glfw_video.cpp` 里，只扫 src/ 会把它判成
+    「文档提到但代码不读」。
+    """
     buf = []
     for ext in ("*.cpp", "*.mm", "*.hpp"):
         for p in SRC.rglob(ext):
             buf.append(p.read_text(encoding="utf-8", errors="replace"))
+    # 打过补丁的 external 文件（见 external/borealis/PATCHES.md）
+    for rel in ("external/borealis/library/lib/platforms/glfw/glfw_video.cpp",
+                "external/borealis/library/lib/platforms/glfw/glfw_input.cpp"):
+        f = ROOT / rel
+        if f.exists():
+            buf.append(f.read_text(encoding="utf-8", errors="replace"))
     return "\n".join(buf)
 
 
@@ -508,6 +520,23 @@ def main():
               "" if "Audio/Video Production" in sd else "非游戏软件必须选允许列表内的分类")
         check("文档写明 Deck 兼容性评估", "Deck" in sd and "兼容性" in sd, "")
         check("文档写明非游戏分类限制", "只接受固定分类" in sd or "允许列表" in sd, "")
+
+    # Borealis 框架层的 locale 必须与项目 i18n 同步。
+    #
+    # 项目自己的 `i18n::tr()` 只覆盖 muvik.json；框架还有一批
+    # `"hints/back"_i18n` 这样的字符串（返回提示、退出确认框），
+    # 由 `brls::i18n` 从 hints.json 加载，读的是
+    # `Platform::APP_LOCALE_DEFAULT`。
+    #
+    # 不同步的后果：日志里 `Set app locale:` 是空值，框架文字永远
+    # 走英文默认值 —— 中文界面下会出现「中文 UI + 英文退出提示」。
+    main_cpp = ROOT / "src" / "main.cpp"
+    if main_cpp.exists():
+        mc = main_cpp.read_text(encoding="utf-8", errors="ignore")
+        check("框架 locale 与项目 i18n 同步",
+              "APP_LOCALE_DEFAULT = muvik::i18n::getResolvedLanguage()" in mc,
+              "" if "APP_LOCALE_DEFAULT" in mc
+              else "未同步：框架提示文字不会跟随界面语言")
 
     fs = ROOT / "src" / "utils" / "font_scale.cpp"
     if fs.exists():
