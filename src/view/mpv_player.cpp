@@ -1870,7 +1870,7 @@ void MPVPlayerView::initMPV() {
             static const float kScales[] = {0.75f, 0.9f, 1.0f, 1.25f, 1.5f, 1.8f};
             if (si >= 0 && si < 6) sub_style_.setScale(kScales[si]);
             int ncolors = 0;
-            const auto* cols = SubtitleStyle::colors(ncolors);
+            (void)SubtitleStyle::colors(ncolors);
             if (ci >= 0 && ci < ncolors) {
                 // 通过循环切换到目标颜色（保持封装）
                 while (sub_style_.colorIndex() != ci) sub_style_.cycleColor();
@@ -2779,8 +2779,30 @@ void MPVPlayerView::checkMPVEvents() {
                             now - last_eof_time_).count() > 1500) {
                         eof_fired_ = true;
                         last_eof_time_ = now;
-                        brls::Logger::info("播放结束（eof-reached）");
-                        if (on_finish_cb_) on_finish_cb_();
+
+                        // **A-B 循环生效时，到结尾应跳回 A 而不是结束。**
+                        //
+                        // 实测缺陷：B 点设在视频时长之外（比如 12 秒的片子
+                        // 设 5-30），播放到 EOF 时循环从不触发，视频直接
+                        // 停了 —— 用户会以为 A-B 功能坏了。
+                        //
+                        // 这不是「用户设错了」该被忽略的情况：进度条拖动、
+                        // 记忆的断点都可能让用户把 B 设在末尾之后，
+                        // 而界面上的时间标记看不出「已超出」。
+                        if (abActive()) {
+                            const std::string seek_cmd =
+                                "seek " + std::to_string(ab_loop_.a()) + " absolute";
+                            mpv_command_string(mpv_, seek_cmd.c_str());
+                            current_position_ = ab_loop_.a();
+                            eof_fired_ = false;   // 允许下次再到 EOF
+                            brls::Logger::info(
+                                "[A-B] 播放到结尾（B 点超出时长），跳回 A 点 {}",
+                                (long long)ab_loop_.a());
+                            // 不调用 on_finish_cb_：这不是「播完」，是循环
+                        } else {
+                            brls::Logger::info("播放结束（eof-reached）");
+                            if (on_finish_cb_) on_finish_cb_();
+                        }
                     }
                 } else if (!reached) {
                     eof_fired_ = false;   // 新文件开始播放时复位

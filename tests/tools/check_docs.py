@@ -803,6 +803,23 @@ def main():
     # 用户改界面字号重启就回到默认。
     #
     # 判据：有 save() 的类，其调用点必须存在（不是只定义不用）。
+    # A-B 循环在 EOF 时必须跳回 A，而不是结束播放。
+    #
+    # 实测缺陷：B 点设在视频时长之外时（12 秒的片子设 5-30），
+    # 播放到结尾循环从不触发、视频直接停了 —— 用户会以为功能坏了。
+    # 而进度条拖动和记忆断点都可能让 B 落在末尾之后。
+    mp_cpp = ROOT / "src" / "view" / "mpv_player.cpp"
+    if mp_cpp.exists():
+        mpt = mp_cpp.read_text(encoding="utf-8", errors="ignore")
+        # eof-reached 分支里必须有 abActive() 的检查
+        # 找事件处理分支（eof_fired_ = true 那处），不是 initMPV 里的订阅。
+        eof_idx = mpt.find("eof_fired_ = true;")
+        if eof_idx > 0:
+            seg = mpt[eof_idx:eof_idx + 3000]
+            check("A-B 循环在文件结尾仍生效", "abActive()" in seg,
+                  "" if "abActive()" in seg
+                  else "B 点超出时长时循环会失效")
+
     print("\n── 设置持久化 ──")
     fs_cpp = ROOT / "src" / "utils" / "font_scale.cpp"
     if fs_cpp.exists():
