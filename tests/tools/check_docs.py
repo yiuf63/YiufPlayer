@@ -922,6 +922,31 @@ def main():
     #   · HTTP User-Agent "Muvik/1.0"（外发请求会暴露旧名）
     #
     # 允许保留的只有明确标注为兼容/历史的旧名回退路径。
+    # ── Steam 商店短描述：长度必须在上限内、字数声明必须准确 ──
+    #
+    # Valve 对 Short Description 有 300 字符上限，超了会在后台截断。
+    # 而且这个字段里声明的「字符数：N」也是硬编码，改文案时会忘了改。
+    print("\n── 商店文案 ──")
+    desc = ROOT / "docs" / "store-assets" / "store-description.md"
+    if desc.exists():
+        dt = desc.read_text(encoding="utf-8", errors="ignore")
+        m = _re.search(
+            r"> (面向 Steam[\s\S]*?)\n\n字符数：(\d+)", dt)
+        if m:
+            body = m.group(1).replace("\n> ", "").replace("\n", "")
+            claimed_n = int(m.group(2))
+            check("商店短描述不超过 300 字符", len(body) <= 300,
+                  f"{len(body)} 字符")
+            check("短描述的字数声明准确", len(body) == claimed_n,
+                  f"实际 {len(body)} / 声明 {claimed_n}"
+                  if len(body) == claimed_n
+                  else f"实际 {len(body)} 字符，文档写 {claimed_n}")
+        # 不得出现 Valve 明确禁止的内容
+        banned = ["http://", "https://"]
+        has_link = any(b in (m.group(1) if m else dt) for b in banned)
+        check("商店文案里没有外部链接", not has_link,
+              "" if not has_link else "Valve 禁止在描述里放外部链接")
+
     # ── 跨文档的同一指标不能各说各话 ──────────────────────────
     #
     # 实测踩到：启动时间在 README 写「~430 ms」、
