@@ -265,6 +265,30 @@ void GLFWInputManager::updateUnifiedControllerState(ControllerState* state)
     for (size_t i = 0; i < _AXES_MAX; i++)
         state->axes[i] = 0;
 
+    // **诊断：焦点状态与手柄枚举结果每次变化时打印一次。**
+    //
+    // Steam 游戏模式下窗口焦点判断可能不成立（gamescope 合成器），
+    // 那样这里会静默早退，表现为「手柄完全没反应」而程序看起来正常。
+    // 只在状态变化时打印，避免每帧刷屏。
+    {
+        static int lastFocused = -1;
+        static int lastPadCount = -1;
+        int focused = glfwGetWindowAttrib(window, GLFW_FOCUSED) ? 1 : 0;
+        int padCount = 0;
+        for (int i = 0; i <= GLFW_JOYSTICK_LAST; i++)
+            if (glfwJoystickPresent(i)) padCount++;
+        if (focused != lastFocused || padCount != lastPadCount)
+        {
+            brls::Logger::info("[INPUT] window focused={} joysticks={}", focused, padCount);
+            for (int i = 0; i <= GLFW_JOYSTICK_LAST; i++)
+                if (glfwJoystickPresent(i))
+                    brls::Logger::info("[INPUT]   slot {} = {}",
+                                       i, glfwGetJoystickName(i) ? glfwGetJoystickName(i) : "?");
+            lastFocused = focused;
+            lastPadCount = padCount;
+        }
+    }
+
     if (!glfwGetWindowAttrib(window, GLFW_FOCUSED))
         return;
 

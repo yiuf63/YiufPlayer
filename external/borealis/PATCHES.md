@@ -400,3 +400,27 @@ A 输入 / B 取消并退出）。
 **验证**：修复后抓帧，`01:12`、无线、电量均清晰无遮挡；
 把 `attachStatusStrip` 从某个页面去掉后，一致性检查报
 `亮像素 0.00%` 并失败。
+
+---
+
+## 18. `glfw_input.cpp`：手掌机输入诊断（只加日志，不改行为）
+
+**位置**：`library/lib/platforms/glfw/glfw_input.cpp`，`updateControllerState()` 开头
+
+**原因**：Steam Deck 上「手柄完全没反应」时无法从日志判断是哪一环出问题：
+
+- 窗口没有焦点 → `if (!glfwGetWindowAttrib(window, GLFW_FOCUSED)) return;`
+  会**静默早退**，一个日志都不打
+- GLFW 枚举不到手柄 → 同样没有痕迹
+- Steam Input 把设备截走 → 同上
+
+三者现象完全一样，只能靠猜。
+
+**修改**：在早退之前打印一次「焦点状态 + 手柄插槽数 + 每个插槽的名字」，
+**只在状态变化时打印**（静态变量记住上次值），不会每帧刷屏。
+
+**影响**：纯日志，不改任何输入行为。修复后可以从日志直接区分
+「没焦点」「没枚举到设备」「有设备但按键没触发」三种情况。
+
+**验证**：日志里能看到
+`[INPUT] window focused=1 joysticks=1` / `[INPUT]   slot 0 = ...`。

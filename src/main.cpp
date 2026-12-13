@@ -81,8 +81,36 @@ int main(int argc, char* argv[]) {
     brls::Logger::setLogLevel(brls::LogLevel::LOG_INFO);
 
     // 2. 初始化 Borealis 引擎
-    if (!brls::Application::init()) {
-        brls::Logger::error("无法初始化 Borealis 应用引擎");
+    //
+    // **必须捕获异常。**
+    //
+    // borealis 的 brls::fatal() 实现是 `throw std::logic_error(msg)`，
+    // 而这里原本没有 try —— 于是任何初始化失败都会变成
+    // std::terminate -> SIGABRT（退出码 134，还会 core dump）。
+    //
+    // 实测（Steam Deck，无图形环境时）：
+    //     GLFW 65550: Failed to detect any supported platform
+    //     Fatal error: glfw: failed to initialize
+    //     terminate called after throwing an instance of 'std::logic_error'
+    // 用户看到的是「点了没反应 / 闪退」，而不是「缺少图形环境」。
+    //
+    // 这在 Steam 上尤其重要：Steam 启动子进程的环境变量与桌面终端
+    // 不同，DISPLAY / WAYLAND_DISPLAY 可能缺失，直接 abort 会让
+    // Steam 记成「游戏崩溃」，也拿不到任何可读的错误。
+    try {
+        if (!brls::Application::init()) {
+            brls::Logger::error("无法初始化 Borealis 应用引擎");
+            return EXIT_FAILURE;
+        }
+    } catch (const std::exception& e) {
+        brls::Logger::error("初始化失败：{}", e.what());
+        std::fprintf(stderr,
+            "\n无法启动图形界面：%s\n"
+            "  原因通常是当前环境没有可用的显示服务。\n"
+            "  · 桌面/掌机：确认在图形会话中启动（不是纯 SSH）\n"
+            "  · Steam：确认通过 Steam 客户端启动，而不是直接执行 run.sh\n"
+            "  · 若在 SSH 里测试，请设置 DISPLAY（如 export DISPLAY=:0）\n",
+            e.what());
         return EXIT_FAILURE;
     }
 
@@ -103,7 +131,29 @@ int main(int argc, char* argv[]) {
     muvik::Keymap::applyKeymapFont();
 
     // 默认创建窗口或全屏画面（针对 macOS Retina 大屏与外接显示器自适应）
-    brls::Application::createWindow("Yiuf Player");
+    //
+    // **GLFW 初始化在这里，不在 Application::init() 里。**
+    //
+    // 实测（无 DISPLAY 时）日志顺序：
+    //     Keymap: 初始化按键提示字体为: ...      ← init() 已成功返回
+    //     GLFW 65550: Failed to detect any supported platform
+    //     Fatal error: glfw: failed to initialize
+    //     terminate called after throwing an instance of 'std::logic_error'
+    // 说明崩溃点在 createWindow()。第一版只把 try 包在 init() 上，
+    // 因此没有拦住，Deck 上依然是 134（SIGABRT）+ core dump。
+    try {
+        brls::Application::createWindow("Yiuf Player");
+    } catch (const std::exception& e) {
+        brls::Logger::error("创建窗口失败：{}", e.what());
+        std::fprintf(stderr,
+            "\n无法创建窗口：%s\n"
+            "  当前环境没有可用的图形显示服务。\n"
+            "  · 桌面/掌机：请在图形会话中启动（不是纯 SSH）\n"
+            "  · Steam：请通过 Steam 客户端启动\n"
+            "  · SSH 测试：先 export DISPLAY=:0（或 :1）\n",
+            e.what());
+        return EXIT_FAILURE;
+    }
 
     // 注册全局全屏快捷键（F11 / Alt+Enter / macOS Cmd+F）
     muvik::DisplayMode::setupGlobalKeyBindings();
