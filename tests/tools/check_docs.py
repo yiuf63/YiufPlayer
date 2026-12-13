@@ -574,6 +574,31 @@ def main():
               f"仅中文 {sorted(zk-ek)[:2]} / 仅英文 {sorted(ek-zk)[:2]}"
               if zk != ek else f"各 {len(zk)} 条")
 
+    # ── 发布包资源洁净度 ────────────────────────────────────
+    # `package-steamos.sh` 直接 `cp -R resources`，不做任何过滤。
+    # 于是 borealis 示例程序留下的资源会被原样打进发布包：
+    #   i18n 的 demo.json / scroll.json（「Borealis是一个跨平台的UI库
+    #   是怎么回事呢」这类演示文案）
+    #   img/pokemon/ 10 张宝可梦图 1.6MB
+    #   img/demo_icon.jpg、tiles.png、borealis_*.png
+    # 共约 1.8MB 无用文件，且 borealis_256.png 会让用户误以为是
+    # 本应用的图标。
+    print("\n── 发布包资源 ──")
+    demo_files = [
+        "resources/i18n/zh-Hans/demo.json",
+        "resources/i18n/en-US/demo.json",
+        "resources/i18n/zh-Hans/scroll.json",
+        "resources/i18n/en-US/scroll.json",
+        "resources/img/demo_icon.jpg",
+        "resources/img/tiles.png",
+        "resources/img/borealis_256.png",
+        "resources/img/borealis_96.png",
+        "resources/img/pokemon",
+    ]
+    left = [f for f in demo_files if (ROOT / f).exists()]
+    check("发布包不含 borealis 示例资源", not left,
+          "、".join(left[:3]) if left else "")
+
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
         mc = main_cpp.read_text(encoding="utf-8", errors="ignore")
