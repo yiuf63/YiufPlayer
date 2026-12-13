@@ -1,3 +1,4 @@
+#include "utils/ui_settings.hpp"
 #include "utils/i18n.hpp"
 #include "utils/font_scale.hpp"
 
@@ -53,20 +54,13 @@ std::string FontScale::filePath() {
 float FontScale::resolve() {
     float scale = 1.0f;   // 默认标准
 
-    // 配置文件的映射：按稳定 key 查，不按下标 ——
-    // 将来增删档位时，下标会指向别的档。
-    std::ifstream in(filePath());
-    if (in.is_open()) {
-        std::string line;
-        while (std::getline(in, line)) {
-            if (line.empty() || line[0] == '#') continue;
-            const auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            if (line.substr(0, eq) != kKey) continue;
-            const std::string val = line.substr(eq + 1);
-            for (const auto& o : options()) {
-                if (val == o.key) { scale = o.scale; break; }
-            }
+    // 走统一的 UISettings（与字幕样式共用 ui_settings.dat）。
+    // 存的是**稳定 key**（"normal" 等），不是下标 ——
+    // 将来增删档位时下标会指向别的档。
+    const std::string val = UISettings::instance().get(kKey);
+    if (!val.empty()) {
+        for (const auto& o : options()) {
+            if (val == o.key) { scale = o.scale; break; }
         }
     }
 
@@ -93,35 +87,22 @@ void FontScale::cycle() {
     const auto& opts = options();
     size_t idx = currentIndex();
     idx = (idx + 1) % opts.size();
-    set(opts[idx].scale);
+    // **必须 persist=true。**
+    //
+    // 原来调的是 `set(scale)`，默认 persist=false —— 于是
+    // save() 虽然写好了，却**从来没有被调用过**：
+    // 用户改了界面字号，重启就回到默认。
+    //
+    // 这是「写了保存函数但没人调」的典型：代码读起来像是支持的，
+    // 实际功能是断的（本轮实测确认）。
+    set(opts[idx].scale, /*persist=*/true);
 }
 
 void FontScale::save() {
-    AppPaths::ensureDir(AppPaths::configDir());
-
-    // 只写这一个键：ui_settings.dat 将来可能还有别的界面设置，
-    // 整文件覆写会抹掉别人的键。先读再改。
-    std::vector<std::string> lines;
-    {
-        std::ifstream in(filePath());
-        if (in.is_open()) {
-            std::string line;
-            while (std::getline(in, line)) {
-                if (line.rfind(std::string(kKey) + "=", 0) == 0) continue;
-                if (!line.empty()) lines.push_back(line);
-            }
-        }
-    }
+    // 只写这一个键。UISettings 内部会读-改-写整个文件，
+    // 不会抹掉别的键（字幕样式等）。
     const auto& opts = options();
-    lines.push_back(std::string(kKey) + "=" + opts[currentIndex()].key);
-
-    std::ofstream out(filePath(), std::ios::trunc);
-    if (!out.is_open()) return;
-    out << "# Muvik UI 设置\n";
-    for (const auto& l : lines) {
-        if (l[0] == '#') continue;   // 头注释由上面统一写
-        out << l << '\n';
-    }
+    UISettings::instance().set(kKey, opts[currentIndex()].key);
 }
 
 size_t FontScale::currentIndex() {

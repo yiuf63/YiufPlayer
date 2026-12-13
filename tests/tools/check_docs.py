@@ -797,6 +797,41 @@ def main():
     # 启动耗时必须可测。Deck Verified 关注「点开到能用」的体感，
     # 没有这个日志就只能凭感觉判断。文档里引用的数字来自这一行，
     # 它被删掉的话文档就成了无法复现的孤证。
+    # ── 设置持久化：save() 必须真的被调用 ──────────────────
+    # 真实缺陷：`FontScale::save()` 写得很完整，但 `cycle()` 调的是
+    # `set(scale)`，persist 默认 false —— 于是 save() **从来没被调用过**，
+    # 用户改界面字号重启就回到默认。
+    #
+    # 判据：有 save() 的类，其调用点必须存在（不是只定义不用）。
+    print("\n── 设置持久化 ──")
+    fs_cpp = ROOT / "src" / "utils" / "font_scale.cpp"
+    if fs_cpp.exists():
+        fst = fs_cpp.read_text(encoding="utf-8", errors="ignore")
+        # cycle() 必须带 persist=true
+        m = re.search(r"void FontScale::cycle\(\)\s*\{(.*?)\n\}", fst,
+                      re.S)
+        body = m.group(1) if m else ""
+        # **必须先去注释再判断。**
+        #
+        # 第一版直接在原文里找 "persist"，而那段代码上方正好有大段
+        # 注释解释「为什么必须 persist=true」—— 于是把实现改回
+        # `set(scale)` 后检查照样通过（反向验证时才发现）。
+        #
+        # 这是「判据被注释满足」：注释里描述的正确做法，被当成了
+        # 代码里的实际做法。
+        body_code = _re.sub(r"//[^\n]*", "", body)
+        check("字号切换会保存", "persist" in body_code and "true" in body_code,
+              "" if "persist" in body_code
+              else "cycle() 未持久化，重启后字号会丢失")
+
+    # 统一存储必须被所有设置类使用（避免两套读写在同文件上互相覆盖）
+    ui_set = ROOT / "src" / "utils" / "ui_settings.cpp"
+    check("存在统一设置存储", ui_set.exists(), "")
+    if fs_cpp.exists() and ui_set.exists():
+        fst = fs_cpp.read_text(encoding="utf-8", errors="ignore")
+        check("FontScale 使用统一存储", "UISettings::instance()" in fst,
+              "" if "UISettings" in fst else "仍在自己读写文件，会覆盖别人的键")
+
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
         mc2 = main_cpp.read_text(encoding="utf-8", errors="ignore")

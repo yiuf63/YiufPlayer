@@ -145,6 +145,16 @@ int main(int argc, char* argv[]) {
         const float applied = muvik::FontScale::resolve();
         brls::Logger::info("[FONT] 字号档位 scale={} (body={}px)",
                            applied, muvik::ui::font::body());
+
+        // 测试钩子：循环切换字号 N 次（会保存）。
+        // 用于端到端验证「改字号 → 重启后还在」——
+        // 不必去点界面，也不必在单测里拉起整个 borealis。
+        if (const char* env = std::getenv("MUVIK_FONT_SCALE_CYCLE")) {
+            const int n = std::atoi(env);
+            for (int i = 0; i < n; ++i) muvik::FontScale::cycle();
+            brls::Logger::info("[TEST] 字号已循环 {} 次，当前 scale={}",
+                               n, muvik::ui::font::scale());
+        }
     }
 
     // 适配连接手柄的按键提示字体（Xbox/Steam Deck vs PlayStation vs Switch）
