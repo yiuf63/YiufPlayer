@@ -3,6 +3,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "utils/i18n.hpp"
 #include "activity/plugin_browser_activity.hpp"
 #include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
@@ -59,7 +60,7 @@ void PluginBrowserActivity::onContentAvailable() {
         initial_path_.clear();
     }
 
-    this->registerAction("返回", brls::ControllerButton::BUTTON_B, [this](brls::View*) {
+    this->registerAction(i18n::tr("common.back", "返回"), brls::ControllerButton::BUTTON_B, [this](brls::View*) {
         if (is_searching_) {
             clearSearch();
             return true;
@@ -73,13 +74,13 @@ void PluginBrowserActivity::onContentAvailable() {
     });
 
     // 搜索（网盘文件或番剧内容）
-    this->registerAction("搜索", brls::ControllerButton::BUTTON_X, [this](brls::View*) {
+    this->registerAction(i18n::tr("common.search", "搜索"), brls::ControllerButton::BUTTON_X, [this](brls::View*) {
         promptSearch();
         return true;
     });
 
     // 刷新当前目录
-    this->registerAction("刷新", brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
+    this->registerAction(i18n::tr("common.refresh", "刷新"), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
         if (is_searching_) {
             performSearch(search_query_);
         } else {

@@ -441,7 +441,8 @@ brls::View* FileBrowserActivity::createContentView() {
     // 认为「手柄坏了」的一类缺陷。
     //
     // （borealis 的 TabFrame 本身不带 L/R 换页，必须自己绑。）
-    frame_->registerAction("上一页", brls::ControllerButton::BUTTON_LB,
+    frame_->registerAction(i18n::tr("nav.prev_tab", "上一页"),
+                           brls::ControllerButton::BUTTON_LB,
                            [this](brls::View*) {
         if (!tab_frame_) return true;
         constexpr int n = 4;   // 媒体库 / 文件 / 历史 / 设置
@@ -450,7 +451,8 @@ brls::View* FileBrowserActivity::createContentView() {
         if (top_tab_bar_) top_tab_bar_->setActive(active_tab_index_);
         return true;
     });
-    frame_->registerAction("下一页", brls::ControllerButton::BUTTON_RB,
+    frame_->registerAction(i18n::tr("nav.next_tab", "下一页"),
+                           brls::ControllerButton::BUTTON_RB,
                            [this](brls::View*) {
         if (!tab_frame_) return true;
         constexpr int n = 4;   // 媒体库 / 文件 / 历史 / 设置
@@ -461,7 +463,8 @@ brls::View* FileBrowserActivity::createContentView() {
     });
 
     // 手柄设置/菜单键 (BUTTON_START / ☰)：直接切换到「设置」标签页，而不是闪退
-    frame_->registerAction("设置", brls::ControllerButton::BUTTON_START, [this](brls::View*) {
+    frame_->registerAction(i18n::tr("common.settings", "设置"),
+                           brls::ControllerButton::BUTTON_START, [this](brls::View*) {
         if (tab_frame_) {
             active_tab_index_ = 3;
             tab_frame_->selectTab(3); // 3 为「设置」标签页
@@ -853,7 +856,7 @@ void FileBrowserActivity::renderSourcesContent() {
                 brls::Application::pushActivity(new NetworkBrowserActivity(src_copy));
                 return true;
             });
-            cell->registerAction("管理/删除", brls::ControllerButton::BUTTON_X, [this, src_copy](brls::View*) {
+            cell->registerAction(i18n::tr("common.manage_delete", "管理/删除"), brls::ControllerButton::BUTTON_X, [this, src_copy](brls::View*) {
                 showDeleteNetworkSourceDialog(src_copy);
                 return true;
             });

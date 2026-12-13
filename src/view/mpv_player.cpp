@@ -374,7 +374,7 @@ MPVPlayerView::MPVPlayerView() {
         return true;
     }, false);
 
-    this->registerAction("控制栏", brls::ControllerButton::BUTTON_DOWN, [this, handleLocked]([[maybe_unused]] brls::View* view) {
+    this->registerAction(i18n::tr("player.control_bar", "控制栏"), brls::ControllerButton::BUTTON_DOWN, [this, handleLocked]([[maybe_unused]] brls::View* view) {
         if (handleLocked()) return true;
         if (isOsdActive()) {
             navigateOsdFocus(brls::FocusDirection::DOWN);
@@ -500,7 +500,7 @@ MPVPlayerView::MPVPlayerView() {
     setupGestures();
 
     // 锁屏防误触：手柄 START 键切换（触控手势本身在锁屏后会被忽略）
-    this->registerAction("触控锁定", brls::ControllerButton::BUTTON_START, [this]([[maybe_unused]] brls::View* view) {
+    this->registerAction(i18n::tr("player.touch_lock", "触控锁定"), brls::ControllerButton::BUTTON_START, [this]([[maybe_unused]] brls::View* view) {
         (void)view;
         toggleTouchLock();
         return true;

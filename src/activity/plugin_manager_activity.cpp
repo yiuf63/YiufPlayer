@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include "utils/i18n.hpp"
 #include "activity/plugin_manager_activity.hpp"
 #include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
@@ -85,11 +86,11 @@ void PluginManagerActivity::onContentAvailable() {
         }).detach();
     }
 
-    this->registerAction("返回", brls::ControllerButton::BUTTON_B, [](brls::View*) {
+    this->registerAction(i18n::tr("common.back", "返回"), brls::ControllerButton::BUTTON_B, [](brls::View*) {
         brls::Application::popActivity();
         return true;
     });
-    this->registerAction("重新扫描", brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
+    this->registerAction(i18n::tr("common.rescan", "重新扫描"), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
         PluginManager::getInstance().unloadAll();
         size_t n = PluginManager::getInstance().loadAll();
         brls::Application::notify("重新扫描完成，已加载 " + std::to_string(n) + " 个插件");

@@ -354,6 +354,24 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 界面文字必须走 i18n ────────────────────────────────
+    # registerAction 的提示文字如果直接写中文字面量，英文模式下
+    # 底部按键提示会显示中文（其余文字是英文）—— 中英混排。
+    #
+    # 实测发现 19 处这样的写法（返回/刷新/重新扫描/上一页/下一页…），
+    # 其中「上一页/下一页」还是我几轮前加 L1/R1 随手写的。
+    print("\n── 界面文字 ──")
+    import re as _re
+    hard = []
+    for f in sorted((ROOT / "src").rglob("*.cpp")):
+        for i, line in enumerate(f.read_text(encoding="utf-8",
+                                             errors="ignore").splitlines(), 1):
+            m = _re.search(r'registerAction\(\s*"([^"]*)"', line)
+            if m and _re.search(r"[\u4e00-\u9fff]", m.group(1)):
+                hard.append(f"{f.name}:{i} \"{m.group(1)}\"")
+    check("按键提示全部走 i18n", not hard,
+          hard[0][:60] if hard else "")
+
     # ── 支持语言与翻译完整性 ────────────────────────────────
     # Steam 商店页要填「支持的语言（界面/字幕）」。判断依据必须与代码
     # 实际支持的一致 —— 资源目录存在不代表语言可用。

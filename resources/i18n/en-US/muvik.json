@@ -32,7 +32,15 @@
     "videos": "Videos",
     "audios": "Music",
     "folders": "Folders",
-    "current": "Current"
+    "current": "Current",
+    "confirm": "Use local metadata",
+    "items": "items",
+    "movies": "Movies & Videos",
+    "parent_dir": "Parent folder",
+    "series": "Series",
+    "settings": "Settings",
+    "view": "View",
+    "manage_delete": "Manage / Delete"
   },
   "theme": {
     "dark": "Dark",
@@ -77,7 +85,8 @@
     "meta_rating": "Rating: ",
     "no_info": "No movie info yet.\nSelect this item and press X to scrape automatically.",
     "get_info": "Get Info",
-    "has_subtitles": "Subtitled"
+    "has_subtitles": "Subtitled",
+    "series_detail": "Series details"
   },
   "scraper": {
     "not_installed": "No scraper plugin installed.\n\nScrapers automatically fetch covers, overviews, and ratings.\nGo to Settings -> Plugin Management to install scraper plugins.",
@@ -85,7 +94,21 @@
     "searching": "Searching: ",
     "not_found": "No matching movie info found.\n\nQuery: ",
     "not_found_hint": "\n\nTry renaming the file closer to its official title.",
-    "saved": "Saved media metadata"
+    "saved": "Saved media metadata",
+    "choose": "Choose the correct title (filename: ",
+    "confirm_title": "The following will be written:\n\n",
+    "detail_failed": "Failed to fetch details. Please try again later.",
+    "folder_disabled": "Scraping is off for this folder.\n\nRe-enable it in Folder options > Scraper settings.",
+    "folder_saved": "Scraper settings saved for this folder",
+    "folder_title": "Scraper source for this folder",
+    "inherit": "Follow default",
+    "inherit_desc": "Use the default scraper from settings",
+    "local_confirm": "\n\nTitle, overview and poster will be read from this file.",
+    "local_found": "Local metadata found:\n\n",
+    "off": "Disable scraping",
+    "off_desc": "For gameplay recordings and footage that need no metadata",
+    "rescrape": "Scrape again",
+    "scrape_now": "Scrape now"
   },
   "dialog": {
     "exit_confirm": "Are you sure you want to exit Yiuf Player?",
@@ -132,7 +155,16 @@
     "search_title": "Search Library",
     "search_hint": "Enter part of the title, leave empty to show all",
     "rescan_btn": "Rescan",
-    "view_sort": "View & Sort"
+    "view_sort": "View & Sort",
+    "all_media": "All media",
+    "filter_all": "All",
+    "filter_audio": "Music",
+    "filter_video": "Videos",
+    "folder_options": "Folder options",
+    "no_art_note": "No thumbnail: press A to keep playing",
+    "none_selected": "No folder selected",
+    "scraper_setting": "Scraper settings",
+    "will_scan": "These locations will be scanned"
   },
   "files": {
     "title": "Files",
@@ -157,7 +189,15 @@
     "open_folder": "Folder",
     "add_to_library": "Add to Library",
     "remove_from_library": "Remove from Library",
-    "rescan_folder": "Rescan Folder"
+    "rescan_folder": "Rescan Folder",
+    "add_network_source": "Add network storage (WebDAV / NAS)",
+    "add_network_source_desc": "Connect Synology, QNAP, AList or your own WebDAV server",
+    "network_storage": "Network storage (NAS / WebDAV)",
+    "sdcard_music": "MicroSD music (/mnt/SDCARD/music)",
+    "sdcard_root": "MicroSD card (/mnt/SDCARD)",
+    "sdcard_videos": "MicroSD videos (/mnt/SDCARD/Videos)",
+    "system_root": "System root (/)",
+    "udisk_root": "Internal storage (/mnt/UDISK)"
   },
   "history": {
     "title": "History",
@@ -210,7 +250,15 @@
     "engines_desc": "libmpv hardware decode + FFmpeg demuxing + Borealis gamepad UI",
     "system": "System",
     "exit": "Exit Yiuf Player",
-    "exit_desc": "Save all states and exit application (Press A to confirm)"
+    "exit_desc": "Save all states and exit application (Press A to confirm)",
+    "font_scale": "Interface text size",
+    "font_scale_applied": "Text size changed, interface is reflowing",
+    "font_scale_desc": "Pick by viewing distance: handheld, desktop and TV differ",
+    "scraper_default": "Default scraper",
+    "scraper_default_auto": "Automatic (first installed)",
+    "scraper_default_auto_desc": "Use the first scraper in load order",
+    "scraper_default_desc": "Used when a folder follows the default; override per folder in Folder options",
+    "scraper_default_saved": "Default scraper updated"
   },
   "about": {
     "title": "About Yiuf Player",
@@ -265,9 +313,9 @@
     "unlocked": "Screen Unlocked",
     "resumed_at": "Resumed at: ",
     "rewind": "Rewind",
-    "fast_forward": "Fast Forward",
-    "volume_up": "Volume Up",
-    "volume_down": "Volume Down",
+    "fast_forward": "Fast forward",
+    "volume_up": "Volume up",
+    "volume_down": "Volume down",
     "speed": "Speed",
     "audio_track": "Audio Track",
     "sub_track": "Subtitles",
@@ -298,7 +346,11 @@
     "sub_delayed": "Subtitles delayed by 0.5s",
     "no_audio_tracks": "No switchable audio tracks",
     "no_audio_tracks_desc": "This file only contains a single audio track or no audio",
-    "audio_track_label": "Audio Track"
+    "audio_track_label": "Audio Track",
+    "prev_track": "Previous track",
+    "next_track": "Next track",
+    "control_bar": "Controls",
+    "touch_lock": "Touch lock"
   },
   "plugins": {
     "title": "Plugins",
@@ -310,5 +362,19 @@
     "loading": "Loading directory from plugin…",
     "loading_hint": "May take a few seconds on slow networks",
     "read_failed": "Failed to read directory"
+  },
+  "audio": {
+    "now_playing_prefix": "Now playing: "
+  },
+  "resume": {
+    "info": "Media info",
+    "play": "Resume"
+  },
+  "series": {
+    "play_from_start": "Play"
+  },
+  "nav": {
+    "prev_tab": "Previous",
+    "next_tab": "Next"
   }
 }

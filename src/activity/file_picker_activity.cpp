@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "utils/i18n.hpp"
 #include "activity/file_picker_activity.hpp"
 #include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
@@ -102,7 +103,7 @@ brls::View* FilePickerActivity::createContentView() {
 void FilePickerActivity::onContentAvailable() {
     Activity::onContentAvailable();
 
-    this->registerAction("返回", brls::ControllerButton::BUTTON_B, [this](brls::View*) {
+    this->registerAction(i18n::tr("common.back", "返回"), brls::ControllerButton::BUTTON_B, [this](brls::View*) {
         // 在目录里先回上一级，到顶层才退出
         if (!current_path_.empty() || !history_.empty()) {
             navigateUp();

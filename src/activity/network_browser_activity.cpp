@@ -2,6 +2,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "utils/i18n.hpp"
 #include "activity/network_browser_activity.hpp"
 #include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
@@ -47,7 +48,7 @@ brls::View* NetworkBrowserActivity::createContentView() {
 
 void NetworkBrowserActivity::onContentAvailable() {
     // 注册返回动作
-    registerAction("返回", brls::ControllerButton::BUTTON_B, [this](brls::View*) {
+    registerAction(i18n::tr("common.back", "返回"), brls::ControllerButton::BUTTON_B, [this](brls::View*) {
         if (!path_stack_.empty()) {
             navigateUp();
         } else {
@@ -57,7 +58,7 @@ void NetworkBrowserActivity::onContentAvailable() {
     });
 
     // 注册刷新动作
-    registerAction("刷新", brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
+    registerAction(i18n::tr("common.refresh", "刷新"), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
         if (!loading_) render();
         return true;
     });

@@ -1,3 +1,4 @@
+#include "utils/i18n.hpp"
 #include "activity/now_playing_activity.hpp"
 
 #include <algorithm>
@@ -18,43 +19,43 @@ public:
         t0_ = std::chrono::steady_clock::now();
 
         // 手柄键位绑定
-        this->registerAction("播放/暂停", brls::ControllerButton::BUTTON_A, [](brls::View*) {
+        this->registerAction(i18n::tr("player.play_pause", "播放/暂停"), brls::ControllerButton::BUTTON_A, [](brls::View*) {
             AudioPlayer::getInstance().togglePlayPause();
             return true;
         }, false);
 
-        this->registerAction("返回", brls::ControllerButton::BUTTON_B, [](brls::View*) {
+        this->registerAction(i18n::tr("common.back", "返回"), brls::ControllerButton::BUTTON_B, [](brls::View*) {
             brls::Application::popActivity();
             return true;
         }, false);
 
-        this->registerAction("快退", brls::ControllerButton::BUTTON_LEFT, [](brls::View*) {
+        this->registerAction(i18n::tr("player.rewind", "快退"), brls::ControllerButton::BUTTON_LEFT, [](brls::View*) {
             AudioPlayer::getInstance().seek(-10);
             return true;
         }, false, true);
 
-        this->registerAction("快进", brls::ControllerButton::BUTTON_RIGHT, [](brls::View*) {
+        this->registerAction(i18n::tr("player.fast_forward", "快进"), brls::ControllerButton::BUTTON_RIGHT, [](brls::View*) {
             AudioPlayer::getInstance().seek(10);
             return true;
         }, false, true);
 
-        this->registerAction("上一首", brls::ControllerButton::BUTTON_LB, [](brls::View*) {
+        this->registerAction(i18n::tr("player.prev_track", "上一首"), brls::ControllerButton::BUTTON_LB, [](brls::View*) {
             AudioPlayer::getInstance().previous();
             return true;
         }, false);
 
-        this->registerAction("下一首", brls::ControllerButton::BUTTON_RB, [](brls::View*) {
+        this->registerAction(i18n::tr("player.next_track", "下一首"), brls::ControllerButton::BUTTON_RB, [](brls::View*) {
             AudioPlayer::getInstance().next();
             return true;
         }, false);
 
-        this->registerAction("音量减", brls::ControllerButton::BUTTON_LT, [](brls::View*) {
+        this->registerAction(i18n::tr("player.volume_down", "音量减"), brls::ControllerButton::BUTTON_LT, [](brls::View*) {
             auto st = AudioPlayer::getInstance().getState();
             AudioPlayer::getInstance().setVolume(std::max(0, st.volume - 5));
             return true;
         }, false, true);
 
-        this->registerAction("音量加", brls::ControllerButton::BUTTON_RT, [](brls::View*) {
+        this->registerAction(i18n::tr("player.volume_up", "音量加"), brls::ControllerButton::BUTTON_RT, [](brls::View*) {
             auto st = AudioPlayer::getInstance().getState();
             AudioPlayer::getInstance().setVolume(std::min(100, st.volume + 5));
             return true;
