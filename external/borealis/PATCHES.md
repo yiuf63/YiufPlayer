@@ -464,3 +464,41 @@ const bool keyboardUsed = windowFocused && ( ... );
 **验证**：Deck 上 `[INPUT]` 日志确认 `focused=0`；改后手柄可用。
 本地冒烟测试改动前后失败项数一致（3 项，均为测试素材缺失），
 确认未引入回归。
+
+---
+
+## 20. 允许用环境变量关闭 soft fullscreen（Overlay 兼容）
+
+**文件**：`library/lib/platforms/glfw/glfw_video.cpp`
+
+### 为什么
+
+`glfwWindowHint(GLFW_SOFT_FULLSCREEN, 1)` 原本硬编码。这个 hint 在
+X11 下会把 `NET_WM_BYPASS_COMPOSITOR` 设为 **2**（direct scanout）：
+
+```c
+const unsigned long value = _glfw.hints.window.softFullscreen ? 2 : 1;
+XChangeProperty(..., _glfw.x11.NET_WM_BYPASS_COMPOSITOR, ...);
+```
+
+（`extern/glfw/src/x11_window.c:368`）
+
+省资源，但 direct scanout 理论上会让合成器无法叠加别的层 ——
+**Steam Overlay 就是一个叠加层**。若真冲突，表现是「按 Steam 键没反应」。
+
+### 为什么要加开关而不是直接改默认值
+
+- 默认值是上游行为，改了会影响所有使用 borealis 的场景
+- 走 direct scanout 对掌机续航有实际好处，不该无条件放弃
+- **本机验证不了**：macOS 走 cocoa 分支，X11 那段代码根本不执行
+
+所以保守做法是保留默认、留一个逃生开关：
+
+```bash
+MUVIK_NO_SOFT_FULLSCREEN=1 ./yiufplayer
+```
+
+### 验证
+
+两个分支各跑一次，均正常启动并抓帧成功（rc=0）。
+真正的 Overlay 行为要在 Deck 上按 Steam 键才能确认。

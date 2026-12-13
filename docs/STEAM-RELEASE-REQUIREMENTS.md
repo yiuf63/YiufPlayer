@@ -440,6 +440,49 @@ SteamOS 是不可变系统，`/usr` 每次更新会重置。因此：
 | :--- | :--- |
 | Valve 官方评级 | 需要先提交商店页，由 Valve 实测后给徽章 |
 | Steam Overlay 弹出 | 需要在 Deck 上按 Steam 键实测（无实机连接） |
+
+### Overlay 兼容性：静态检查已做的部分
+
+Overlay 是 Steam 在进程内注入绘图层，对窗口模式敏感。三项配置逐个查过：
+
+**① `GLFW_AUTO_ICONIFY = 0`**（`glfw_video.cpp:244`）
+
+Overlay 弹出会让窗口失去焦点。默认行为是自动最小化 —— 那样播放器
+会整个消失、视频中断。设为 0 后失焦时不最小化，符合 Overlay 要求。
+
+**② `GLFW_SOFT_FULLSCREEN = 1`**（`glfw_video.cpp:245`）
+
+borealis 的定制 GLFW 分支实现了这个 hint。X11 下的效果
+（`x11_window.c:368`）：
+
+```c
+const unsigned long value = _glfw.hints.window.softFullscreen ? 2 : 1;
+XChangeProperty(..., _glfw.x11.NET_WM_BYPASS_COMPOSITOR, ...);
+```
+
+`NET_WM_BYPASS_COMPOSITOR = 2` —— 即「direct scanout」。
+省资源，但**理论上可能影响 overlay 叠加**。这是需要实测的点。
+
+**③ 命令行参数宽松**（`main.cpp:53`）
+
+```cpp
+if (!arg.empty() && arg[0] != '-') {
+    if (std::filesystem::is_regular_file(arg, ec)) { ... }
+}
+```
+
+只有**真实存在的文件**才被当作启动文件，其余参数忽略。
+Steam 启动选项里加的 `-something` 或 `%command%` 残留不会让程序报错退出。
+
+### 唯一还需要实机验证的
+
+`NET_WM_BYPASS_COMPOSITOR = 2` 在 SteamOS 的 gamescope 下是否
+阻止 Overlay 叠加。若会，把 `softFullscreen` 关掉即可（改成值 1），
+代价是多一次合成开销。
+
+**无法在本机验证**：macOS 走 cocoa 分支，X11 那条代码路径根本不执行。
+只能在 Deck 上按 Steam 键看是否弹出。
+
 | OLED 型号 | 无设备 |
 
 徽章最终由 Valve 判定。上面的自查是为了**送审前先解决已知问题**，

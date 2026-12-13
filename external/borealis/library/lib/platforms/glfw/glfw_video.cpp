@@ -14,6 +14,8 @@
     limitations under the License.
 */
 
+#include <cstdlib>
+
 #include <borealis/core/application.hpp>
 #include <borealis/core/logger.hpp>
 #include <borealis/platforms/glfw/glfw_video.hpp>
@@ -242,7 +244,18 @@ GLFWVideoContext::GLFWVideoContext(const std::string& windowTitle, uint32_t wind
     glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
     glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
     glfwWindowHint(GLFW_AUTO_ICONIFY, 0);
-    glfwWindowHint(GLFW_SOFT_FULLSCREEN, 1);
+    // Muvik 补丁：允许用环境变量关掉 soft fullscreen。
+    //
+    // soft fullscreen 在 X11 下把 NET_WM_BYPASS_COMPOSITOR 设为 2
+    // （direct scanout），省资源但可能影响 Steam Overlay 叠加。
+    // 默认保持原行为（开启）；若实测发现 Overlay 不弹，可用
+    //     MUVIK_NO_SOFT_FULLSCREEN=1 ./yiufplayer
+    // 退回普通合成路径，不必重新编译。
+    {
+        const char* no_soft = std::getenv("MUVIK_NO_SOFT_FULLSCREEN");
+        const bool soft = !(no_soft && no_soft[0] == '1');
+        glfwWindowHint(GLFW_SOFT_FULLSCREEN, soft ? 1 : 0);
+    }
 #endif
 
 // create window
