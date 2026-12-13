@@ -83,6 +83,38 @@ cp -R resources "$STAGE/"
 # 去掉不需要进发布包的东西（romfs 是编译期用的中间产物）
 rm -rf "$STAGE/resources/romfs"
 
+# ── 许可证：GPL-3.0 §6 的硬性要求 ──
+#
+# 本项目是 GPL-3.0，分发二进制时必须：
+#   1. 随附 GPL-3.0 全文
+#   2. 随附所链接第三方组件的许可证（libmpv 是 LGPL-2.1、
+#      borealis 是 Apache-2.0、curl 是 MIT、QuickJS 是 MIT）
+#   3. 说明如何取得源码
+#
+# **第一版打包漏了这一整块** —— 包里只有二进制和 resources，
+# 一个许可证文件都没有。这在法律上不合规，Steam 审核也会看。
+#
+# 同一类遗漏之前也发生过：`install()` 规则里 `LICENSE-curl-MIT.txt`
+# 没随包分发，直到 release_check 加了「引用的许可证文件全部随包分发」
+# 才被发现。手动维护的清单总会漏，所以这里直接整目录带过去。
+echo "=== 附带许可证 ==="
+for f in LICENSE THIRD-PARTY-NOTICES.md; do
+    if [ -f "$f" ]; then
+        cp "$f" "$STAGE/"
+        echo "  $f"
+    else
+        echo "  ⚠ 缺少 $f（GPL-3.0 分发要求随附）" >&2
+    fi
+done
+if [ -d licenses ]; then
+    cp -R licenses "$STAGE/"
+    echo "  licenses/ ($(ls licenses | wc -l | tr -d ' ') 个文件)"
+else
+    echo "  ⚠ 缺少 licenses/ 目录（第三方组件许可证）" >&2
+fi
+# 源码获取方式：GPL-3.0 §6 要求能取得对应源码
+
+
 # 自带 libmpv 与完整依赖闭包。
 #
 # 为什么必须自带：SteamOS 是不可变系统，不保证装过 mpv；即使装过，
@@ -187,7 +219,26 @@ libmpv 与整套 FFmpeg 依赖（约 225MB）都在本包的 `lib/` 目录里，
 - 若启动后黑屏或无响应，请把终端输出贴出来；`run.sh` 已把资源路径显式设好。
 READMEEOF
 
-cp scripts/add_to_steam.py "$STAGE/" 2>/dev/null || true
+# ── 在 README 里追加源码获取说明（GPL-3.0 §6 要求）──
+# 必须在 README 生成**之后**做，否则文件还不存在。
+cat >> "$STAGE/README.txt" <<'SRCEOF'
+
+## 许可证与源码
+
+本程序以 GNU General Public License v3.0 分发，全文见随包的 `LICENSE`。
+第三方组件（libmpv / FFmpeg / borealis / curl / QuickJS 等）的许可证
+见 `licenses/` 目录与 `THIRD-PARTY-NOTICES.md`。
+
+**完整源码**（GPL-3.0 §6 要求能取得对应源码）：
+
+    https://github.com/yiuf63/YiufPlayer
+
+本包内 `lib/` 下的动态库来自对应上游项目的发行版，
+其许可证原文均在 `licenses/` 中。
+SRCEOF
+echo "  README.txt 已补源码获取说明"
+
+cp scripts/add_to_steam.py "$STAGE/" 2>/dev/null || true "$STAGE/" 2>/dev/null || true
 
 echo "=== 4/4 打包 ==="
 # 这个包是要送到 Linux 的，所以必须在打包侧就把 macOS 的 extended

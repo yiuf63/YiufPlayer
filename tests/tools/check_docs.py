@@ -620,6 +620,22 @@ def main():
             check("系统需求写的体积与产物一致", ok,
                   f"文档未匹配实际 {size_mb} MB" if not ok else f"实际 {size_mb} MB")
 
+    # ── 发布包必须带许可证（GPL-3.0 §6）────────────────────
+    # 本项目 GPL-3.0，分发二进制时必须随附 GPL 全文、第三方组件许可证，
+    # 以及源码获取方式。**第一版打包漏了这一整块** —— 包里只有二进制
+    # 和 resources，一个许可证文件都没有。
+    #
+    # 这不仅是合规问题，Steam 审核也会看。而且它和 release_check 的
+    # 「引用的许可证文件全部随包分发」是两道不同的关：那条查 install()
+    # 规则，这条查**直接 tar 分发的包**（不走 install 的那条路径）。
+    pkg_script = ROOT / "scripts" / "package-steamos.sh"
+    if pkg_script.exists():
+        ps = pkg_script.read_text(encoding="utf-8", errors="ignore")
+        check("打包脚本附带 LICENSE", 'cp "$f" "$STAGE/"' in ps
+              and "LICENSE THIRD-PARTY-NOTICES.md" in ps, "")
+        check("打包脚本附带 licenses/", 'cp -R licenses "$STAGE/"' in ps, "")
+        check("打包脚本写明源码获取方式", "许可证与源码" in ps, "")
+
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
         mc = main_cpp.read_text(encoding="utf-8", errors="ignore")
