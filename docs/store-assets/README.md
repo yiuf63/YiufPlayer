@@ -17,29 +17,24 @@ Valve 要求：
 | `screenshots/03-history.png` | 播放历史 | 1920×1080 |
 | `screenshots/04-settings.png` | 设置 | 1920×1080 |
 | `screenshots/05-view-sheet.png` | 视图与排序浮层 | 1920×1080 |
-| `screenshots/06-video-playback.png` | **播放页（含 OSD）** | 1920×1080 |
+| `screenshots/06-video-playback.png` | **播放页（含 OSD + 字幕）** | 1920×1080 |
+| `screenshots/07-plugins.png` | 插件管理（JS 沙箱 / 视频源 / 刮削） | 1920×1080 |
+| `screenshots/08-series.png` | 剧集详情（自动聚合分集） | 1920×1080 |
 
-### 重新生成的命令
+### 重新生成
 
 ```bash
-# 首页 / 文件 / 历史 / 设置
-for t in 0 1 2 3; do
-  XDG_CONFIG_HOME=/tmp/demo/cfg MUVIK_START_TAB=$t MUVIK_WINDOW=1920x1080 \
-    MUVIK_FRAMEGRAB=/tmp/tab$t.ppm MUVIK_FRAMEGRAB_AT_MS=12000 ./build/yiufplayer
-done
-
-# 播放页（必须带 OSD —— 加 MUVIK_OSD_OFF=1 会得到纯画面，不适合商店）
-XDG_CONFIG_HOME=/tmp/demo/cfg MUVIK_WINDOW=1920x1080 \
-  MUVIK_FRAMEGRAB=/tmp/player.ppm MUVIK_FRAMEGRAB_AT_MS=4000 \
-  ./build/yiufplayer /path/to/video.mkv
+python3 scripts/gen_store_screenshots.py
 ```
 
-### 截图的前置条件
+一条命令重建全部 8 张。脚本内部会：
+- 生成测试素材（渐变画面 + 同名 .srt，让播放页显示字幕）
+- 预装 examples/ 下的示例插件（插件页不至于空列表）
+- 按各页面的正确时机抓帧（OSD 8 秒后自动隐藏，抓晚了只剩纯视频画面）
 
-- 演示数据放在 `/tmp/demo/cfg/yiufplayer/libraries.dat` 与 `history.dat`
-- **素材必须有画面结构**：早期的 `testsrc2` 彩条和纯 `life` 噪点会被误认为
-  渲染故障。现在用 `mandelbrot` 生成，有清晰结构且颜色丰富
-- 抓帧前先删 `thumbnails/` 缓存，否则会用旧素材的帧
+**不要手工截**：之前 6 张是手工截的，UI 改版后就与程序不一致了，
+而且混批次（有的含侧栏、有的不含）。
+
 
 ## 宣传图（已完成，8 种规格）
 

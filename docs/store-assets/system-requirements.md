@@ -1,0 +1,85 @@
+# 系统需求（Steam 商店页必填）
+
+> **2026-12 起 Valve 把「最低配置」改为送审必填项**，此前除操作系统外
+> 都可以留空。来源：[Steam 调整商店页审核要求](https://www.9game.cn/news/12259508.html)
+> （原文引用 Steamworks 2026-11 审核流程更新）。
+
+照抄下面的值即可。每一项都标了来源。
+
+**区分两种来源**：标「实测」的是从产物或运行日志直接取的；
+标「建议」的是按经验给的合理下限（没有在每种硬件上跑过）。
+Valve 只要求填得准确、不自相矛盾，不要求是精确的基准测试结果。
+
+## 最低配置（Minimum）
+
+| 字段 | 填写内容 | 依据 |
+| :--- | :--- | :--- |
+| 操作系统 | Linux（SteamOS 3.x / Ubuntu 22.04+ / Debian 12+） | glibc 要求见下 |
+| 处理器 | 双核 x86-64 | **建议值**。未启用 AVX/AVX2 等扩展指令集（`grep -ao avx2 lib/*.so` 无命中），基线 x86-64 即可；实测空闲 CPU 4%、播放 720p 6% |
+| 内存 | 2 GB | 实测 RSS 152 MB（Deck 空载）/ 197 MB（播放 720p） |
+| 显卡 | 支持 OpenGL 3.3 的集成显卡 | 见「图形要求」 |
+| 存储空间 | 400 MB | 发布包 104 MB（压缩）+ 解包后 239 MB（`du -sh` 实测） |
+| 附加说明 | 不需要安装 mpv 或 FFmpeg | 依赖已随包分发（`lib/` 下 225 MB） |
+
+## 推荐配置（Recommended）
+
+| 字段 | 填写内容 | 依据 |
+| :--- | :--- | :--- |
+| 操作系统 | SteamOS 3.x / Ubuntu 24.04+ | |
+| 处理器 | 四核 x86-64 | 4K 软解需要更多核 |
+| 内存 | 4 GB | |
+| 显卡 | 支持 OpenGL 4.6 + 硬件视频解码（VA-API） | Deck 实测 GL 4.6 / Mesa 26.1.2 |
+| 存储空间 | 400 MB | 同上 |
+
+## 图形要求（实测推导）
+
+`external/borealis/library/lib/platforms/glfw/glfw_video.cpp` 里的上下文提示：
+
+```cpp
+glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);   // 桌面 GL 路径
+glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+```
+
+Steam Deck 实机日志：
+
+```
+glfw: GL Vendor: AMD
+glfw: GL Renderer: AMD Custom GPU 0932 (radeonsi, vangogh)
+glfw: GL Version: 4.6 (Core Profile) Mesa 26.1.2
+```
+
+## glibc 要求（从产物二进制实测）
+
+```bash
+python3 - <<'PY'
+import glob, re, subprocess
+best = set()
+for so in glob.glob('dist/*/lib/*.so*'):
+    out = subprocess.run(['grep','-ao',r'GLIBC_2\.[0-9]+',so],
+                         capture_output=True, text=True).stdout
+    best |= set(re.findall(r'GLIBC_(2\.\d+)', out))
+print(sorted(best, key=lambda s: [int(p) for p in s.split('.')])[-1])
+PY
+# → 2.36
+```
+
+**glibc 2.36** 对应 Debian 12 / Ubuntu 22.04 及更新的发行版。
+更老的系统（如 Ubuntu 20.04 的 glibc 2.31）**无法运行** —— 这个下限来自
+产物里实际出现的最高符号版本，不是猜的。
+
+## 支持的语言
+
+界面：简体中文、English。
+
+## 不需要填的项
+
+Valve 的配置表里这些可以留空或选「不支持」：
+
+| 项 | 填写 |
+| :--- | :--- |
+| DirectX 版本 | 不适用（Linux 原生，无 DXVK） |
+| 需要第三方账号 | 否 |
+| 需要联网激活 | 否 |
+| 支持 Cloud Saves | 否（未接入 Steamworks SDK） |
+| 支持成就 | 否 |
+| 单人 / 多人 | 单人（播放本地媒体） |

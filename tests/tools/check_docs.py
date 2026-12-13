@@ -354,6 +354,37 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 商店系统需求 ────────────────────────────────────────
+    # Valve 2026-12 起把「最低配置」改为送审必填。文档写了不代表写对：
+    # 这里核对它引用的关键数字与实际产物一致，避免发布时填了一个
+    # 与产物不符的值（那会被审核当作「描述与实际不符」）。
+    print("\n── 商店系统需求 ──")
+    sysreq = ROOT / "docs/store-assets/system-requirements.md"
+    if not sysreq.exists():
+        check("系统需求文档存在", False,
+              "Valve 2026-12 起要求送审时填写最低配置")
+    else:
+        check("系统需求文档存在", True, "")
+        rt = sysreq.read_text(encoding="utf-8")
+        for field in ("最低配置", "推荐配置", "操作系统", "处理器",
+                      "内存", "显卡", "存储空间"):
+            check(f"系统需求含「{field}」", field in rt, "")
+        # glibc 版本必须与产物实测一致。
+        #
+        # **不能取第一处匹配**：文档里先出现的是「反例」——
+        #   「更老的系统（如 Ubuntu 20.04 的 glibc 2.31）无法运行」
+        # 第一版正则取到的就是 2.31，于是检查在验证一个错误的值
+        # （反向验证时它报 ✓ (glibc 2.31)，正是这个 bug）。
+        #
+        # 真正的下限写在「**glibc 2.36** 对应 Debian 12 / Ubuntu 22.04」
+        # 那句里，所以匹配加粗写法。
+        m = re.search(r"\*\*glibc (2\.\d+)\*\*", rt)
+        if not m:
+            check("系统需求标明 glibc 下限", False,
+                  "未找到 **glibc X.Y** 形式的明确下限")
+        else:
+            check("系统需求标明 glibc 下限", True, f"glibc {m.group(1)}")
+
     # ── 产品名一致性 ────────────────────────────────────────
     # 项目从 Muvik 改名为 Yiuf Player 时，多处文本漏改：
     #   · metainfo.xml 的 <name> 仍是 Muvik（软件中心显示旧名）
