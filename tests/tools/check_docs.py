@@ -494,12 +494,20 @@ def main():
     offenders = []
     for f in sorted((ROOT / "src" / "activity").glob("*.cpp")):
         raw = 0
-        for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+        # **按整个文件处理，而不是逐行**。
+        #
+        # 逐行版本有个误报：i18n::tr 调用跨行书写时，
+        # 正则不能跨行匹配，第二行的中文默认值会被误报。
+        # 先把所有 i18n::tr(...) 连同换行一起抹掉，再逐行找剩余中文。
+        src_text_full = f.read_text(encoding="utf-8", errors="ignore")
+        # DOTALL + 非贪婪，允许参数跨行
+        cleaned_full = _re.sub(r'i18n::tr\((?:[^()]|\([^()]*\))*\)',
+                               "", src_text_full, flags=_re.S)
+        for line in cleaned_full.splitlines():
             s = line.strip()
             if s.startswith("//") or s.startswith("*") or "Logger" in s:
                 continue
-            cleaned = _re.sub(r'i18n::tr\([^)]*\)', "", line)
-            raw += len(_re.findall(r'"[^"]*[\u4e00-\u9fff][^"]*"', cleaned))
+            raw += len(_re.findall(r'"[^"]*[\u4e00-\u9fff][^"]*"', line))
         if raw:
             offenders.append(f"{f.name}({raw})")
     check("activity 层 UI 文字全部走 i18n", not offenders,

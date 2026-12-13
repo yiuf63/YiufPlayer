@@ -396,7 +396,14 @@
     "ab_hint_b": " (press again to set point B)",
     "ab_active": "A-B loop: ",
     "ab_too_short": "Range too short, press again to set point B",
-    "ab_cleared": "A-B loop cleared"
+    "ab_cleared": "A-B loop cleared",
+    "sleep_timer": "Sleep timer",
+    "sleep_off_hint": "Press A to set: 15 / 30 / 45 / 60 / 90 min",
+    "sleep_left": "Remaining: ",
+    "sleep_press_a": " (press A to change)",
+    "sleep_set": "Sleep timer: ",
+    "sleep_off": "Sleep timer off",
+    "sleep_done": "Sleep timer finished, playback paused"
   },
   "plugins": {
     "title": "Plugins",

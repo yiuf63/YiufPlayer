@@ -2471,6 +2471,19 @@ void MPVPlayerView::selectTrack(const std::string& type, int track_id, bool show
     }
 }
 
+void MPVPlayerView::setSleepTimer(int minutes) {
+    if (minutes <= 0) {
+        sleep_timer_.cancel();
+        showHUD("timer", i18n::tr("player.sleep_off", "睡眠定时已关闭"));
+        return;
+    }
+    sleep_timer_.set(minutes, SleepTimer::Mode::PausePlayback);
+    sleep_tick_accum_ = 0;
+    char buf[32];
+    SleepTimer::formatRemaining(sleep_timer_.remaining(), buf, sizeof(buf));
+    showHUD("timer", std::string(i18n::tr("player.sleep_set", "睡眠定时：")) + buf);
+}
+
 std::string MPVPlayerView::cycleABLoop() {
     // 逻辑在 utils/ab_loop.cpp（纯函数、可单测），这里只做文案与时间格式化。
     const ABLoop::Step step = ab_loop_.cycle(current_position_);
@@ -2705,6 +2718,34 @@ void MPVPlayerView::checkMPVEvents() {
                 // 跳转后必须**立刻把 current_position_ 拉回 A**，否则下一帧
                 // 事件到来前若又收到一个 >= B 的旧值，会连续触发 seek，
                 // 表现为进度条抖动、声音断续。
+                // 睡眠定时倒计时。
+                //
+                // **只在播放中累加**：用上一次的位置差，而不是墙钟 ——
+                // 暂停时 current_position_ 不变，差值为 0，自然停止计时。
+                // 这正是「暂停去倒水回来发现定时走完了」的修法。
+                //
+                // 用差值而不是直接拿 current_position_ 当计时：
+                // seek 会造成巨大的正/负跳变，用位置当计时会让定时瞬间
+                // 走完或倒退。差值法里 seek 的影响是一次性的，
+                // 之后恢复正常节奏。
+                if (sleep_timer_.active() && is_playing_) {
+                    const int64_t delta = current_position_ - sleep_tick_accum_;
+                    if (delta > 0 && delta < 5) {
+                        // 单次跳变超过 5 秒视为 seek，不计入
+                        if (sleep_timer_.tick(delta)) {
+                            brls::Logger::info("睡眠定时到点，暂停播放");
+                            mpv_set_property_string(mpv_, "pause", "yes");
+                            sleep_timer_.cancel();
+                            showHUD("timer",
+                                    i18n::tr("player.sleep_done", "睡眠定时到点，已暂停"));
+                        }
+                    }
+                    sleep_tick_accum_ = current_position_;
+                } else if (sleep_timer_.active()) {
+                    // 暂停中：只跟随位置，不累加
+                    sleep_tick_accum_ = current_position_;
+                }
+
                 if (abActive() && current_position_ >= ab_loop_.b()) {
                     const std::string seek_cmd =
                         "seek " + std::to_string(ab_loop_.a()) + " absolute";

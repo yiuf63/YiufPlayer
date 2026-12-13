@@ -396,7 +396,14 @@
     "ab_hint_b": "（再按一次设 B 点）",
     "ab_active": "A-B 循环：",
     "ab_too_short": "区间太短，请再按一次设 B 点",
-    "ab_cleared": "已取消 A-B 循环"
+    "ab_cleared": "已取消 A-B 循环",
+    "sleep_timer": "睡眠定时",
+    "sleep_off_hint": "按 A 设定：15 / 30 / 45 / 60 / 90 分钟",
+    "sleep_left": "剩余 ",
+    "sleep_press_a": "（按 A 切换）",
+    "sleep_set": "睡眠定时：",
+    "sleep_off": "睡眠定时已关闭",
+    "sleep_done": "睡眠定时到点，已暂停"
   },
   "plugins": {
     "title": "插件管理",

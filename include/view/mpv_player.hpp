@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include "utils/sleep_timer.hpp"
 #include "utils/ab_loop.hpp"
 #include "model/media_item.hpp"
 
@@ -112,6 +113,11 @@ public:
     bool abActive() const { return ab_loop_.active(); }
     // 推进状态机，返回给用户的提示文案。
     std::string cycleABLoop();
+
+    // 睡眠定时：设定分钟后自动暂停。minutes=0 表示关闭。
+    void setSleepTimer(int minutes);
+    bool sleepTimerActive() const { return sleep_timer_.active(); }
+    int64_t sleepTimerRemaining() const { return sleep_timer_.remaining(); }
     void selectTrack(const std::string& type, int track_id, bool show_hud = true);
     void setSubtitleDelay(float seconds);
     float getSubtitleDelay() const { return subtitle_delay_; }
@@ -252,6 +258,10 @@ private:
 
     // A-B 循环状态机（纯逻辑在 utils/ab_loop，便于单测）
     ABLoop ab_loop_;
+
+    // 睡眠定时（逻辑在 utils/sleep_timer，可单测）
+    SleepTimer sleep_timer_;
+    int64_t sleep_tick_accum_ = 0;   // 累计未满 1 秒的小数部分
     int64_t pending_resume_position_ = 0; // 断点续播等待 FILE_LOADED 确认加载
     // 字幕轨延迟就位重试计数。
     //

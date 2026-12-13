@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "utils/sleep_timer.hpp"
 #include "view/track_menu.hpp"
 #include "activity/player_activity.hpp"
 #include "utils/playback_history.hpp"
@@ -161,7 +162,7 @@ void PlayerActivity::showPlaylistDialog() {
     {
         const bool active = player_view_ && player_view_->abActive();
         auto* ab = new MediaCell(
-            ui::Icon::Clock,
+            ui::Icon::Playlist,
             i18n::tr("player.ab_loop", "A-B 循环"),
             active ? i18n::tr("player.ab_on", "循环中（按 A 取消或重设）")
                    : i18n::tr("player.ab_off", "按 A 依次设 A 点、B 点；再按取消"));
@@ -173,6 +174,45 @@ void PlayerActivity::showPlaylistDialog() {
             return true;
         });
         list->addView(ab);
+    }
+
+    // 睡眠定时：按一次循环切换档位（关 → 15 → 30 → 45 → 60 → 90 → 关）。
+    //
+    // 用「循环切换」而不是弹出二级菜单：手柄上多一层菜单就多一次操作，
+    // 而档位只有 6 个、都是常见值，循环切换反而更快。
+    {
+        const bool on = player_view_ && player_view_->sleepTimerActive();
+        std::string detail;
+        if (on) {
+            char buf[32];
+            SleepTimer::formatRemaining(player_view_->sleepTimerRemaining(),
+                                        buf, sizeof(buf));
+            detail = std::string(i18n::tr("player.sleep_left", "剩余 ")) + buf +
+                     i18n::tr("player.sleep_press_a", "（按 A 切换）");
+        } else {
+            detail = i18n::tr("player.sleep_off_hint",
+                              "按 A 设定：15 / 30 / 45 / 60 / 90 分钟");
+        }
+        auto* sl = new MediaCell(ui::Icon::Clock,
+                                 i18n::tr("player.sleep_timer", "睡眠定时"), detail);
+        sl->registerClickAction([this](brls::View*) {
+            if (!player_view_) return true;
+            // 当前档位 → 下一档
+            const int64_t left = player_view_->sleepTimerRemaining();
+            int next = 0;
+            if (left > 0) {
+                // 找到当前所在档位（可能已被倒计时改变，取最接近的更大档）
+                for (int preset : SleepTimer::kPresets) {
+                    if (preset > 0 && preset * 60 > left) { next = preset; break; }
+                }
+                if (next == 0) next = 15;   // 已在最后一档 → 回到第一档
+            } else {
+                next = SleepTimer::kPresets[1];   // 未激活 → 第一个档位
+            }
+            player_view_->setSleepTimer(next);
+            return true;
+        });
+        list->addView(sl);
     }
 
     for (size_t i = 0; i < playlist_.size(); ++i) {
