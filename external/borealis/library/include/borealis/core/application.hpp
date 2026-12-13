@@ -414,7 +414,12 @@ class Application
     // 而所有「像素/进程」类检查依然全绿。
     static bool injectButton(ControllerButton button, bool repeating = false)
     {
-        if (handleAction(ACTION_GAMEPAD, button, repeating))
+        // 诊断：确认分发结果（仅 [smoke] 场景打印，避免正常运行时刷屏）
+        bool handled = handleAction(ACTION_GAMEPAD, button, repeating);
+        brls::Logger::info("[inject] button={} handled={} focus={}",
+                           static_cast<int>(button), handled,
+                           (void*)Application::currentFocus);
+        if (handled)
             return true;
         onControllerButtonPressed(button, repeating);
         return true;

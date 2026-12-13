@@ -1279,6 +1279,7 @@ brls::View* FileBrowserActivity::createLibraryView() {
     library_scroller_->setContentView(library_list_);
     library_root_->addView(library_scroller_);
     root->content_ = library_list_;   // 默认焦点指向内容区第一个卡片
+    library_root_for_test_ = root;
 
     // 首次进入时若无缓存则触发一次扫描。
     //
@@ -3370,6 +3371,17 @@ void FileBrowserActivity::renderRecentContent() {
             if (!alive->load()) return;
             renderRecentContent();
         });
+    }
+}
+
+void FileBrowserActivity::resetFocusForTest() {
+    // 必须问 LibraryRootBox（它才是内容区的根，getDefaultFocus 里
+    // 有「跳过工具按钮、优先给内容卡」的规则）。
+    // 问 library_list_（DynamicBox 包装）拿到的不是同一套规则 ——
+    // 实测那样改完冒烟仍然失败。
+    if (!library_root_for_test_) return;
+    if (auto* v = library_root_for_test_->getDefaultFocus()) {
+        brls::Application::giveFocus(v);
     }
 }
 

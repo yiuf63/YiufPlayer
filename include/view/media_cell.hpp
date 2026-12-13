@@ -49,6 +49,8 @@ public:
     // 重建后按「第几项」恢复焦点是不可靠的 —— 同一序号可能已经是另一部片子。
     // 记身份才能在重建后回到同一个条目（fixture: restore-focus-by-item）。
     void setIdentity(std::string id) { identity_ = std::move(id); }
+    // 供诊断/测试读取身份（哪一条媒体）。
+    const std::string& getIdentity() const { return identity_; }
     const std::string& identity() const { return identity_; }
     // 目录 / 需要进入下一层的条目显示右箭头
     void setChevron(bool show);

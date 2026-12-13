@@ -635,23 +635,44 @@ def check_subtitle(tmpdir, media):
     if files3:
         a3 = load_ppm(files3[0])
         g3 = a3.mean(axis=2)
-        hh = g3.shape[0]
-        # 字幕：高亮白字（>200）。主控按钮：圆形亮块（>90 但要避开纯白）
+        hh, ww = g3.shape
+        # **找「字幕行」必须区分文字与控件图标。**
+        #
+        # 第一版判据是「某行白色像素 >30 就当字幕行」，结果把 OSD 控制栏
+        # 里的一排白色图标（⏮ ⏸ ⏭ 音量 字幕 等）当成了字幕 ——
+        # 那些图标横向分散在 x=513~1211，加起来正好 45 个白像素。
+        # 于是这条检查在「字幕根本没显示」时会误报重叠。
+        #
+        # 字幕的形态特征：**集中在中部的一段连续文字**，横向跨度小，
+        # 而且下方紧邻还有一行（多行字幕）。用「白像素的横向连续性」
+        # 区分：取最长连续白色段占行宽的比例。
+        def longest_run(row_mask):
+            best = cur = 0
+            for v in row_mask:
+                cur = cur + 1 if v else 0
+                best = max(best, cur)
+            return best
+
         rows = []
         for y in range(int(hh * 0.50), hh):
-            white_n = int((g3[y] > 200).sum())
-            if white_n > 30:
+            m = g3[y] > 200
+            n = int(m.sum())
+            if n < 20:
+                continue
+            run = longest_run(m)
+            # 字幕：有连续白段（字形笔画），且不是整行铺开的图标
+            if run >= 6 and n < ww * 0.35:
                 rows.append(y)
+
         if rows:
-            # 字幕行的上边界必须高于控制栏区域
             sub_top = min(rows)
-            # 主控块上沿：按钮中心 h-126（逻辑像素），按比例换算到实际高
             scale = hh / 720.0
             ctrl_top = hh - 158 * scale
             record("字幕", "字幕不压在主控按钮上", sub_top < ctrl_top,
                    f"字幕顶 {sub_top} vs 按钮上沿 {ctrl_top:.0f}")
         else:
-            record("字幕", "开 OSD 时仍能看到字幕", False, "未找到字幕行")
+            record("字幕", "开 OSD 时仍能看到字幕", False,
+                   "未找到成块的字幕文字行")
 
 
 def check_audio(tmpdir, media):
@@ -1545,7 +1566,14 @@ def check_functional(tmpdir, media):
     muvik_cfg.mkdir(parents=True, exist_ok=True)
     if media and "series_dir" in media:
         with open(muvik_cfg / "libraries.dat", "w") as f:
-            f.write(f"{media['series_dir']}|测试剧集|1|1700000000\n")
+            # **末尾的 `|` 不能少。**
+            #
+            # libraries.dat 每行是 5 个字段：
+            #     path|display_name|recursive|added_at|scraper_binding
+            # 少了最后的 `|` 就只有 4 段，解析器认为该行不完整而丢弃 ——
+            # 媒体库变空，冒烟测试里「按 A 进入文件夹 / 压入播放页」
+            # 必然失败，看起来像产品坏了，实际是测试自己把库写坏了。
+            f.write(f"{media['series_dir']}|测试剧集|1|1700000000|\n")
 
     env = {
         "MUVIK_SMOKE": "1",

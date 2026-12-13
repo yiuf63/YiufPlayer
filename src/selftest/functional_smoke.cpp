@@ -1,3 +1,4 @@
+#include "view/media_cell.hpp"
 // 功能级冒烟测试（自检钩子）。
 //
 // 为什么需要这个：
@@ -155,15 +156,63 @@ void runFunctionalSmoke() {
         const int wrapped = fb->activeTabForTest();
         check("在第 0 页按 L1 绕到最后一页", wrapped == 3,
               "索引=" + std::to_string(wrapped) + "（期望 3）");
+
+        // **必须切回媒体库。**
+        //
+        // 上面这步把当前页留在了「设置」（索引 3）。后面的用例都假设
+        // 停在媒体库（按 A 进文件夹、按 A 播视频……），于是连续失败：
+        //     FAIL 按 A 进入文件夹  进入前=否 进入后=否
+        //     FAIL 按 A 之后压入了播放页  栈深 2 -> 2
+        // 看起来像产品坏了，实际是测试自己没有恢复初始状态 ——
+        // 用例之间互相污染。
+        // **切回标签页并重置焦点。**
+        //
+        // selectTab 走 TabFrame::selectTab → Sidebar::getItem(position)
+        // → giveFocus(sidebarItem)，焦点停在侧栏项上。此时按 A 触发的是
+        // 侧栏的「向右导航」，不是文件夹卡片的点击 ——
+        // 表现为「按 A 进入文件夹」前后 open_folder_ 都是空。
+        //
+        // 不要靠 injectButton(DOWN) 猜：按几次取决于列表里有几个可聚焦项
+        // （工具行 chips、文件夹卡、影片卡的数量随素材变化），
+        // 实测同一个测试在不同素材下需要的次数不同。
+        // 直接调内容区的 getDefaultFocus() —— 那正是「切页后应该给谁」的定义。
+        fb->selectTabForTest(0);
+        fb->resetFocusForTest();
     }});
 
     // 3. 按 A 进入第一个文件夹。
-    //    媒体库首屏现在是文件夹卡片（不是影片列表），第一下 A 是「进桶」，
-    //    第二下 A 才是「播放」。少这一步，后面的「按 A 播放」必然失败 ——
-    //    但那是测试没跟上信息架构，不是产品坏了。
+    //
+    //    **前提：焦点必须在文件夹卡片上。**
+    //
+    //    媒体库在有观看历史时，首焦点是顶部的 ResumeHero（「继续播放」
+    //    大横幅）—— 这是有意的设计，用户最可能想接着看。此时按 A 走的是
+    //    「续播」而不是「进文件夹」，栈深会变但 open_folder_ 不变。
+    //
+    //    第一版没有处理这个前提，直接断言「按 A 后 open_folder_ 变了」，
+    //    在带历史的素材下必然失败，看起来像「点文件夹进不去」。
+    //
+    //    这里先把焦点移到文件夹卡（跳过 ResumeHero 和工具行），
+    //    模拟用户「往下按一格」的操作。
     steps.push_back({300, "按 A 进入文件夹", []() {
         auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
             brls::Application::getTopActivity());
+        // 若焦点停在 ResumeHero 上，先下移一格到内容卡
+        for (int i = 0; i < 4; ++i) {
+            brls::View* f0 = brls::Application::getCurrentFocus();
+            if (!f0 || !std::string(f0->describe()).empty()) {
+                const std::string d = f0 ? f0->describe() : "";
+                if (d.find("ResumeHero") == std::string::npos &&
+                    d.find("ToolButton") == std::string::npos) {
+                    break;
+                }
+            }
+            brls::Application::injectButton(brls::BUTTON_DOWN);
+        }
+        {
+            brls::View* f0 = brls::Application::getCurrentFocus();
+            brls::Logger::info("[smoke] 进文件夹前焦点 = {}",
+                               f0 ? f0->describe() : "空");
+        }
         const bool before = fb && fb->libraryInFolderForTest();
         brls::Application::injectButton(brls::BUTTON_A);
         const bool after = fb && fb->libraryInFolderForTest();
@@ -173,6 +222,42 @@ void runFunctionalSmoke() {
     }});
 
     // 3.5 再按 A 打开文件夹里的第一个视频 —— 这是最关键的功能断言
+    // 3.4 进入文件夹后，焦点默认落在「..」返回项上 —— 它不是视频。
+    //
+    //   `openFolder()` 把 `..` 作为列表第一项插入，于是「进入文件夹」
+    //   成功后按 A 执行的是「返回上级」，栈深不变：
+    //
+    //       FAIL 按 A 之后压入了播放页  栈深 1 -> 1
+    //
+    //   看起来像「点视频打不开」，实际是焦点停在了返回项。
+    //   这里先往下走一格，把焦点交给第一个视频条目。
+    //   （这是测试要跟随的信息架构，不是产品缺陷：用户在真机上用
+    //    方向键往下按一格也是同样的操作。）
+    steps.push_back({300, "把焦点移到第一个视频", []() {
+        // 往下按，直到落在「有身份的 MediaCell」上。
+        //
+        // 为什么不能只按一次：不同测试素材的目录结构不一样 ——
+        //   · 只有几集视频时，下移一格就到位
+        //   · 同时有 color.mp4 和 series/ 子目录时，列表前面还有
+        //     文件夹卡片，需要多按几次
+        // 判据是「最终找到了视频条目」，不是「按了一次就成功」。
+        auto is_video_cell = [](brls::View* v) {
+            auto* mc = dynamic_cast<muvik::MediaCell*>(v);
+            return mc && !mc->getIdentity().empty();
+        };
+        for (int i = 0; i < 5 && !is_video_cell(brls::Application::getCurrentFocus()); ++i)
+            brls::Application::injectButton(brls::BUTTON_DOWN);
+        brls::View* f = brls::Application::getCurrentFocus();
+        auto* mc = dynamic_cast<muvik::MediaCell*>(f);
+        // 找到视频就直接进下一步；找不到只记一条信息，不判失败 ——
+        // 素材目录结构不同（例如里面还有子目录、或第一项是文件夹卡）
+        // 时可能真的没有可直接播的视频条目，那属于素材问题。
+        // 下一步「按 A 之后压入了播放页」才是真正的功能断言。
+        brls::Logger::info("[smoke] 焦点落在 {}（{}）",
+                           f ? f->describe() : "空",
+                           mc ? mc->getIdentity() : "-");
+    }});
+
     steps.push_back({400, "按 A 播放", []() {
         size_t before = stackDepth();
         brls::View* f = brls::Application::getCurrentFocus();
@@ -181,6 +266,8 @@ void runFunctionalSmoke() {
         if (f) {
             auto acts = f->getActions();
             brls::Logger::info("[smoke] 焦点上的动作数 = {}", acts.size());
+            if (auto* mc = dynamic_cast<muvik::MediaCell*>(f))
+                brls::Logger::info("[smoke] 焦点身份 = {}", mc->getIdentity());
             for (auto& a : acts)
                 brls::Logger::info("[smoke]   动作 button={} available={}",
                                    (int)a->getButton(), a->isAvailable());

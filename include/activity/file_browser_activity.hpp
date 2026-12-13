@@ -50,6 +50,18 @@ public:
     // 这是一个真实缺陷：内容区切了，标签栏还停留在第一项。
     int tabBarActiveForTest() const;
 
+    // 让内容区重新取一次默认焦点。
+    //
+    // 测试里切完标签页后，焦点停在侧栏项上，此时按 A 触发的是
+    // 侧栏的「向右导航」而不是点内容卡。靠 injectButton(DOWN) 猜次数
+    // 不可靠 —— 按几次取决于列表里有几个可聚焦项（chips / 文件夹卡 /
+    // 影片卡），不同素材下不一样。直接调 getDefaultFocus() 才是
+    // 「切页后应该给谁」的唯一定义。
+    void resetFocusForTest();
+
+    // LibraryRootBox 是内部类型，测试只持有裸指针，仅用于取默认焦点。
+    brls::Box* library_root_for_test_ = nullptr;
+
     // 供自动化测试：媒体库是否停在某个文件夹里（false = 文件夹总览）
     bool libraryInFolderForTest() const { return !open_folder_.empty(); }
 
