@@ -354,6 +354,30 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 支持语言与翻译完整性 ────────────────────────────────
+    # Steam 商店页要填「支持的语言（界面/字幕）」。判断依据必须与代码
+    # 实际支持的一致 —— 资源目录存在不代表语言可用。
+    #
+    # 真实情况：resources/i18n/ 下曾有 fr / ru 两个目录（初始提交就带着），
+    # 里面只有框架的 brls.json，**没有应用自己的 muvik.json**。
+    # 如果按「目录存在」来判断，就会在商店页填上法语/俄语支持，
+    # 而实际打开后界面仍是中文/英文 —— 那属于「描述与实际不符」。
+    print("\n── 支持语言 ──")
+    loc_root = ROOT / "resources" / "i18n"
+    if loc_root.exists():
+        langs = sorted(d.name for d in loc_root.iterdir() if d.is_dir())
+        for lang in langs:
+            main_json = loc_root / lang / "muvik.json"
+            check(f"{lang} 有应用翻译文件", main_json.exists(),
+                  "" if main_json.exists()
+                  else "只有框架翻译；商店页不应声明支持该语言")
+        # 代码里写死的两种语言必须都有目录
+        src_all = read_all_sources()
+        for code in ("zh-Hans", "en-US"):
+            if f'"{code}"' in src_all:
+                check(f"代码支持的 {code} 有翻译目录",
+                      (loc_root / code).is_dir(), "")
+
     # ── 商店系统需求 ────────────────────────────────────────
     # Valve 2026-12 起把「最低配置」改为送审必填。文档写了不代表写对：
     # 这里核对它引用的关键数字与实际产物一致，避免发布时填了一个
