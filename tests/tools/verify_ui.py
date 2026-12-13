@@ -1928,6 +1928,97 @@ def check_player_extras(tmpdir, media):
             record("增强", "字幕样式改变画面", False, "抓帧失败")
 
 
+def check_scrape_display(tmpdir, media):
+    """刮削元数据真的显示在视频库列表里。
+
+    为什么单独一组：`check_search` 是**手写 metadata.dat** 再读，
+    测的是「读文件 → 显示」；而 `MUVIK_SEED_META` 走的是
+    `MetadataStore::put()` + `save()` 那条**程序自己写**的路径。
+    两条路径不同：写坏了的话前者仍然会过。
+
+    实测（2026-12-14）界面显示：
+        Interstellar.2014
+        2014 - 169 分钟          ★8.7
+    三处都来自元数据，缺任何一个都说明这条链路断了。
+    """
+    section("刮削展示")
+    import re as _re
+    if not media:
+        record("刮削", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+
+    cfg = Path(tmpdir) / "cfg_scrape"
+    app_cfg = cfg / "yiufplayer"
+    app_cfg.mkdir(parents=True, exist_ok=True)
+    lib_dir = Path(tmpdir) / "scrape_media"
+    lib_dir.mkdir(parents=True, exist_ok=True)
+    target = lib_dir / "Interstellar.2014.mp4"
+    src = media.get("color")
+    if src and not target.exists():
+        shutil.copy(str(src), str(target))
+
+    (app_cfg / "libraries.dat").write_text(
+        f"{lib_dir}|刮削测试|1|1700000000\n")
+
+    out = Path(tmpdir) / "scrape.ppm"
+    rc, log = run_player({
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_SEED_META": str(target),
+        "MUVIK_START_TAB": "0",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB": str(out),
+        "MUVIK_FRAMEGRAB_AT_MS": "3500",
+    }, timeout=60)
+    record("刮削", "预置元数据成功", "已预置元数据" in log, "")
+    # 落盘也是链路的一部分：界面能显示但存不下来，重启就丢
+    md = app_cfg / "metadata.dat"
+    record("刮削", "元数据已落盘", md.exists() and md.stat().st_size > 50,
+           f"{md.stat().st_size if md.exists() else 0} 字节")
+
+    if not out.exists():
+        record("刮削", "抓帧成功", False, "")
+        return
+    import numpy as np
+    a = load_ppm(str(out))
+    g = a.mean(axis=2)
+    # 列表区域应当有文字（标题/年份/评分都是亮像素）
+    h, w = g.shape
+    band = g[int(h * 0.60):int(h * 0.78), int(w * 0.15):int(w * 0.75)]
+    ink = int((band > 150).sum())
+    record("刮削", "列表项有文字内容", ink > 300, f"亮像素 {ink}")
+
+    # **判据用日志，不用像素。**
+    #
+    # 先说为什么不用像素：空库页面显示「欢迎使用 Yiuf Player」引导文案，
+    # 它的亮像素比一个列表项还多（实测 5382 vs 3291）。任何
+    # 「列表区亮像素更多」的判据都会得出「有数据反而不如没数据」。
+    # 我还试过「行内两段文字之间要有长空白」，结果空库是 238px、
+    # 有数据是 240px —— 判据在两种情况下都成立，等于没判。
+    # （这两次都是加了对照组才发现的。）
+    #
+    # 正确做法：让程序把「元数据被界面消费」这件事输出出来。
+    # `fillDisplayTitles()` 现在会打
+    #     [META] N / M 个条目已套用刮削标题
+    # 这是外部可直接断言的证据。
+    m = _re.search(r"\[META\] (\d+) / (\d+) 个条目已套用刮削标题", log)
+    if m:
+        record("刮削", "元数据被界面套用", int(m.group(1)) >= 1,
+               f"{m.group(1)} / {m.group(2)} 个条目")
+    else:
+        record("刮削", "元数据被界面套用", False, "日志里没有 [META] 行")
+
+    # 对照组：没有预置元数据时，这行日志不应出现。
+    cfg2 = Path(tmpdir) / "cfg_scrape_base"
+    (cfg2 / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    rc2, log2 = run_player({
+        "XDG_CONFIG_HOME": str(cfg2),
+        "MUVIK_START_TAB": "0",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "scrape_base.ppm"),
+        "MUVIK_FRAMEGRAB_AT_MS": "3500",
+    }, timeout=60)
+    record("刮削", "无元数据时不打印该日志（对照）",
+           "[META]" not in log2, "")
 CHECKS = {
     "font": check_font,
     "osd": check_osd,
@@ -1952,6 +2043,7 @@ CHECKS = {
     "dialog": check_dialog,
     "plugin": check_plugin,
     "player_extras": check_player_extras,
+    "scrape": check_scrape_display,
 }
 
 

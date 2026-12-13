@@ -269,18 +269,30 @@ float rowItemPercent(int count_in_row) {
 // 保持 display_title 为空，displayTitle() 会退回文件名。
 void fillDisplayTitles(std::vector<MediaLibrary::Group>& groups) {
     auto& store = MetadataStore::getInstance();
-    auto fill = [&store](std::vector<MediaItem>& items) {
+    int filled = 0;      // 打上刮削标题的条目数
+    int total = 0;       // 遍历到的条目总数
+    auto fill = [&store, &filled, &total](std::vector<MediaItem>& items) {
         for (auto& it : items) {
+            ++total;
             if (!it.display_title.empty()) continue;
             auto meta = store.get(it.path);
             if (meta && !meta->title.empty()) {
                 it.display_title = meta->title;
+                ++filled;
             }
         }
     };
     for (auto& g : groups) {
         fill(g.videos);
         fill(g.audios);
+    }
+    // 这条日志是**可观测性**，不是调试残留：
+    // 「元数据存在」和「元数据被界面消费」是两件事，后者此前无法从外部
+    // 验证 —— verify_ui 只能靠像素猜，而空库的引导文案像素更多，
+    // 判据会得出相反结论。有了这行就能直接断言「N 个条目用上了刮削标题」。
+    if (filled > 0) {
+        brls::Logger::info("[META] {} / {} 个条目已套用刮削标题",
+                           filled, total);
     }
 }
 
