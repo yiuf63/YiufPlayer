@@ -922,6 +922,55 @@ def main():
     #   · HTTP User-Agent "Muvik/1.0"（外发请求会暴露旧名）
     #
     # 允许保留的只有明确标注为兼容/历史的旧名回退路径。
+    # ── 使用指南的按键表必须与代码注册的按键一致 ────────────────
+    #
+    # 这是用户照着操作的唯一依据。之前只查了「方向键步长」「LB/RB 秒数」
+    # 几个数值，**没有校验「这个键是否真的绑了这个功能」**。
+    #
+    # 判据：文档表格里每一行的按键名 → 代码里必须存在对应的
+    # registerAction；反向也要查 —— 代码注册了但文档没写的键，
+    # 用户永远不会知道。
+    print("\n── 播放器按键表 ──")
+    guide = ROOT / "docs" / "使用指南.md"
+    mpv_src = ROOT / "src" / "view" / "mpv_player.cpp"
+    if guide.exists() and mpv_src.exists():
+        gt = guide.read_text(encoding="utf-8", errors="ignore")
+        ms = mpv_src.read_text(encoding="utf-8", errors="ignore")
+        # 抽「播放视频时」那一节
+        m_sec = _re.search(r"### 播放视频时(.*?)(?:\n### |\n## )", gt, _re.S)
+        sec = m_sec.group(1) if m_sec else ""
+        # 文档按键名 → 代码按钮枚举
+        KEYMAP = {
+            "A": "BUTTON_A", "B": "BUTTON_B", "X": "BUTTON_X",
+            "Y": "BUTTON_Y", "START": "BUTTON_START",
+            "十字键 ← / →": "BUTTON_LEFT",
+            "十字键 ↑": "BUTTON_UP",
+            "十字键 ↓": "BUTTON_DOWN",
+            "LT / RT": "BUTTON_LT",
+            "LB / RB": "BUTTON_LB",
+            "R3（按下右摇杆）": "BUTTON_RSB",
+            "L3（按下左摇杆）": "BUTTON_LSB",
+        }
+        documented = set()
+        for doc_key, ename in KEYMAP.items():
+            if f"**{doc_key}**" in sec:
+                documented.add(ename)
+                check(f"按键表：{doc_key} 在代码里有绑定",
+                      ename in ms, f"未找到 {ename} 的 registerAction")
+        # 反向：代码里注册的按键，文档是否都写了
+        registered = set(_re.findall(
+            r"ControllerButton::(BUTTON_[A-Z]+)", ms))
+        # NAV/NONE 是框架内部用的方向导航，不属于用户按键
+        # 成对出现的按键：文档用「← / →」「LB / RB」「LT / RT」合并写，
+        # 但代码里是两个独立绑定。这里把右半边的名字也认作文档已覆盖，
+        # 否则会误报「文档漏写 BUTTON_RIGHT / BUTTON_RB / BUTTON_RT」。
+        PAIRED_RIGHT = {"BUTTON_RIGHT", "BUTTON_RB", "BUTTON_RT"}
+        registered -= {"BUTTON_NAV", "BUTTON_NONE"}
+        registered -= PAIRED_RIGHT
+        undocumented = registered - documented
+        check("代码注册的按键都在文档里", not undocumented,
+              f"文档漏写：{sorted(undocumented)}" if undocumented else "")
+
     # ── 审核文档里写的素材数量必须与实际文件数一致 ──────────────
     #
     # 实测踩到：文档写「8 张 capsule + 8 张截图」，实际截图已经是 12 张
