@@ -59,6 +59,15 @@ def _stdbuf_prefix():
     return []
 
 
+# 跳过哨兵：既不算通过也不算失败。
+#
+# 原来只有 True/False 两种状态，而「没跑」的检查干脆不进 RESULTS ——
+# 于是 `--no-launch` 时「安装后启动」整节消失，汇总照样打印
+# 「全部通过（27 项）」，读者无法知道有 4 项根本没验。
+# 「没测」必须是可见的状态，不能隐没在分母里。
+SKIP = None
+
+
 def check(name, ok, detail=""):
     RESULTS.append((name, ok, detail))
 
@@ -74,6 +83,11 @@ def png_size(path):
         raise ValueError("不是 PNG")
     w, h = struct.unpack(">II", head[16:24])
     return w, h
+
+
+# 构建产物路径，供许可证审计使用。
+# install_to() 用临时构建目录，路径不固定，必须传出来。
+BUILT_BIN = None
 
 
 def install_to(prefix):
@@ -98,8 +112,18 @@ def install_to(prefix):
         #   file INSTALL cannot find ".../build/yiufplayer"
         # 而这条检查从没在 Linux CI 上跑过，所以一直没暴露。
         #
-        # 构建目录用 build-release-check，避免覆盖开发者的 build/。
-        bdir = "build-release-check"
+        # **构建目录每次用独立临时目录。**
+        #
+        # 原来固定用 build-release-check/。在 Docker 容器里（源目录
+        # 挂载为 /src）跑过一次之后，CMakeCache 里记的是 /src，
+        # 回到本机再跑就报：
+        #   CMake Error: The source ".../deck-player/CMakeLists.txt"
+        #   does not match the source "/src/CMakeLists.txt"
+        # 而这看起来像「安装规则写错了」，实际是上一次运行的残留。
+        #
+        # 用 mkdtemp 后每次都是干净目录，跨环境、跨次运行都不受影响。
+        bdir = tempfile.mkdtemp(prefix="yiufplayer-release-check-")
+        _bdir_cleanup = bdir   # 供 finally 清理
         r = subprocess.run(
             ["cmake", "-B", bdir, "-DCMAKE_BUILD_TYPE=Release"],
             cwd=str(ROOT), capture_output=True, text=True, timeout=900)
@@ -119,9 +143,13 @@ def install_to(prefix):
         r = subprocess.run(["cmake", "--install", bdir, "--prefix", str(prefix)],
                            cwd=str(ROOT), capture_output=True, text=True,
                            timeout=600)
+        global BUILT_BIN
+        BUILT_BIN = Path(bdir) / "yiufplayer"
         return r.returncode == 0, r.stdout + r.stderr
     finally:
         cm.write_text(backup, encoding="utf-8")
+        # 清理临时构建目录（几百 MB，不能留着）
+        shutil.rmtree(bdir, ignore_errors=True)
 
 
 def main():
@@ -302,7 +330,14 @@ def main():
         # 把整个 job 拖到 15 分钟超时被取消。启动真实窗口需要
         # 窗口系统，headless 下测不了 —— 跳过并明确标注，不要
         # 让「环境不支持」看起来像「代码坏了」。
-        print("    跳过：--no-launch（无窗口系统环境）")
+        # **必须记成 SKIP，不能只是打印一行。**
+        #
+        # 原来这里只 print 一句，不进 RESULTS —— 于是汇总照样说
+        # 「全部通过（27 项）」，读者完全看不出这 4 项根本没验。
+        # 「没测」要在分母和结论里都可见。
+        for n in ("从安装目录启动成功", "启动时定位到安装路径的资源",
+                  "抓帧成功（界面确实渲染）"):
+            check(n, SKIP, "未运行（--no-launch：无窗口系统环境）")
     elif sys.platform == "darwin":
         # 用抓帧让程序自行退出，避免依赖窗口管理器
         grab = prefix / "smoke.ppm"
@@ -366,7 +401,10 @@ def main():
             # 而本脚本构建到 build-release-check/。不传就会审计一个
             # 不存在的文件，报「✗ 许可证审计可执行 (…/build/yiufplayer)」——
             # 看起来像产物不可分发，实际是路径没对上。
-            abin = ROOT / "build-release-check" / "yiufplayer"
+            # 构建目录是临时目录，路径由 install_to 传出。
+            # 原来写死 ROOT/"build-release-check"，改成临时目录后
+            # 那三个许可证检查全部指向不存在的文件而判失败。
+            abin = BUILT_BIN if BUILT_BIN else (ROOT / "build" / "yiufplayer")
             r = subprocess.run([sys.executable, str(audit), "--binary", str(abin)],
                                capture_output=True, text=True, timeout=180)
             # **先剥掉 ANSI 颜色码。**
@@ -427,11 +465,23 @@ def main():
 
     # ── 汇总 ────────────────────────────────────────────────
     print("\n" + "─" * 60)
-    failed = [r for r in RESULTS if not r[1]]
+    # SKIP 是 None，`not None` 为真 —— 必须用 `is False`，
+    # 否则「跳过」会被算成「失败」。
+    failed = [r for r in RESULTS if r[1] is False]
+    skipped = [r for r in RESULTS if r[1] is SKIP]
     for name, ok, detail in RESULTS:
-        mark = "\033[32m✓\033[0m" if ok else "\033[31m✗\033[0m"
+        if ok is SKIP:
+            mark = "\033[33m○\033[0m"
+        elif ok:
+            mark = "\033[32m✓\033[0m"
+        else:
+            mark = "\033[31m✗\033[0m"
         print(f" {mark} {name}" + (f"  \033[90m({detail})\033[0m" if detail else ""))
     print("─" * 60)
+    if skipped:
+        print(f"\033[33m跳过 {len(skipped)} 项（不代表通过）：\033[0m")
+        for name, _ok, detail in skipped:
+            print(f"  - {name}  {detail}")
 
     if not args.keep:
         shutil.rmtree(prefix, ignore_errors=True)
@@ -441,7 +491,13 @@ def main():
     if failed:
         print(f"\033[31m发布前检查未通过：{len(failed)} / {len(RESULTS)}\033[0m")
         return 1
-    print(f"\033[32m发布前检查全部通过（{len(RESULTS)} 项）\033[0m")
+    passed = len([r for r in RESULTS if r[1] is True])
+    if passed == 0:
+        print(f"\033[33m没有任何检查真正执行（跳过 {len(skipped)} 项）\033[0m")
+        print("  这不算通过：环境缺失时请先补齐依赖再跑。")
+        return 2
+    tail = f"，跳过 {len(skipped)}" if skipped else ""
+    print(f"\033[32m发布前检查全部通过（{passed} 项{tail}）\033[0m")
     return 0
 
 

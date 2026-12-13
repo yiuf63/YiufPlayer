@@ -76,6 +76,8 @@ def main():
     import numpy as np
 
     ok = True
+    n_caps = 0
+    n_shots = 0
     print("── 宣传图 ──")
     for name, (w, h) in CAPSULE_SPEC.items():
         p = CAPS / name
@@ -132,6 +134,7 @@ def main():
             pass
 
         print(f" ✓ {name:24s} {w}x{h}")
+        n_caps += 1
         del im, a
 
     print("\n── 截图 ──")
@@ -162,11 +165,13 @@ def main():
             ok = False
         else:
             print(f" ✓ {p.name:26s} {im.size} std={a.std():.0f}")
+            n_shots += 1
         del a, im
 
     print()
     if ok:
-        print("商店素材检查通过")
+        print(f"商店素材检查通过（宣传图 {n_caps}/{len(CAPSULE_SPEC)}，"
+              f"截图 {n_shots} 张）")
         return 0
     print("商店素材检查未通过")
     return 1
