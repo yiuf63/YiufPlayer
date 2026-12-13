@@ -15,6 +15,8 @@
 #include "theme/muvik_theme.hpp"
 #include "selftest/functional_smoke.hpp"
 #include "utils/frame_grabber.hpp"
+#include "activity/series_activity.hpp"
+#include "model/series_detector.hpp"
 #include "utils/scanner.hpp"
 #include "activity/player_activity.hpp"
 #include "activity/plugin_manager_activity.hpp"
@@ -328,6 +330,25 @@ int main(int argc, char* argv[]) {
                 brls::Application::pushActivity(act);
                 break;
             }
+        }
+    } else if (std::getenv("MUVIK_OPEN_SERIES")) {
+        // 直接打开剧集详情页，便于截图与自动化验证。
+        //
+        // 为什么要专用钩子：剧集页是二级页面（媒体库 → 文件夹 → 剧集页），
+        // 靠点击到达需要精确的坐标与次数，很容易点到别的东西
+        //（实测两次点击都落到了播放页）。这里直接构造 SeriesGroup。
+        brls::Application::pushActivity(new muvik::FileBrowserActivity());
+        std::string root = std::getenv("MUVIK_OPEN_SERIES");
+        auto items = muvik::MediaScanner::getInstance().listDirectory(root);
+        auto det = muvik::SeriesDetector::detect(items);
+        if (!det.series.empty()) {
+            brls::Application::pushActivity(
+                new muvik::SeriesActivity(det.series.front()));
+            brls::Logger::info("已直接打开剧集页: {}（{} 集）",
+                               det.series.front().title,
+                               det.series.front().episodes.size());
+        } else {
+            brls::Logger::warning("MUVIK_OPEN_SERIES：目录里没有识别到剧集: {}", root);
         }
     } else if (std::getenv("MUVIK_OPEN_PLUGINS")) {
         // 直接打开插件管理页，便于自动化验证其渲染

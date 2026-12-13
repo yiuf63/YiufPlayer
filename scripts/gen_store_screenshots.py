@@ -91,8 +91,14 @@ def main():
     tmp.mkdir(parents=True)
     cfg = tmp / "config" / "yiufplayer"
     cfg.mkdir(parents=True)
+    # 两个媒体库：一个放普通视频，一个放剧集目录。
+    # 剧集必须单独一个库，否则剧集聚合条目会被普通视频淹没。
+    # **顺序有意义**：CLICK_FIRST_VIDEO 点的是列表第一项。
+    # 剧集库放前面，08 号截图才会落到剧集页而不是普通播放页。
     (cfg / "libraries.dat").write_text(
-        f"{tmp}/media|演示媒体|1|1700000000|\n", encoding="utf-8")
+        f"{tmp}/ShowBreaker|剧集演示|1|1700000000|\n"
+        f"{tmp}/media|演示媒体|1|1700000000|\n",
+        encoding="utf-8")
 
     media_dir = Path(args.media) if args.media else tmp / "media"
 
@@ -189,6 +195,12 @@ def main():
         # 插件管理页 —— JS 沙箱 + 视频源 + 刮削是差异化能力，
         # 空列表截图等于没展示，所以脚本会先预装 examples/ 下的示例插件。
         ("07-plugins",         {"MUVIK_OPEN_PLUGINS": "1"}, 3500, None),
+        # 剧集详情页。用专用钩子直接打开，不靠点击 ——
+        # 剧集是二级页面（媒体库 → 文件夹 → 剧集页），两次点击的落点
+        # 很容易偏到播放页（实测两次都进了播放器）。钩子构造
+        # SeriesGroup 后直接 push，稳定且只走一条路径。
+        ("08-series",          {"MUVIK_OPEN_SERIES": str(tmp / "ShowBreaker")},
+                               4000, None),
     ]
 
     made = []
@@ -261,6 +273,21 @@ def make_sample_media(d):
         "00:00:08,000 --> 00:00:12,000\n"
         "Plays your own library\n",
         encoding="utf-8")
+
+    # **剧集素材**：同一目录下 3 集，SeriesDetector 会自动聚合成一部剧。
+    # 放在独立子目录里，剧名取目录名（这是 Kodi 规则的既定行为）。
+    series_dir = d.parent / "ShowBreaker"
+    series_dir.mkdir(exist_ok=True)
+    for i in (1, 2, 3):
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+             "-i", (f"gradients=size=960x540:rate=24"
+                    f":c0=0x102a3a:c1=0x4a8fb5:c2=0x1b4a63:n=3"
+                    f":speed=0.0{i + 4}:duration=8"),
+             "-vf", "vignette=PI/6",
+             "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+             str(series_dir / f"ShowBreaker.S01E{i:02d}.mp4")],
+            check=True, stdin=subprocess.DEVNULL)
 
     # 第二个素材：让媒体库有多条内容，截图不至于太空
     subprocess.run(

@@ -551,7 +551,7 @@ brls::View* FileBrowserActivity::createContentView() {
                 // 不是打开播放页 —— 用同一比例 0.28 会正好压在它上面
                 //（实测命中 ResumeHero 1090x192）。往下挪到「全部媒体」
                 // 那一行的影片卡片上，才是真正的「打开这个视频」。
-                const brls::Point tap_pt(vw * 0.30f, vh * 0.75f);
+                const brls::Point tap_pt(vw * 0.30f, vh * 0.38f);
                 brls::View* target = root->hitTest(tap_pt);
                 if (!target) { brls::Logger::warning("hitTest 没有命中任何控件"); return; }
                 brls::Logger::info("自检：命中 {}（{}x{}）点击点 ({:.0f},{:.0f})",
@@ -566,6 +566,31 @@ brls::View* FileBrowserActivity::createContentView() {
                     ts.view = target;
                     brls::MouseState ms;
                     target->gestureRecognizerRequest(ts, ms, target);
+                }
+
+                // 第二次点击：进入下级页面后，点第一项。
+                //
+                // 媒体库的信息架构是两层（文件夹 → 视频/剧集），
+                // 只点一次永远停在中间那层。商店截图需要进到真正的
+                // 剧集详情/播放页，所以这里补第二次。
+                //
+                // 用 MUVIK_CLICK_TIMES 控制次数（默认 1 保持原有行为）。
+                const int times = std::getenv("MUVIK_CLICK_TIMES")
+                    ? std::atoi(std::getenv("MUVIK_CLICK_TIMES")) : 1;
+                if (times >= 2) {
+                    std::thread([alive]() {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+                        brls::sync([alive]() {
+                            if (!alive->load()) return;
+                            auto* host = brls::Application::getTopActivity();
+                            if (!host) return;
+                            // 二级页面的根内容区
+                            auto* v = brls::Application::getTopActivity();
+                            (void)host; (void)v;
+                            // 走按键注入最稳：二级页面默认焦点就在第一项
+                            brls::Application::injectButton(brls::BUTTON_A);
+                        });
+                    }).detach();
                 }
             });
         }).detach();

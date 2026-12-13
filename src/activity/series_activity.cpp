@@ -166,6 +166,25 @@ brls::View* SeriesActivity::createContentView() {
                                 return true;
                             });
 
+    // **给播放按钮配手柄快捷键。**
+    //
+    // 之前这个页面只有「返回」一个动作，底部提示栏就是孤零零的
+    //「返回 / OK」。播放按钮只能用触摸点 —— 而这是掌机，用户八成
+    // 在用手柄，找不到「怎么开始看」。
+    //
+    // 用 X 键而不是 A/START：A 要留给列表项的「打开某一集」，
+    // START 在很多页是菜单键。X 在各页面里习惯作「附加动作」。
+    root->registerAction(i18n::tr("series.play_from_start", "播放"),
+                         brls::ControllerButton::BUTTON_X,
+                         [this](brls::View*) {
+                             // 与点击播放按钮完全同一条路径：
+                             // 有观看记录就从上次那集继续，否则第一集。
+                             const int idx = (series_.last_watched_idx >= 0)
+                                                 ? series_.last_watched_idx : 0;
+                             this->playEpisode(static_cast<size_t>(idx));
+                             return true;
+                         });
+
     frame_ = new brls::AppletFrame(root);
     // 顶栏补上时间 / 电量：掌机上这些信息不该因为进了二级页就消失。
     view::attachStatusStrip(frame_);
