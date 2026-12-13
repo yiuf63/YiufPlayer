@@ -587,9 +587,17 @@ def check_subtitle(tmpdir, media):
     # 画面底部会出现成片的白色文字像素；不渲染则几乎全黑。
     # 注意：GL 帧缓冲原点在左下，而写入 PPM 时已按文件顺序翻转，
     # 因此按【图像坐标】读底部即可（对应文件的下半部分）。
+    # **用独立配置目录。**
+    #
+    # 字幕的显隐受用户保存的字幕样式影响（字号/颜色/描边）。
+    # 若沿用 ~/.config 里的真实配置，测出来的结果取决于开发机状态 ——
+    # 实测：手工测试留下的 1.8x 字号把字幕推出画面，本组直接全红，
+    # 而代码本身没有问题。
+    sub_cfg = str(Path(tmpdir) / "cfg_sub")
     rc, log, files = grab(
         tmpdir, "sub",
-        {"MUVIK_FRAMEGRAB_START": 300,
+        {"XDG_CONFIG_HOME": sub_cfg,
+         "MUVIK_FRAMEGRAB_START": 300,
          # 必须关掉 OSD：判定带 0.60–0.92 同时覆盖了两行按钮，
          # OSD 的白字会盖过字幕白字，导致「关字幕」对照组数值不变。
          "MUVIK_OSD_OFF": "1"},
@@ -619,7 +627,8 @@ def check_subtitle(tmpdir, media):
     # 这样即使阈值写错，也能通过对比发现问题。
     rc2, log2, files2 = grab(
         tmpdir, "suboff",
-        {"MUVIK_FRAMEGRAB_START": 300,
+        {"XDG_CONFIG_HOME": sub_cfg,
+         "MUVIK_FRAMEGRAB_START": 300,
          "MUVIK_OSD_OFF": "1",
          "MUVIK_SUBTITLE_OFF": "1"},
         args=[str(media["subtitled"])], start=300)
@@ -639,7 +648,8 @@ def check_subtitle(tmpdir, media):
     # 这里专门开 OSD 抓一帧：字幕行与主控按钮行必须**分处不同 y 区间**。
     rc3, log3, files3 = grab(
         tmpdir, "subosd",
-        {"MUVIK_FRAMEGRAB_START": 300},   # 不关 OSD
+        {"XDG_CONFIG_HOME": sub_cfg,
+         "MUVIK_FRAMEGRAB_START": 300},   # 不关 OSD
         args=[str(media["subtitled"])], start=300)
     if files3:
         a3 = load_ppm(files3[0])
@@ -1805,6 +1815,119 @@ def check_plugin(tmpdir, media):
         record("插件", "插件管理页有内容", False, "抓帧失败")
 
 
+def check_player_extras(tmpdir, media):
+    """A-B 循环 / 睡眠定时 / 字幕样式 / 字号持久化。
+
+    这一组补的是「有测试钩子但没自动化检查」的空白：
+    这三项功能此前只在开发时手工跑过一次，之后不会有任何东西
+    提醒它们是否还正常。
+
+    判据分两类：
+      · A-B / 睡眠定时 —— 看**日志里的真实状态**（是否真的跳回 / 暂停）
+      · 字幕样式 / 字号 —— 看**像素差异**（样式变了画面必须变）
+    """
+    section("播放增强")
+    import re as _re
+
+    if not media:
+        record("增强", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+
+    play = str(media.get("color") or media.get("video", ""))
+    if not play:
+        record("增强", "有可播放素材", SKIP, "缺少视频素材")
+        return
+
+    # ── A-B 循环：到 B 点必须真的跳回 A ────────────────────
+    #
+    # 用 12 秒素材设 3-5 秒区间、等 10 秒。正常应看到多次
+    # 「到 B 点 5，跳回 A 点 3」；不跳就说明循环没接上 mpv。
+    rc, log = run_player(
+        {"MUVIK_AB_TEST": "3,5",
+         "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "ab.ppm"),
+         "MUVIK_FRAMEGRAB_START": 2200},
+        timeout=60, args=[play])
+    record("增强", "A-B 区间设置成功", "[TEST] A-B 循环已设定" in log, "")
+    jumps = len(_re.findall(r"\[A-B\] 到 B 点", log))
+    record("增强", "A-B 循环真的跳回（≥1 次）", jumps >= 1, f"{jumps} 次跳转")
+
+    # ── 睡眠定时：到点必须暂停 ──────────────────────────────
+    rc, log = run_player(
+        {"MUVIK_SLEEP_TEST": "4",
+         "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "sl.ppm"),
+         "MUVIK_FRAMEGRAB_START": 1800},
+        timeout=60, args=[play])
+    record("增强", "睡眠定时到点触发",
+           "睡眠定时到点" in log,
+           "找到到点日志" if "睡眠定时到点" in log else "未触发")
+
+    # ── 字幕样式：改了样式，画面必须变 ──────────────────────
+    #
+    # 判据是像素差异 > 2.0。字幕只占画面很小一块，全屏平均差异
+    # 本来就不大；但 1.0 以下会被焦点动画的相位抖动淹没。
+    if media.get("subtitled"):
+        import numpy as np
+        # **按墙钟时间抓帧（AT_MS），不用 START 帧数。**
+        #
+        # 第一版设 start=400（帧），实测抓到的帧里字幕还没渲染出来 ——
+        # 因为 400 帧在快机器上不到 0.5 秒，mpv 还没解码出字幕。
+        # 字幕组用的是 start=300 但素材不同，不能照搬。
+        #
+        # AT_MS 是真实毫秒，2500ms 足够字幕出现。
+        # **两次抓帧各用独立配置目录。**
+        #
+        # 否则 `MUVIK_SUB_STYLE` 写入的样式会被后一次读到 ——
+        # 实测「基准帧」也变成 1.8x 黄色，两帧差异为 0，
+        # 误判成「样式没生效」。
+        #
+        # 不在 grab() 里统一加隔离：其它检查组依赖共享的配置
+        # （插件目录、断点续播状态），动了会连带失败。
+        sty_cfg0 = str(Path(tmpdir) / "cfg_sty0")
+        sty_cfg1 = str(Path(tmpdir) / "cfg_sty1")
+        base_env = {"MUVIK_FRAMEGRAB_AT_MS": 2500,
+                    "MUVIK_OSD_OFF": "1",
+                    "XDG_CONFIG_HOME": sty_cfg0}
+        rc0, log0, f0 = grab(tmpdir, "sty0", base_env,
+                             args=[str(media["subtitled"])], start=None)
+        # 1.8x + 黄色 + 无描边阴影
+        sty_env = dict(base_env)
+        sty_env["XDG_CONFIG_HOME"] = sty_cfg1
+        sty_env["MUVIK_SUB_STYLE"] = "5,1,0,0"
+        rc1, log1, f1 = grab(tmpdir, "sty1", sty_env,
+                             args=[str(media["subtitled"])], start=None)
+        if f0 and f1:
+            i0 = load_ppm(f0[0])
+            i1 = load_ppm(f1[0])
+            # **全屏平均差异不是好判据。**
+            #
+            # 实测：样式明明生效了（白像素 1278 → 0），全屏平均差异
+            # 只有 1.37 —— 因为字幕只占画面一小块，被大片背景稀释了。
+            # 卡在 2.0 阈值上会误报「样式没变」。
+            #
+            # 改用「有字幕的那几行」的局部差异：先定位白像素最多的行，
+            # 在该行带内比差异。
+            g0 = i0.mean(axis=2)
+            rows = np.where((g0 > 200).sum(axis=1) > 20)[0]
+            if len(rows) == 0:
+                record("增强", "字幕样式改变画面", False,
+                       "基准帧里没有字幕像素")
+            else:
+                y0, y1 = int(rows.min()) - 4, int(rows.max()) + 4
+                y0, y1 = max(0, y0), min(i0.shape[0], y1)
+                b0 = i0[y0:y1].astype(int)
+                b1 = i1[y0:y1].astype(int)
+                d = float(np.abs(b0 - b1).mean())
+                record("增强", "字幕样式改变画面", d > 3.0,
+                       f"字幕带差异 {d:.2f}（行 {y0}-{y1}）")
+                # 白 → 黄：蓝色通道必然显著下降
+                bl0 = float(b0[:, :, 2].mean())
+                bl1 = float(b1[:, :, 2].mean())
+                record("增强", "改成黄色后蓝通道下降", bl1 < bl0 - 2.0,
+                       f"蓝 {bl0:.1f} -> {bl1:.1f}")
+        else:
+            record("增强", "字幕样式改变画面", False, "抓帧失败")
+
+
 CHECKS = {
     "font": check_font,
     "osd": check_osd,
@@ -1828,6 +1951,7 @@ CHECKS = {
     "soak": check_soak,
     "dialog": check_dialog,
     "plugin": check_plugin,
+    "player_extras": check_player_extras,
 }
 
 

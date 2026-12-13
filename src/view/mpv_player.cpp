@@ -1878,8 +1878,14 @@ void MPVPlayerView::initMPV() {
             // 目标值与当前值不同才翻转（否则会翻错）
             if (sub_style_.border() != (bi != 0)) sub_style_.toggleBorder();
             if (sub_style_.shadow() != (hi != 0)) sub_style_.toggleShadow();
-            sub_style_.save();
-            brls::Logger::info("[TEST] 字幕样式已设定并保存: {}", env);
+            // **测试钩子不要写入配置文件。**
+            //
+            // 之前这里调了 save()，结果 verify_ui 里「基准帧 vs 改样式帧」
+            // 两次抓帧都读到同一个已保存的样式 —— 差异为 0，
+            // 误判成「样式没生效」。
+            //
+            // 钩子只改内存，让每次运行都从干净状态开始。
+            brls::Logger::info("[TEST] 字幕样式已设定（不落盘）: {}", env);
         }
     }
 
