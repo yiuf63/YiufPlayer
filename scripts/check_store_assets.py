@@ -78,6 +78,33 @@ def main():
     ok = True
     n_caps = 0
     n_shots = 0
+
+    # **截图必须比 UI 源码新，否则商店页展示的是过期界面。**
+    #
+    # 实测踩到：docs/store-assets/screenshots/ 的 12 张图拍摄于
+    # 2026-12-14 00:44，之后 `player_activity.cpp` 又加了三个功能行
+    #（A-B 循环 / 睡眠定时 / 字幕样式）。旧截图的播放列表对话框里
+    # 一个都没有 —— 而 store 检查只数张数，照样「通过」。
+    #
+    # 商店页是审核的第一道关，展示的功能与实际不符比「少一张图」更糟。
+    ui_dirs = [ROOT / "src" / "activity", ROOT / "src" / "view",
+               ROOT / "src" / "ui"]
+    newest_ui = 0.0
+    for d in ui_dirs:
+        if not d.exists():
+            continue
+        for f in d.rglob("*.cpp"):
+            newest_ui = max(newest_ui, f.stat().st_mtime)
+    shots = sorted(SHOTS.glob("*.png"))
+    if shots and newest_ui > 0:
+        oldest_shot = min(f.stat().st_mtime for f in shots)
+        lag_days = (newest_ui - oldest_shot) / 86400.0
+        if lag_days > 0.5:
+            ok = False
+            print(f" ✗ 截图比 UI 源码旧 {lag_days:.0f} 天 —— "
+                  f"商店页展示的是过期界面，请重新生成")
+        else:
+            print(f" ✓ 截图不旧于 UI 源码（旧 {lag_days * 24:.0f} 小时）")
     print("── 宣传图 ──")
     for name, (w, h) in CAPSULE_SPEC.items():
         p = CAPS / name
