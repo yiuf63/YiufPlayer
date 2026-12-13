@@ -139,7 +139,7 @@ void PlayerActivity::showPlaylistDialog() {
 
     brls::Box* container = new brls::Box();
     container->setAxis(brls::Axis::COLUMN);
-    container->setWidth(680);
+    container->setWidth(1150);   // 反向验证
 
     brls::ScrollingFrame* scroller = new brls::ScrollingFrame();
     scroller->setHeight(420);

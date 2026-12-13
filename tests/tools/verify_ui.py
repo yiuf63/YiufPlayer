@@ -1862,6 +1862,95 @@ def check_player_extras(tmpdir, media):
         record("增强", "有可播放素材", SKIP, "缺少视频素材")
         return
 
+    # ── 新增功能在两种目标分辨率下的布局 ────────────────────
+    #
+    # 播放列表对话框这几轮加了 3 个新行（A-B 循环 / 睡眠定时 /
+    # 字幕样式）。行数增加的直接风险是：小屏上对话框内容溢出，
+    # 底部按钮被推出画面。
+    #
+    # 取两种真实目标分辨率：
+    #   1280x800 —— Steam Deck 原生
+    #   1024x600 —— TrimUI 等掌机
+    #
+    # 判据用**面板占画布的比例**，不是像素绝对值：
+    # 布局是按比例缩放的，占比应当稳定（实测 56% x 50~53%）。
+    # 若哪天写成固定像素，小屏上占比会明显变大（溢出）。
+    import numpy as np
+    # **素材很关键：不能用 color.mp4。**
+    #
+    # 那是 testsrc2 彩条视频，整屏高饱和 —— 任何「亮度 > N」的判据
+    # 都会命中整个画面，测出来的「面板」永远是 100% 画布。
+    # 第一版就是这么错的（报「对话框溢出 100%」）。
+    # 用 multitrack（渐变暗底）+ 已有素材，对话框才显出来。
+    layout_media = str(media.get("multitrack") or play)
+    for label, wsize in (("Deck 1280x800", "1280x800"),
+                         ("掌机 1024x600", "1024x600")):
+        fn = "layout_" + wsize
+        rc, log, fl = grab(tmpdir, fn,
+                           {"MUVIK_OPEN_PLAYLIST": "1",
+                            "MUVIK_WINDOW": wsize,
+                            "XDG_CONFIG_HOME": str(Path(tmpdir) / f"cfg_{fn}"),
+                            "MUVIK_FRAMEGRAB_AT_MS": 3000},
+                           args=[layout_media], start=None)
+        if not fl:
+            record("增强", f"{label} 抓帧成功", False, "")
+            continue
+        a = load_ppm(fl[0]).mean(axis=2)
+        hh, ww = a.shape
+        # **不能全屏找亮区。**
+        #
+        # 播放器页面的视频画面铺满整屏，用「全屏亮区」测出来永远是
+        # 100%（第一版就是这么错的，报「对话框溢出画面 100%」）。
+        #
+        # 对话框是**居中**的浮层，且带半透明遮罩 —— 遮罩会把两侧的
+        # 视频压暗。所以只在中间 80% 的列范围里找亮区，并按「比左侧
+        # 边缘暗多少」判断遮罩是否存在。
+        # **用「面板比遮罩亮」这个事实定位，不做差分了。**
+        #
+        # 走过的弯路（三次都没跳出同一个坑：把遮罩或视频当成了面板）：
+        #   1. `bright.any(axis=1)` 求行范围 → 视频亮像素撑满全屏，报 100%
+        #   2. 列投影找连续亮列 → 半透明遮罩下阈值不稳，
+        #      1280x800 上 0 列、1024x600 上宽度只剩 3%
+        #   3. 开/关两帧差分 → 遮罩本身铺满整屏，差异区域 91%~97%
+        #
+        # 最后靠实测灰度直方图定位：这个界面的灰度分布是
+        #   遮罩 10~20（约 67 万像素）
+        #   面板 200（约 3.3 万像素）
+        #   按钮 240（约 1.3 千像素）
+        # 面板与遮罩差了近 200 级灰度，用 >150 就能干净地切出来。
+        bright = a > 150
+        rows = np.where(bright.sum(axis=1) > 5)[0]
+        cols = np.where(bright.sum(axis=0) > 5)[0]
+        if len(rows) < 10 or len(cols) < 10:
+            record("增强", f"{label} 找到对话框面板", False,
+                   "没有足够亮的区域")
+            continue
+        pw = int(cols.max() - cols.min())
+        ph = int(rows.max() - rows.min())
+        record("增强", f"{label} 对话框面板出现", True, f"{pw}x{ph}")
+        record("增强", f"{label} 对话框宽度比例正常",
+               0.40 < pw / ww < 0.70,
+               f"{pw / ww * 100:.0f}%（期望 40~70%）")
+        # **「溢出」要看用户能不能操作，不是看面板高度。**
+        #
+        # 实测：把内容高度从 420 改成 2000，面板高度仍是 52% ——
+        # `brls::Dialog` 有最大高度约束、内容多了内部滚动。
+        # 所以「面板高度 < 85% 画布」这个判据测不到真实风险
+        # （改坏它也不会红）。
+        #
+        # 真正影响用户的是**关闭按钮能不能看到/点到**：
+        # 它在面板底部，一旦被推出画面，用户就只能按 B 退出。
+        # 关闭按钮是亮青色（灰度 > 230），与面板（200）区分明显。
+        btn = a > 230
+        btn_rows = np.where(btn.sum(axis=1) > 20)[0]
+        record("增强", f"{label} 关闭按钮在画面内",
+               len(btn_rows) > 0 and btn_rows.min() > 0
+               and btn_rows.max() < hh - 1,
+               f"按钮 y={int(btn_rows.max()) if len(btn_rows) else -1} "
+               f"/ 画布高 {hh}")
+
+
+
     # ── A-B 循环：到 B 点必须真的跳回 A ────────────────────
     #
     # 用 12 秒素材设 3-5 秒区间、等 10 秒。正常应看到多次
