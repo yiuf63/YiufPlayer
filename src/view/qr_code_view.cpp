@@ -1,3 +1,4 @@
+#include "utils/i18n.hpp"
 #include "view/qr_code_view.hpp"
 #include "utils/qrcodegen.hpp"
 #include "ui/design.hpp"
@@ -74,7 +75,9 @@ void QRCodeView::draw(NVGcontext* vg, float x, float y, float width, float heigh
         // 提示文案画在**白底卡片上**，所以要用中灰而不是主题色 ——
         // 深色主题的 text 是接近白色，压在白底上会完全看不见。
         nvgFillColor(vg, ui::hex(0x787878));
-        nvgText(vg, rx + side * 0.5f, ry + side * 0.5f, "二维码生成失败", nullptr);
+        // nvgText 要 const char*，tr 返回 std::string
+        const std::string fail_msg = i18n::tr("qr.failed", "二维码生成失败");
+        nvgText(vg, rx + side * 0.5f, ry + side * 0.5f, fail_msg.c_str(), nullptr);
         return;
     }
 
@@ -137,7 +140,7 @@ void QRCodeView::showDialog(const std::string& title,
 
     // 对话框
     auto* dialog = new brls::Dialog(container);
-    dialog->addButton("关闭", []() {});
+    dialog->addButton(i18n::tr("common.close", "关闭"), []() {});
     dialog->open();
 }
 

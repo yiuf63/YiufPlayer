@@ -31,9 +31,9 @@ std::string episodeLabel(const ResumeHeroSpec& s) {
     // 用户会以为文件放错了 —— 见交接文档 01-findings.md。
     if (s.episode > 0) {
         if (s.season > 0)
-            return "第 " + std::to_string(s.season) + " 季 第 " +
-                   std::to_string(s.episode) + " 集";
-        return "第 " + std::to_string(s.episode) + " 集";
+            return i18n::tr("resume.season_prefix", i18n::tr("resume.ep_prefix", "第 ")) + std::to_string(s.season) + i18n::tr("resume.season_mid", " 季 第 ") +
+                   std::to_string(s.episode) + i18n::tr("resume.ep_suffix", " 集");
+        return i18n::tr("resume.season_prefix", i18n::tr("resume.ep_prefix", "第 ")) + std::to_string(s.episode) + i18n::tr("resume.ep_suffix", " 集");
     }
     return {};
 }
@@ -175,7 +175,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         if (spec_.can_resume && spec_.duration > 0) {
             if (!eyebrow.empty()) eyebrow += " · ";
             const int64_t remain = spec_.duration - spec_.position;
-            eyebrow += "还剩 " + timeLabel(remain > 0 ? remain : 0);
+            eyebrow += i18n::tr("resume.remaining", "还剩 ") + timeLabel(remain > 0 ? remain : 0);
         }
 
         const float ratio = (spec_.duration > 0)
@@ -230,7 +230,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             if (spec_.can_resume && spec_.duration > spec_.position) {
                 const int64_t remain_min = (spec_.duration - spec_.position) / 60;
                 if (remain_min > 0) {
-                    draw_chip("还剩 " + std::to_string(remain_min) + " 分钟");
+                    draw_chip(i18n::tr("resume.remaining", "还剩 ") + std::to_string(remain_min) + i18n::tr("resume.minutes", " 分钟"));
                 }
             }
         }
@@ -327,10 +327,10 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         if (!ep.empty()) sub += ep;
         if (spec_.can_resume) {
             if (!sub.empty()) sub += " · ";
-            sub += "已看 " + timeLabel(spec_.position) + " / " + timeLabel(spec_.duration);
+            sub += i18n::tr("resume.watched", "已看 ") + timeLabel(spec_.position) + " / " + timeLabel(spec_.duration);
         } else {
             if (!sub.empty()) sub += " · ";
-            sub += "从头播放";
+            sub += i18n::tr("resume.from_start", "从头播放");
         }
         ui::textClipped(vg, tx, y + height * 0.5f + 20.0f, ui::font::detail(),
                         pal.textDim, NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, sub, tw);

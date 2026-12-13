@@ -366,7 +366,29 @@
     "control_bar": "Controls",
     "touch_lock": "Touch lock",
     "last_watched": "Last watched %d:%02d",
-    "play_failed": "Playback failed\n\nFile is missing or was moved:\n"
+    "play_failed": "Playback failed\n\nFile is missing or was moved:\n",
+    "brightness": "Brightness",
+    "no_more_episodes": "No other episodes",
+    "no_more_audio": "No other audio tracks",
+    "no_more_subs": "No other subtitles",
+    "speed_suffix": "x speed",
+    "speed_hold": "x hold to fast-forward",
+    "aspect_auto": "Aspect: Original",
+    "aspect_deck": "Aspect: 16:10 full screen (Steam Deck)",
+    "aspect_169": "Aspect: 16:9 widescreen",
+    "aspect_43": "Aspect: 4:3 retro animation / TV",
+    "aspect_fill": "Aspect: Crop to fill",
+    "volume_prefix": "Volume ",
+    "brightness_prefix": "Brightness ",
+    "mute": "Mute",
+    "subs_off": "Subtitles off",
+    "audio_selected": "Audio: ",
+    "subs_selected": "Subtitles: ",
+    "sub_delay": "Subtitle delay: ",
+    "sub_load_failed": "Failed to load subtitles. Check the format is supported",
+    "sub_loaded": "Subtitles loaded: ",
+    "choose_sub_file": "Choose a subtitle file",
+    "play_failed_open": "Playback failed: cannot open file"
   },
   "plugins": {
     "title": "Plugins",
@@ -457,7 +479,15 @@
   },
   "resume": {
     "info": "Media info",
-    "play": "Resume"
+    "play": "Resume",
+    "season_prefix": "Season ",
+    "season_mid": ", Episode ",
+    "ep_suffix": "",
+    "ep_prefix": "Episode ",
+    "remaining": "Left: ",
+    "minutes": " min",
+    "watched": "Watched ",
+    "from_start": "Play from start"
   },
   "series": {
     "play_from_start": "Play",
@@ -624,5 +654,8 @@
     "lang_zh_full": "Simplified Chinese",
     "vsync_auto": "Automatic (VSync)",
     "scraper_auto_desc": "Use the first scraper in load order"
+  },
+  "qr": {
+    "failed": "Failed to generate QR code"
   }
 }

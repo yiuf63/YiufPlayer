@@ -366,7 +366,29 @@
     "control_bar": "控制栏",
     "touch_lock": "触控锁定",
     "last_watched": "上次看到 %d:%02d",
-    "play_failed": "播放失败\\n\\n视频文件不存在或已被移动：\\n"
+    "play_failed": "播放失败\\n\\n视频文件不存在或已被移动：\\n",
+    "brightness": "亮度",
+    "no_more_episodes": "没有可切换的剧集",
+    "no_more_audio": "没有可切换的音轨",
+    "no_more_subs": "没有可切换的字幕",
+    "speed_suffix": "x 倍速",
+    "speed_hold": "x 长按快进",
+    "aspect_auto": "画面比例: 原始自适应",
+    "aspect_deck": "画面比例: 16:10 满屏 (Steam Deck 专用)",
+    "aspect_169": "画面比例: 16:9 标准宽屏",
+    "aspect_43": "画面比例: 4:3 复古动画/电视",
+    "aspect_fill": "画面比例: 裁切铺满全屏",
+    "volume_prefix": "音量 ",
+    "brightness_prefix": "亮度 ",
+    "mute": "静音",
+    "subs_off": "关闭字幕",
+    "audio_selected": "已选音轨: ",
+    "subs_selected": "已选字幕: ",
+    "sub_delay": "字幕延时: ",
+    "sub_load_failed": "字幕加载失败，请确认格式受支持",
+    "sub_loaded": "已加载字幕: ",
+    "choose_sub_file": "选择字幕文件",
+    "play_failed_open": "播放失败: 无法打开文件"
   },
   "plugins": {
     "title": "插件管理",
@@ -457,7 +479,15 @@
   },
   "resume": {
     "info": "影片信息",
-    "play": "继续播放"
+    "play": "继续播放",
+    "season_prefix": "第 ",
+    "season_mid": " 季 第 ",
+    "ep_suffix": " 集",
+    "ep_prefix": "第 ",
+    "remaining": "还剩 ",
+    "minutes": " 分钟",
+    "watched": "已看 ",
+    "from_start": "从头播放"
   },
   "series": {
     "play_from_start": "播放",
@@ -624,5 +654,8 @@
     "lang_zh_full": "简体中文 (Simplified Chinese)",
     "vsync_auto": "自动 (VSync)",
     "scraper_auto_desc": "不指定，用加载顺序里的第一个刮削器"
+  },
+  "qr": {
+    "failed": "二维码生成失败"
   }
 }

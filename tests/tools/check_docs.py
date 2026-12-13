@@ -412,6 +412,37 @@ def main():
     check("activity 层 UI 文字全部走 i18n", not offenders,
           "、".join(offenders[:3]) if offenders else "")
 
+    # view 层（播放器 OSD、续播横幅、二维码）同样要查。
+    #
+    # 这一层有两类**不是 UI 文字**的中文字面量必须排除：
+    #   1. 测试诊断输出 —— 它们在 brls::Logger::info(...) 的**参数行**里，
+    #      而日志调用跨多行，只跳过「含 Logger 的行」抓不到参数行
+    #   2. mpv 的字幕关键字列表 `sub:subs:subtitles:字幕:...`
+    null_ui = {
+        "显示", "隐藏", "是", "否", "单击", "双击", "音量", "高亮", "无", "亮度",
+        "PASS 已切换", "FAIL 未变化", "PASS 已增大", "PASS 已降低",
+        "快进(注入)", "PASS 已跳转", "FAIL 未跳转", "快进(校验)",
+        "长按(按下)", "PASS 已提速", "FAIL 未提速", "长按(校验并松手)",
+        "PASS 已恢复", "FAIL 未恢复", "长按(恢复校验)",
+        "按下态(显示OSD)", "PASS 有按下反馈", "FAIL 无按下反馈", "按下态(校验)",
+        "sub:subs:subtitles:字幕:Sub:Subs:Subtitles",
+    }
+    v_offenders = []
+    for f in sorted((ROOT / "src" / "view").glob("*.cpp")):
+        raw = 0
+        for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if s.startswith("//") or s.startswith("*") or "Logger" in s:
+                continue
+            cleaned = _re.sub(r'i18n::tr\([^)]*\)', "", line)
+            for m in _re.finditer(r'"[^"]*[\u4e00-\u9fff][^"]*"', cleaned):
+                if m.group(0).strip('"') not in null_ui:
+                    raw += 1
+        if raw:
+            v_offenders.append(f"{f.name}({raw})")
+    check("view 层 UI 文字全部走 i18n", not v_offenders,
+          "、".join(v_offenders[:3]) if v_offenders else "")
+
     sc = ROOT / "src" / "utils" / "scanner.cpp"
     if sc.exists():
         src_sc = sc.read_text(encoding="utf-8", errors="ignore")

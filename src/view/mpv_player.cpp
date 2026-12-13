@@ -1381,7 +1381,7 @@ void MPVPlayerView::performTouchAction(TouchAction action) {
         case TouchAction::Next: {
             // 上下集由 PlayerActivity 注入的回调处理（它才知道播放列表）
             if (!on_prev_next_cb_) {
-                brls::Application::notify("没有可切换的剧集");
+                brls::Application::notify(i18n::tr("player.no_more_episodes", "没有可切换的剧集"));
                 break;
             }
             on_prev_next_cb_(action == TouchAction::Next);
@@ -1390,7 +1390,7 @@ void MPVPlayerView::performTouchAction(TouchAction action) {
         case TouchAction::AudioTrack: {
             auto tracks = getTracks("audio");
             if (tracks.empty()) {
-                brls::Application::notify("没有可切换的音轨");
+                brls::Application::notify(i18n::tr("player.no_more_audio", "没有可切换的音轨"));
                 break;
             }
             TrackSelectionDialog::showAudioDialog(tracks, [this](int track_id) {
@@ -1401,7 +1401,7 @@ void MPVPlayerView::performTouchAction(TouchAction action) {
         case TouchAction::SubtitleTrack: {
             auto tracks = getTracks("sub");
             if (tracks.empty()) {
-                brls::Application::notify("没有可切换的字幕");
+                brls::Application::notify(i18n::tr("player.no_more_subs", "没有可切换的字幕"));
                 break;
             }
             TrackSelectionDialog::showSubtitleDialog(tracks, subtitle_delay_,
@@ -2027,7 +2027,7 @@ void MPVPlayerView::togglePlayPause() {
     mpv_set_property(mpv_, "pause", MPV_FORMAT_FLAG, &pause_val);
     is_playing_ = !is_playing_;
     last_user_action_time_ = std::chrono::steady_clock::now();
-    showHUD(is_playing_ ? "play" : "pause", is_playing_ ? "播放" : "暂停");
+    showHUD(is_playing_ ? "play" : "pause", is_playing_ ? i18n::tr("player.play", "播放") : i18n::tr("player.pause", "暂停"));
     if (!is_playing_ && !current_file_path_.empty() && current_position_ > 0) {
         last_saved_position_ = current_position_;
         PlaybackHistory::getInstance().updateProgress(
@@ -2250,7 +2250,7 @@ void MPVPlayerView::setPlaybackSpeed(double speed) {
     if (!mpv_) return;
     mpv_set_property(mpv_, "speed", MPV_FORMAT_DOUBLE, &playback_speed_);
     std::ostringstream oss;
-    oss << std::fixed << std::setprecision(2) << playback_speed_ << "x 倍速";
+    oss << std::fixed << std::setprecision(2) << playback_speed_ << i18n::tr("player.speed_suffix", "x 倍速");
     showHUD("speed", oss.str());
 }
 
@@ -2286,7 +2286,7 @@ void MPVPlayerView::beginHoldBoost() {
 
     // setPlaybackSpeed 已经弹了 HUD，这里覆盖成更能说明状态的文案
     std::ostringstream oss;
-    oss << std::fixed << std::setprecision(2) << target << "x 长按快进";
+    oss << std::fixed << std::setprecision(2) << target << i18n::tr("player.speed_hold", "x 长按快进");
     showHUD("speed", oss.str());
     last_user_action_time_ = std::chrono::steady_clock::now();
 }
@@ -2315,27 +2315,27 @@ void MPVPlayerView::setAspectRatio(AspectRatioMode mode) {
         case AspectRatioMode::Auto:
             mpv_set_property_string(mpv_, "panscan", "0.0");
             mpv_set_property_string(mpv_, "video-aspect-override", "-1");
-            prompt = "画面比例: 原始自适应";
+            prompt = i18n::tr("player.aspect_auto", "画面比例: 原始自适应");
             break;
         case AspectRatioMode::Stretch_16_10:
             mpv_set_property_string(mpv_, "panscan", "0.0");
             mpv_set_property_string(mpv_, "video-aspect-override", "1.6");
-            prompt = "画面比例: 16:10 满屏 (Steam Deck 专用)";
+            prompt = i18n::tr("player.aspect_deck", "画面比例: 16:10 满屏 (Steam Deck 专用)");
             break;
         case AspectRatioMode::Fit_16_9:
             mpv_set_property_string(mpv_, "panscan", "0.0");
             mpv_set_property_string(mpv_, "video-aspect-override", "1.777777");
-            prompt = "画面比例: 16:9 标准宽屏";
+            prompt = i18n::tr("player.aspect_169", "画面比例: 16:9 标准宽屏");
             break;
         case AspectRatioMode::Fit_4_3:
             mpv_set_property_string(mpv_, "panscan", "0.0");
             mpv_set_property_string(mpv_, "video-aspect-override", "1.333333");
-            prompt = "画面比例: 4:3 复古动画/电视";
+            prompt = i18n::tr("player.aspect_43", "画面比例: 4:3 复古动画/电视");
             break;
         case AspectRatioMode::ZoomCrop:
             mpv_set_property_string(mpv_, "video-aspect-override", "-1");
             mpv_set_property_string(mpv_, "panscan", "1.0");
-            prompt = "画面比例: 裁切铺满全屏";
+            prompt = i18n::tr("player.aspect_fill", "画面比例: 裁切铺满全屏");
             break;
     }
     showHUD("aspect_ratio", prompt);
@@ -2355,7 +2355,7 @@ void MPVPlayerView::setVolume(int volume) {
     if (!mpv_) return;
     double vol = volume_;
     mpv_set_property(mpv_, "volume", MPV_FORMAT_DOUBLE, &vol);
-    showHUD("volume_up", "音量 " + std::to_string(volume_) + "%", volume_ / 100.0f);
+    showHUD("volume_up", i18n::tr("player.volume_prefix", "音量 ") + std::to_string(volume_) + "%", volume_ / 100.0f);
 }
 
 int MPVPlayerView::getVolume() const {
@@ -2371,7 +2371,7 @@ void MPVPlayerView::setBrightness(float brightness) {
         if (auto* platform = brls::Application::getPlatform())
             platform->setBacklightBrightness(brightness_);
     }
-    showHUD("brightness_high", "亮度 " + std::to_string((int)(brightness_ * 100)) + "%", brightness_);
+    showHUD("brightness_high", i18n::tr("player.brightness_prefix", "亮度 ") + std::to_string((int)(brightness_ * 100)) + "%", brightness_);
 }
 
 float MPVPlayerView::getBrightness() const {
@@ -2438,7 +2438,7 @@ void MPVPlayerView::selectTrack(const std::string& type, int track_id, bool show
     if (track_id <= 0) {
         mpv_set_property_string(mpv_, prop.c_str(), "no");
         if (show_hud) {
-            showHUD("subtitles_off", type == "audio" ? "静音" : "关闭字幕");
+            showHUD("subtitles_off", type == "audio" ? i18n::tr("player.mute", "静音") : i18n::tr("player.subs_off", "关闭字幕"));
         }
     } else {
         std::string val = std::to_string(track_id);
@@ -2446,7 +2446,7 @@ void MPVPlayerView::selectTrack(const std::string& type, int track_id, bool show
 
         if (show_hud) {
             // 从轨道列表里取显示名，比裸轨道号友好
-            std::string label = (type == "audio" ? "已选音轨: " : "已选字幕: ");
+            std::string label = (type == "audio" ? i18n::tr("player.audio_selected", "已选音轨: ") : i18n::tr("player.subs_selected", "已选字幕: "));
             for (const auto& t : getTracks(type)) {
                 if (t.id == track_id) {
                     label += t.displayName();
@@ -2477,7 +2477,7 @@ void MPVPlayerView::setSubtitleDelay(float seconds) {
     double val = seconds;
     mpv_set_property(mpv_, "sub-delay", MPV_FORMAT_DOUBLE, &val);
     std::ostringstream oss;
-    oss << "字幕延时: " << (seconds >= 0 ? "+" : "") << seconds << "s";
+    oss << i18n::tr("player.sub_delay", "字幕延时: ") << (seconds >= 0 ? "+" : "") << seconds << "s";
     showHUD("timer", oss.str());
 }
 
@@ -2488,7 +2488,7 @@ void MPVPlayerView::loadExternalSubtitle(const std::string& path) {
     // 因此无需重建播放器，可即时生效。
     const char* cmd[] = {"sub-add", path.c_str(), "select", nullptr};
     if (mpv_command(mpv_, cmd) < 0) {
-        showHUD("error", "字幕加载失败，请确认格式受支持");
+        showHUD("error", i18n::tr("player.sub_load_failed", "字幕加载失败，请确认格式受支持"));
         return;
     }
 
@@ -2499,7 +2499,7 @@ void MPVPlayerView::loadExternalSubtitle(const std::string& path) {
     }
 
     std::filesystem::path p(path);
-    showHUD("subtitles", "已加载字幕: " + p.filename().string());
+    showHUD("subtitles", i18n::tr("player.sub_loaded", "已加载字幕: ") + p.filename().string());
 }
 
 void MPVPlayerView::promptLoadExternalSubtitle() {
@@ -2516,7 +2516,7 @@ void MPVPlayerView::promptLoadExternalSubtitle() {
     }
 
     auto* picker = FilePickerActivity::files(
-        {".srt", ".ass", ".ssa", ".vtt", ".sup"}, dir, prefix, "选择字幕文件",
+        {".srt", ".ass", ".ssa", ".vtt", ".sup"}, dir, prefix, i18n::tr("player.choose_sub_file", "选择字幕文件"),
         [this](const std::string& path) { loadExternalSubtitle(path); });
     brls::Application::pushActivity(picker);
 }
@@ -2894,7 +2894,7 @@ void MPVPlayerView::checkMPVEvents() {
 
             if (ef->reason == MPV_END_FILE_REASON_ERROR) {
                 brls::Logger::error("MPVPlayerView: 播放失败 (error code={})", ef->error);
-                showHUD("alert", "播放失败: 无法打开文件");
+                showHUD("alert", i18n::tr("player.play_failed_open", "播放失败: 无法打开文件"));
             }
 
             // 只有 EOF 才代表「真的播完了」。
