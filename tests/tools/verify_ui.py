@@ -662,6 +662,16 @@ def check_subtitle(tmpdir, media):
                 best = max(best, cur)
             return best
 
+        # **再加一条：字幕必须集中在画面中部。**
+        #
+        # 只靠「连续白段 + 不是整行」还不够 —— 实测字幕不显示时，
+        # OSD 里那排按钮图标仍然满足这两个条件（y=882~886，
+        # 白像素横跨 x=770~1812）。于是检查会把按钮当成字幕，
+        # 报出「字幕顶 588 vs 按钮上沿 562」这种假失败。
+        #
+        # 字幕的排版特征是**水平居中且跨度受限**：
+        # 白像素的 x 范围应当基本落在画面中间 60% 以内。
+        cx = ww * 0.5
         rows = []
         for y in range(int(hh * 0.50), hh):
             m = g3[y] > 200
@@ -669,9 +679,15 @@ def check_subtitle(tmpdir, media):
             if n < 20:
                 continue
             run = longest_run(m)
-            # 字幕：有连续白段（字形笔画），且不是整行铺开的图标
-            if run >= 6 and n < ww * 0.35:
-                rows.append(y)
+            if run < 6 or n >= ww * 0.35:
+                continue
+            xs = np.where(m)[0]
+            # 白像素的重心要靠近中心，且两端不能太散（图标排会横跨整屏）
+            if abs(xs.mean() - cx) > ww * 0.15:
+                continue
+            if xs.max() - xs.min() > ww * 0.5:
+                continue
+            rows.append(y)
 
         if rows:
             sub_top = min(rows)
