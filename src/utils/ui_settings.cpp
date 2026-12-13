@@ -32,6 +32,13 @@ void loadLocked() {
 }
 } // namespace
 
+void UISettings::reload() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_cache.clear();
+    g_loaded = false;
+    loadLocked();
+}
+
 std::string UISettings::filePath() {
     return AppPaths::configFile("ui_settings.dat");
 }

@@ -39,6 +39,15 @@ public:
     // 文件路径（测试可覆盖）。默认 ~/.config/yiufplayer/ui_settings.dat
     static std::string filePath();
 
+    // 丢弃内存缓存，下次读取重新从磁盘加载。
+    //
+    // **测试必需**：缓存是进程级的，测试里删掉配置文件后，
+    // 若不重置缓存，`get()` 仍返回旧值 ——
+    // 表现为「同一个测试在 macOS 通过、Linux 失败」（实测踩过）。
+    //
+    // 生产代码不需要调用它（配置在进程生命周期内不会从外部改变）。
+    static void reload();
+
 private:
     UISettings() = default;
     // 把内存里的表写回文件（调用方需已持锁）

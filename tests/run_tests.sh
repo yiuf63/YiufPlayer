@@ -111,7 +111,7 @@ TESTS=(
     "setup_selection|tests/unit/test_setup_selection.cpp||"
     "scraper_binding|tests/unit/test_scraper_binding.cpp|src/model/scraper_binding.cpp src/utils/app_paths.cpp|"
     "nfo_parser|tests/unit/test_nfo_parser.cpp|src/model/nfo_parser.cpp|"
-    "font_scale|tests/unit/test_font_scale.cpp|src/utils/font_scale.cpp src/ui/design.cpp src/theme/muvik_theme.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/i18n.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
+    "font_scale|tests/unit/test_font_scale.cpp|src/utils/font_scale.cpp src/utils/ui_settings.cpp src/ui/design.cpp src/theme/muvik_theme.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/i18n.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
     "library_view_options|tests/unit/test_library_view_options.cpp|src/model/library_view_options.cpp src/utils/playback_history.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-DTESTING_WITHOUT_BOREALIS"
     "metadata_store|tests/unit/test_metadata_store.cpp|src/model/metadata_store.cpp src/utils/app_paths.cpp|"
     "media_library|tests/unit/test_media_library.cpp|src/model/media_library.cpp src/utils/scanner.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-DTESTING_WITHOUT_BOREALIS"
@@ -166,7 +166,28 @@ export CXX CXXFLAGS BUILD_DIR FILTER
 
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
 printf "\033[90m>>> 并行编译 %d 个测试（%d 线程）\033[0m\n" "${#TESTS[@]}" "$JOBS"
-printf '%s\n' "${TESTS[@]}" | xargs -P "$JOBS" -I{} bash -c 'compile_one "$@"' _ {}
+# **不要用 `xargs -I{}` 并行编译。**
+#
+# `-I` 会把每个条目替换进命令行并加引号，条目一长就撞上
+# `xargs: command line cannot be assembled, too long` ——
+# 而且是**静默跳过**那条，测试会无故报「编译失败（无错误输出）」。
+# 实测：font_scale 那行加上 ui_settings.cpp 后就有 257 字符，
+# 在 macOS 上只是偶发，CI 的 Linux 上稳定失败。
+#
+# 改成后台进程 + 限流，命令行长度只受单个条目影响。
+_compile_all() {
+    local running=0
+    for entry in "${TESTS[@]}"; do
+        compile_one "$entry" &
+        running=$((running + 1))
+        if [ "$running" -ge "$JOBS" ]; then
+            wait -n 2>/dev/null || wait
+            running=$((running - 1))
+        fi
+    done
+    wait
+}
+_compile_all
 
 for entry in "${TESTS[@]}"; do
     IFS='|' read -r name src extra flags <<< "$entry"

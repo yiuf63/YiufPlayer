@@ -10,6 +10,7 @@
 //   3. 上下限被夹住（避免用户把界面调成不可用）
 //   4. currentIndex 在浮点误差下仍能对上档位
 
+#include "utils/ui_settings.hpp"
 #include "utils/font_scale.hpp"
 #include "ui/design.hpp"
 #include "test_framework.hpp"
@@ -79,6 +80,13 @@ int main() {
     {
         std::system(("rm -f " + cfg + "/yiufplayer/ui_settings.dat").c_str());
         std::system(("rm -f " + cfg + "/muvik/ui_settings.dat").c_str());
+        // **删文件后必须重置 UISettings 的内存缓存。**
+        //
+        // UISettings 会把整个文件缓存在进程级静态变量里（为了少读盘）。
+        // 测试里删掉配置文件后，若不 reload，`resolve()` 读到的仍是
+        // 上一个用例留下的缓存值 —— 表现为「本机通过、Linux 失败」
+        // （CI 上实际报的就是这条）。
+        muvik::UISettings::reload();
         muvik::ui::font::setScale(1.0f);
         const float v = muvik::FontScale::resolve();
         CHECK_TRUE(v > 0.95f && v < 1.05f, "无配置时回到标准档");
