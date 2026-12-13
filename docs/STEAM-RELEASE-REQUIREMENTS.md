@@ -147,8 +147,32 @@ Valve 的定义：
 ### 不需要做
 
 - 云存档 / 成就：未接入 SDK，不勾选即可
-- 创意工坊：不涉及
 - 反作弊：不涉及
+
+### Steam 创意工坊：能力存在，但**不需要在后台启用**
+
+这里原来写着「创意工坊：不涉及」，是错的 —— 代码里有完整的创意工坊支持：
+路径探测、订阅目录加载、插件管理页的入口（`PluginSourceType::Workshop`）。
+
+但**当前实现不依赖 Steamworks 后台配置**，这是关键区别：
+
+| 做法 | 是否需要后台启用 | 本项目 |
+| :--- | :--- | :--- |
+| 集成 `ISteamUGC` API（列出订阅、下载、上传） | **需要**：Steamworks 后台「工作坊」页配置每用户字节配额、文件数上限，然后发布 | ❌ 未使用 |
+| 直接读 `steamapps/workshop/content/<appid>/<itemid>/` | 不需要 | ✅ 当前实现 |
+
+也就是说：用户**订阅**了创意工坊物品，Steam 客户端会把它下载到上面那个目录，
+程序扫描该目录并加载其中的 `manifest.json` 插件。
+
+**结论**：不勾选「支持创意工坊」、不配置后台也能正常工作。
+
+**但如果将来要加「在游戏内上传/浏览创意工坊」**，就必须：
+1. 在 Steamworks 后台启用工作坊并设置配额
+2. 集成 `ISteamUGC`（或改用 SteamCMD 发布流程）
+3. 重新过一遍构建审核
+
+参考：[Steam 创意工坊](https://partner.steamgames.com/doc/features/workshop)、
+[实现指南](https://partner.steamgames.com/doc/features/workshop/implementation)
 
 ---
 

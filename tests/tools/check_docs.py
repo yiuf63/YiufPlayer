@@ -639,6 +639,28 @@ def main():
         check("文档写明 Deck 兼容性评估", "Deck" in sd and "兼容性" in sd, "")
         check("文档写明非游戏分类限制", "只接受固定分类" in sd or "允许列表" in sd, "")
 
+        # **代码实现了某能力，文档不能说「不涉及」。**
+        #
+        # 实测踩过：文档写着「创意工坊：不涉及」，而代码里
+        # `PluginSourceType::Workshop`、订阅目录探测、插件管理页入口
+        # 一应俱全。这种错误会误导上架准备 —— 要么漏配后台，
+        # 要么在审核问卷里答错。
+        code_ws = any(
+            "PluginSourceType::Workshop" in f.read_text(
+                encoding="utf-8", errors="ignore")
+            for f in (ROOT / "src").rglob("*.cpp"))
+        # 只认**列表项形式**的断言（行首 `- ` 后接「创意工坊：不涉及」）。
+        # 第一版用 `"创意工坊：不涉及" in sd`，把我新写的那句解释
+        # 「这里原来写着『创意工坊：不涉及』，是错的」也匹配上了 ——
+        # 修正后的文档反而被判为不合规。
+        doc_says_none = any(
+            ln.strip().lstrip("-* ").startswith("创意工坊：不涉及")
+            for ln in sd.splitlines())
+        check("创意工坊：代码与文档说法一致",
+              not (code_ws and doc_says_none),
+              "代码实现了 Workshop，文档却写「不涉及」"
+              if (code_ws and doc_says_none) else "")
+
     # Borealis 框架层的 locale 必须与项目 i18n 同步。
     #
     # 项目自己的 `i18n::tr()` 只覆盖 muvik.json；框架还有一批
