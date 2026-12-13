@@ -101,6 +101,7 @@ PLUGIN_FLAGS="$BOREALIS_INC $QUICKJS_INC $FMT_LIB $QUICKJS_LIB $CURL_LIBS -ldl -
 
 TESTS=(
     "app_paths|tests/unit/test_app_paths.cpp|src/utils/app_paths.cpp|"
+    "ab_loop|tests/unit/test_ab_loop.cpp|src/utils/ab_loop.cpp|"
     "series_detector|tests/unit/test_series_detector.cpp|src/model/series_detector.cpp src/model/metadata_store.cpp src/utils/playback_history.cpp src/utils/app_paths.cpp|"
     "media_name_parser|tests/unit/test_media_name_parser.cpp|src/utils/media_name_parser.cpp|"
     "scene_tile|tests/unit/test_scene_tile.cpp||$BOREALIS_INC"

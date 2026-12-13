@@ -152,6 +152,29 @@ void PlayerActivity::showPlaylistDialog() {
     list->addView(new SectionHeader(i18n::tr("player.playlist", "播放列表") + " · " +
                                     std::to_string(playlist_.size())));
 
+    // A-B 循环操作行。
+    //
+    // 手柄键位已经排满（A/B/XY/方向/LT·RT/LB·RB/L3·R3/START 都有归属），
+    // 而 BUTTON_BACK 在 Android 上等同系统返回键、不能用（见
+    // mpv_player.cpp 关于全屏键的注释）。所以把它放在播放列表这个
+    // 「功能菜单」里 —— nPlayer / MX Player 也是把 A-B 放在功能菜单。
+    {
+        const bool active = player_view_ && player_view_->abActive();
+        auto* ab = new MediaCell(
+            ui::Icon::Clock,
+            i18n::tr("player.ab_loop", "A-B 循环"),
+            active ? i18n::tr("player.ab_on", "循环中（按 A 取消或重设）")
+                   : i18n::tr("player.ab_off", "按 A 依次设 A 点、B 点；再按取消"));
+        ab->registerClickAction([this](brls::View*) {
+            if (player_view_) {
+                const std::string msg = player_view_->cycleABLoop();
+                brls::Application::notify(msg);
+            }
+            return true;
+        });
+        list->addView(ab);
+    }
+
     for (size_t i = 0; i < playlist_.size(); ++i) {
         const auto& item = playlist_[i];
         const bool is_current = (i == current_index_);

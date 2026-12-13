@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include "utils/ab_loop.hpp"
 #include "model/media_item.hpp"
 
 namespace muvik {
@@ -102,6 +103,15 @@ public:
 
     // 音视频与字幕轨道控制
     std::vector<TrackInfo> getTracks(const std::string& type);
+
+    // A-B 循环（nPlayer / MX Player 的常用功能，追剧时反复看某个片段）。
+    //
+    // 状态机：未设置 → 设 A → 设 B 并开始循环 → 清除。
+    // A 必须在 B 之前，用户先按靠后位置再按靠前时自动交换。
+    // 用 -1 表示「未设置」而不是 0 —— 0 是合法时间点。
+    bool abActive() const { return ab_loop_.active(); }
+    // 推进状态机，返回给用户的提示文案。
+    std::string cycleABLoop();
     void selectTrack(const std::string& type, int track_id, bool show_hud = true);
     void setSubtitleDelay(float seconds);
     float getSubtitleDelay() const { return subtitle_delay_; }
@@ -239,6 +249,9 @@ private:
     bool is_playing_ = false;
     int64_t current_position_ = 0; // 秒
     int64_t total_duration_ = 0;   // 秒
+
+    // A-B 循环状态机（纯逻辑在 utils/ab_loop，便于单测）
+    ABLoop ab_loop_;
     int64_t pending_resume_position_ = 0; // 断点续播等待 FILE_LOADED 确认加载
     // 字幕轨延迟就位重试计数。
     //

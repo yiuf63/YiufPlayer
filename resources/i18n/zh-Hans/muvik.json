@@ -388,7 +388,15 @@
     "sub_load_failed": "字幕加载失败，请确认格式受支持",
     "sub_loaded": "已加载字幕: ",
     "choose_sub_file": "选择字幕文件",
-    "play_failed_open": "播放失败: 无法打开文件"
+    "play_failed_open": "播放失败: 无法打开文件",
+    "ab_loop": "A-B 循环",
+    "ab_on": "循环中（按 A 取消或重设）",
+    "ab_off": "按 A 依次设 A 点、B 点；再按取消",
+    "ab_set_a": "A 点：",
+    "ab_hint_b": "（再按一次设 B 点）",
+    "ab_active": "A-B 循环：",
+    "ab_too_short": "区间太短，请再按一次设 B 点",
+    "ab_cleared": "已取消 A-B 循环"
   },
   "plugins": {
     "title": "插件管理",

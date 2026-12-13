@@ -2471,6 +2471,30 @@ void MPVPlayerView::selectTrack(const std::string& type, int track_id, bool show
     }
 }
 
+std::string MPVPlayerView::cycleABLoop() {
+    // 逻辑在 utils/ab_loop.cpp（纯函数、可单测），这里只做文案与时间格式化。
+    const ABLoop::Step step = ab_loop_.cycle(current_position_);
+    auto fmt = [](int64_t sec) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%lld:%02lld",
+                      (long long)(sec / 60), (long long)(sec % 60));
+        return std::string(buf);
+    };
+    switch (step) {
+        case ABLoop::Step::SetA:
+            return std::string(i18n::tr("player.ab_set_a", "A 点：")) + fmt(ab_loop_.a()) +
+                   i18n::tr("player.ab_hint_b", "（再按一次设 B 点）");
+        case ABLoop::Step::SetB:
+            return std::string(i18n::tr("player.ab_active", "A-B 循环：")) +
+                   fmt(ab_loop_.a()) + " - " + fmt(ab_loop_.b());
+        case ABLoop::Step::TooShort:
+            return i18n::tr("player.ab_too_short", "区间太短，请再按一次设 B 点");
+        case ABLoop::Step::Cleared:
+        default:
+            return i18n::tr("player.ab_cleared", "已取消 A-B 循环");
+    }
+}
+
 void MPVPlayerView::setSubtitleDelay(float seconds) {
     subtitle_delay_ = seconds;
     if (!mpv_) return;
@@ -2672,6 +2696,21 @@ void MPVPlayerView::checkMPVEvents() {
                 }
             } else if (std::string(prop->name) == "time-pos" && prop->data) {
                 current_position_ = (int64_t)*(double*)prop->data;
+
+                // A-B 循环：到 B 点跳回 A。
+                //
+                // 用 >= 而不是 ==：time-pos 的回报间隔不固定（实测 0.2~1 秒
+                // 都有），精确相等几乎永远不会命中。
+                //
+                // 跳转后必须**立刻把 current_position_ 拉回 A**，否则下一帧
+                // 事件到来前若又收到一个 >= B 的旧值，会连续触发 seek，
+                // 表现为进度条抖动、声音断续。
+                if (abActive() && current_position_ >= ab_loop_.b()) {
+                    const std::string seek_cmd =
+                        "seek " + std::to_string(ab_loop_.a()) + " absolute";
+                    mpv_command_string(mpv_, seek_cmd.c_str());
+                    current_position_ = ab_loop_.a();
+                }
                 // 每播放 5 秒或进度发生跳变时自动持久化历史进度，防止异常退出时丢失
                 if (!current_file_path_.empty() && total_duration_ > 0 &&
                     std::abs(current_position_ - last_saved_position_) >= 5) {
