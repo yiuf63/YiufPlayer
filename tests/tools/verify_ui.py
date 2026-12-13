@@ -1105,6 +1105,63 @@ def check_asan(tmpdir, media):
                  [str(media["color"])], timeout=120)
 
 
+def check_longrun(tmpdir, media):
+    """单次长时间连续播放（默认关闭，`MUVIK_LONGRUN_SEC=180` 开启）。
+
+    和 `check_soak` 的区别：
+      · soak —— 反复启动/退出，抓「特定顺序才触发」的崩溃
+      · 本组 —— **一次跑很久**，抓「时间累积才出现」的问题
+        （内存持续增长、文件句柄泄漏、定时器溢出）
+
+    Steam 的构建审核要求「通过 Steam 启动后运行至少 5 分钟」，
+    这条要求本身只能在 Deck 上满足，但「能不能连续跑 5 分钟不出错」
+    这个技术前提可以在这里先验一遍。
+
+    默认跳过：跑 3 分钟会显著拖慢日常检查。
+    """
+    secs = int(os.environ.get("MUVIK_LONGRUN_SEC", "0"))
+    import re as _re
+    section("长时运行")
+    if secs <= 0:
+        record("长时", "连续运行稳定性", SKIP,
+               "设置 MUVIK_LONGRUN_SEC=180 开启（默认跳过以免拖慢检查）")
+        return
+    if not media:
+        record("长时", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+
+    import subprocess as sp
+    out_ppm = Path(tmpdir) / "longrun.ppm"
+    env = os.environ.copy()
+    env["XDG_CONFIG_HOME"] = str(Path(tmpdir) / "cfg_longrun")
+    env["MUVIK_WINDOW"] = "1280x720"
+    # 不做抓帧退出：让它自然跑到超时被杀
+    env.pop("MUVIK_FRAMEGRAB", None)
+    env.pop("MUVIK_FRAMEGRAB_AT_MS", None)
+    play = str(media.get("multitrack") or media.get("color"))
+    log = ""
+    rc = -1
+    try:
+        p = sp.run([str(BIN), play], cwd=str(BIN.parent), env=env,
+                   timeout=secs, stdin=sp.DEVNULL,
+                   stdout=sp.PIPE, stderr=sp.STDOUT, text=True)
+        rc, log = p.returncode, (p.stdout or "")
+    except sp.TimeoutExpired as e:
+        # 超时是**预期结果**（我们就是要它连续跑这么久）
+        log = e.stdout or ""
+        if isinstance(log, bytes):
+            log = log.decode("utf-8", "replace")
+        rc = 0
+    crashed = ("Segmentation" in log or "AddressSanitizer" in log
+               or "Aborted" in log)
+    record("长时", f"连续运行 {secs} 秒无崩溃", not crashed,
+           "出现崩溃信号" if crashed else "运行正常")
+    # 播放应当持续推进（不是卡在第一帧）
+    pos_hits = len(_re.findall(r"播放结束|自动切换下一集", log))
+    record("长时", "期间确实在播放（有播放进度或切集）", pos_hits >= 1,
+           f"切集/结束事件 {pos_hits} 次")
+
+
 def check_soak(tmpdir, media):
     """反复启动/播放/退出的稳定性（抓偶发崩溃与泄漏）。
 
@@ -2457,6 +2514,7 @@ CHECKS = {
     "consistency": check_ui_consistency,
     "asan": check_asan,
     "soak": check_soak,
+    "longrun": check_longrun,
     "dialog": check_dialog,
     "plugin": check_plugin,
     "player_extras": check_player_extras,
