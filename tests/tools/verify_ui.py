@@ -646,11 +646,20 @@ def check_subtitle(tmpdir, media):
     # 完全不可读」这个真实缺陷长期没被发现（是在做商店截图时才看到的）。
     #
     # 这里专门开 OSD 抓一帧：字幕行与主控按钮行必须**分处不同 y 区间**。
+    # **按墙钟时间抓帧，不用帧数。**
+    #
+    # 原配置是 `MUVIK_FRAMEGRAB_START=300`（帧）。素材的字幕在
+    # 0.5 秒后才出现，而 300 帧在快机器上可能只有 0.2~0.3 秒 ——
+    # 抓帧时机落在字幕出现之前，就找不到字幕行。
+    # 实测这条检查 3 次里挂 1 次，属于时机抖动，不是产品问题。
+    #
+    # AT_MS 是真实毫秒，2500ms 稳定覆盖「字幕已出现 + OSD 仍显示
+    # （OSD 空闲超时 4500ms）」这个窗口。
     rc3, log3, files3 = grab(
         tmpdir, "subosd",
         {"XDG_CONFIG_HOME": sub_cfg,
-         "MUVIK_FRAMEGRAB_START": 300},   # 不关 OSD
-        args=[str(media["subtitled"])], start=300)
+         "MUVIK_FRAMEGRAB_AT_MS": 4000},   # 不关 OSD
+        args=[str(media["subtitled"])], start=None)
     if files3:
         a3 = load_ppm(files3[0])
         g3 = a3.mean(axis=2)
@@ -2100,6 +2109,56 @@ def check_steam_paths(tmpdir, media):
     src = pm.read_text(encoding="utf-8", errors="ignore")
     record("Steam", "旧名目录保留为回退",
            "旧名回退" in src or "common/Muvik/dlc" in src, "")
+
+    # ── 创意工坊订阅：插件必须真的从订阅目录加载进来 ──────────
+    #
+    # 造一个 `workshop/content/<appid>/<itemid>/manifest.json` 结构，
+    # 断言日志里出现 `[创意工坊]` 来源标记。
+    #
+    # 这个来源标记是这轮新加的：原来 JS 插件加载日志在
+    # `JSPlugin::loadFromDirectory` 里打，那里**不知道来源**，
+    # 所以「创意工坊订阅的插件有没有被加载」从外部完全不可见。
+    ws_root = Path(tmpdir) / "wsroot" / "3290940"
+    item_dir = ws_root / "123456789"
+    item_dir.mkdir(parents=True, exist_ok=True)
+    demo = ROOT / "examples" / "demo_js_plugin"
+    if (demo / "manifest.json").exists():
+        for f in demo.iterdir():
+            if f.is_file() and f.suffix in (".json", ".js"):
+                shutil.copy(str(f), str(item_dir / f.name))
+
+    cfg_ws = Path(tmpdir) / "cfg_ws"
+    (cfg_ws / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    env_ws = os.environ.copy()
+    env_ws.update({
+        "XDG_CONFIG_HOME": str(cfg_ws),
+        "MUVIK_WORKSHOP_DIR": str(ws_root),
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "ws.ppm"),
+        "MUVIK_FRAMEGRAB_AT_MS": "2500",
+    })
+    env_ws.pop("STEAM_WORKSHOP_PATH", None)
+    log_ws = ""
+    try:
+        _pw = subprocess.run(_stdbuf_prefix() + [str(BIN)],
+                             cwd=str(BIN.parent), env=env_ws, timeout=60,
+                             stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True)
+        log_ws = _pw.stdout or ""
+    except subprocess.TimeoutExpired as e:
+        log_ws = (e.stdout or "")
+        if isinstance(log_ws, bytes):
+            log_ws = log_ws.decode("utf-8", "replace")
+
+    record("Steam", "创意工坊订阅插件被加载",
+           "[创意工坊]" in log_ws,
+           "日志里没有 [创意工坊] 来源标记"
+           if "[创意工坊]" not in log_ws else "来源标记正确")
+    record("Steam", "记录了订阅 ID",
+           "创意工坊订阅 ID: 123456789" in log_ws,
+           "" if "创意工坊订阅 ID: 123456789" in log_ws
+           else "订阅 ID 未记录，卸载/排查时无法定位")
 
 
 CHECKS = {

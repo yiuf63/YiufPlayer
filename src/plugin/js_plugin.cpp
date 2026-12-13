@@ -201,7 +201,12 @@ std::shared_ptr<JSPlugin> JSPlugin::loadFromDirectory(const std::string& dir_pat
     }
 
     plugin->runtime_ = std::move(runtime);
-    brls::Logger::info("已加载插件: {} v{} [{}] (JS)", name, version, id);
+    // **不在这里打「已加载插件」日志。**
+    //
+    // 这里只知道插件自身信息，不知道它来自本地 / 创意工坊 / DLC ——
+    // 而「从哪来」正是排查插件问题时最先要看的。
+    // 统一由 PluginManager::loadPlugin 输出（那里有 source 参数）。
+    // 唯一调用点就是 plugin_manager.cpp:288，删掉不会丢日志。
     return plugin;
 }
 

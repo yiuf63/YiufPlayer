@@ -53,7 +53,7 @@ struct ScrapeDetail {
 
 // 插件来源类型
 enum class PluginSourceType {
-    Local,      // 本地手动安装或 ZIP 解压（~/.config/muvik/plugins/）
+    Local,      // 本地手动安装或 ZIP 解压（~/.config/yiufplayer/plugins/）
     Workshop,   // Steam 创意工坊订阅（steamapps/workshop/content/<appid>/<itemid>/）
     DLC,        // Steam DLC 扩展内容（<appdir>/dlc/ 或 steamapps/common/.../dlc/）
 };

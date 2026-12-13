@@ -317,6 +317,17 @@ bool PluginManager::loadPlugin(const std::string& file_path, PluginSourceType so
                 info.source_badge = "[本地]";
             }
 
+            // JS 插件这条分支原本**完全不打印加载日志** ——
+            // 于是「创意工坊订阅的插件有没有被加载」从外部不可见，
+            // verify_ui 也只能靠界面像素猜。
+            // 这里复用已有的 source_badge（本地/创意工坊/DLC）。
+            brls::Logger::info(
+                "已加载插件: {} v{} {} [{}] (JS)",
+                info.name, info.version, info.source_badge, info.id);
+            if (source == PluginSourceType::Workshop) {
+                // 订阅 ID 是 Steam 侧的标识，卸载/排查时要用
+                brls::Logger::info("  └ 创意工坊订阅 ID: {}", workshop_id);
+            }
             js_plugins_[file_path] = js_plug;
             js_plugins_[info.id] = js_plug;
             plugins_.push_back(std::move(info));
@@ -408,10 +419,21 @@ bool PluginManager::loadPlugin(const std::string& file_path, PluginSourceType so
     init_source(plugin_id);
 
     plugins_.push_back(std::move(info));
-    brls::Logger::info("已加载插件: {} v{} ({}{})",
+    // 日志里带上**来源**，不只是能力。
+    //
+    // 原来只打「已加载插件: X v1.0 (视频源)」，看不出它是本地装的、
+    // 创意工坊订阅的还是 DLC 带的。排查「插件从哪来」时只能猜，
+    // 也无法从外部验证创意工坊这条链路是否真的接通了。
+    const char* src_name = "本地";
+    if (source == PluginSourceType::Workshop) src_name = "创意工坊";
+    else if (source == PluginSourceType::DLC) src_name = "DLC";
+    brls::Logger::info("已加载插件: {} v{} [{}{}{}{}]",
                        plugins_.back().name, plugins_.back().version,
-                       plugins_.back().has_video_source ? "视频源" : "",
-                       plugins_.back().has_scraper ? (plugins_.back().has_video_source ? "+刮削" : "刮削") : "");
+                       src_name,
+                       workshop_id.empty() ? "" : " 订阅ID=",
+                       workshop_id,
+                       plugins_.back().has_video_source ? " 视频源" : "",
+                       plugins_.back().has_scraper ? " 刮削" : "");
     return true;
 }
 
