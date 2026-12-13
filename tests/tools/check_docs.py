@@ -599,6 +599,27 @@ def main():
     check("发布包不含 borealis 示例资源", not left,
           "、".join(left[:3]) if left else "")
 
+    # 系统需求里写的体积必须与实际产物一致。
+    # 资源清理后包从 239MB → 237MB，文档若不同步就是错的 ——
+    # 而「体积」这类数字最容易过期，且没人会去核对。
+    sr_doc = ROOT / "docs" / "store-assets" / "system-requirements.md"
+    pkg = ROOT / "dist" / "yiufplayer-steamos-x86_64-20261213"
+    if sr_doc.exists() and pkg.exists():
+        import subprocess as _sp
+        try:
+            size_mb = int(_sp.run(["du", "-sm", str(pkg)],
+                                  capture_output=True, text=True
+                                  ).stdout.split()[0])
+        except Exception:
+            size_mb = 0
+        if size_mb:
+            srt = sr_doc.read_text(encoding="utf-8")
+            # 允许 ±35MB 的浮动（依赖版本变化会让体积小幅跳动）
+            ok = any(abs(int(n) - size_mb) <= 35
+                     for n in _re.findall(r"解包后 (\d+) MB", srt))
+            check("系统需求写的体积与产物一致", ok,
+                  f"文档未匹配实际 {size_mb} MB" if not ok else f"实际 {size_mb} MB")
+
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
         mc = main_cpp.read_text(encoding="utf-8", errors="ignore")

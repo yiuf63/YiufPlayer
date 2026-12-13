@@ -430,7 +430,7 @@ Deck 实机日志确认手柄被识别并可用：
 
 SteamOS 是不可变系统，`/usr` 每次更新会重置。因此：
 
-- libmpv / FFmpeg (225MB) 随包分发
+- libmpv / FFmpeg (213MB) 随包分发
 - 只用系统自带的 glibc / libGL / ALSA / X11（自带会 ABI 冲突）
 - 实测 glibc 下限 2.36，SteamOS 3.x 满足
 
