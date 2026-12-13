@@ -1,0 +1,40 @@
+# 发布验证镜像
+#
+# ## 为什么需要它
+#
+# 本机是 macOS，`release_check.py` 的安装规则写在
+# `if (UNIX AND NOT APPLE)` 里，macOS 上要临时改 CMake 条件才能验证；
+# 而且 macOS 上 `otool`/`nm` 可能因 Xcode 许可不可用。
+#
+# 在那个环境里跑 `release_check.py`，只会得到一行
+# 「环境不可用：Xcode 许可未同意」，28 项一条都没验。
+#
+# 所以发布前清单必须在 Linux 容器里跑。
+#
+# ## 为什么不直接用 ubuntu:24.04
+#
+# 每次 `apt-get install` 一整套构建工具链，在本地 Docker 上要 20~40 分钟
+# （磁盘 IO 是瓶颈）。连续三轮尝试都因超时没跑完。
+#
+# 这个镜像基于已有的 muvik-linux（已含 cmake/ninja/编译器/FFmpeg/
+# GLFW/fmt/tinyxml2），只补 release_check 额外需要的几样。
+# 构建一次后反复使用，单次验证不到 1 分钟。
+#
+# ## 用法
+#
+#     docker build --platform linux/amd64 -f Dockerfile.verify -t yiuf-verify .
+#     docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src \
+#         yiuf-verify python3 tests/tools/release_check.py --dev
+#
+# 注意 `--dev`：开发机上的依赖链含 GPL，发布模式会（正确地）判失败。
+# 去掉 `--no-launch` 才会跑「安装后启动」，但那需要窗口系统。
+
+FROM muvik-linux:latest
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libmpv-dev unzip python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# 构建期就验证依赖齐全 —— 比运行时才发现「缺 libmpv.pc」好。
+# 注意模块名是 `mpv` 不是 `libmpv`（.pc 文件叫 mpv.pc）。
+RUN pkg-config --exists mpv || (echo "mpv.pc 缺失" && exit 1)

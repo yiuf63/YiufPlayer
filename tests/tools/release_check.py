@@ -148,8 +148,27 @@ def install_to(prefix):
         return r.returncode == 0, r.stdout + r.stderr
     finally:
         cm.write_text(backup, encoding="utf-8")
-        # 清理临时构建目录（几百 MB，不能留着）
-        shutil.rmtree(bdir, ignore_errors=True)
+        # **不要在这里删构建目录。**
+        #
+        # 第一版在这里 rmtree，结果 main() 后面才跑的许可证审计
+        # 拿到的是已删除的路径，报：
+        #   ✗ libmpv 动态链接
+        #   ✗ mpv 符号未被静态编入
+        # 看起来像「产物把 mpv 静态链接了」（那是许可证问题），
+        # 实际是自己把目录删早了。
+        #
+        # 清理改到 main() 的收尾处（见 CLEANUP_BUILD_DIR）。
+
+
+def cleanup_build_dir():
+    """删除 install_to() 建的临时构建目录。
+
+    必须等所有需要读产物的检查（许可证审计）跑完再调用。
+    """
+    global BUILT_BIN
+    if BUILT_BIN is not None:
+        shutil.rmtree(BUILT_BIN.parent, ignore_errors=True)
+        BUILT_BIN = None
 
 
 def main():
@@ -482,6 +501,9 @@ def main():
         print(f"\033[33m跳过 {len(skipped)} 项（不代表通过）：\033[0m")
         for name, _ok, detail in skipped:
             print(f"  - {name}  {detail}")
+
+    # 所有需要读产物的检查都跑完了，现在才能删临时构建目录。
+    cleanup_build_dir()
 
     if not args.keep:
         shutil.rmtree(prefix, ignore_errors=True)
