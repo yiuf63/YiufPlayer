@@ -767,6 +767,46 @@ def main():
             st = s.read_text(encoding="utf-8", errors="ignore")
             check(f"{label} 打包校验架构", "file -b" in st, "")
 
+    # ── 自动连播：播完一集要打开下一集 ──────────────────────
+    # 这是 nPlayer 类的核心能力，但之前只有界面截图验证过
+    # （截图只能看到「播放列表里有 3 集」，看不到「播完会不会自动切」）。
+    #
+    # 端到端实测（2026-12-14，3 集各 4 秒素材）：
+    #   打开 E01 -> 播放结束 -> 打开 E02 -> 播放结束 -> 打开 E03
+    #   -> 播放结束（最后一集不循环）
+    #
+    # 这里检查的是代码结构：finish 回调里必须有「打开下一集」的路径。
+    pa_cpp = ROOT / "src" / "activity" / "player_activity.cpp"
+    if pa_cpp.exists():
+        pat = pa_cpp.read_text(encoding="utf-8", errors="ignore")
+        # 判据必须具体。第一版末尾写的是 `"current_index_" in pat` ——
+        # 这个变量在文件里到处都是（凡是引用索引的地方都有），
+        # 于是删掉切集逻辑检查照样通过。
+        #
+        # 真正的判据是「索引 + 1 之后还要打开」：
+        # 锁定在 finish 回调内部：从 setOnFinishCallback 起取一段，
+        # 要求「索引自增」和「播放新集」同时出现。
+        # 只在全文件里找 `current_index_ + 1` 不够 —— 上面那句
+        # `Logger::info(... current_index_ + 1 ...)` 也算，删掉切集逻辑
+        # 后判据仍成立（实际反向验证时发现的）。
+        # **范围要精确。**
+        #
+        # 第一版取 1200 字符，把后面的 setOnPrevNextCallback（手柄切集）
+        # 也圈进来了 —— 而那个回调里同样有 `current_index_++` +
+        # `playCurrentIndex()`。于是删掉自动连播的逻辑后判据仍成立
+        # （实际反向验证时发现的）。
+        #
+        # 精确做法：只认连播特有的日志文本 + 紧随的切集调用。
+        fin = pat.find("setOnFinishCallback")
+        if fin >= 0:
+            end = pat.find("setOnPrevNextCallback", fin)
+            seg = pat[fin:end] if end > fin else pat[fin:fin + 600]
+        else:
+            seg = ""
+        has_next = ("自动切换下一集" in seg and "playCurrentIndex()" in seg)
+        check("播放结束会切下一集", has_next,
+              "" if has_next else "没有「索引+1 并打开」的逻辑")
+
     # ── 启动参数处理：不能因为参数异常就退出 ────────────────
     # Steam 启动选项里可能残留 `%command%`、发行版可能加参数。
     # 程序必须「只把真实存在的文件当启动文件，其余忽略」——
