@@ -83,6 +83,13 @@ def main() -> int:
     for sub in ("include", "src"):
         targets.extend(sorted((ROOT / sub).rglob("*.hpp")))
         targets.extend(sorted((ROOT / sub).rglob("*.cpp")))
+        # **.mm 也要查。**
+        #
+        # 之前只扫 .cpp/.hpp，漏了 macOS 专用的 Objective-C++ 文件
+        # （src/playback/background_playback.mm，App Nap 抑制）。
+        # 那类文件同样会用到 std::string / std::vector 等，一旦漏 include
+        # 只有在 macOS 编译时才报错 —— 而 CI 的 macOS job 已经不再编译。
+        targets.extend(sorted((ROOT / sub).rglob("*.mm")))
 
     failed = 0
     for path in targets:

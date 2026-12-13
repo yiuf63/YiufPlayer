@@ -110,13 +110,27 @@ if [ "$ONLY_UI" -eq 0 ]; then
 fi
 
 # ── UI 端到端（最慢，约 90 秒）──
+#
+# 解释器不写死路径：原来固定 /tmp/venv_np/bin/python，那个目录被系统
+# 清理掉之后这项就永远走「跳过」，而跳过不会让人注意到。
+# 现在按顺序找一个真的能 import numpy+PIL 的解释器。
+find_py_with_deps() {
+    for py in python3 /tmp/venv_np2/bin/python /tmp/venv_np/bin/python \
+              "$HOME/.venvs/ui/bin/python"; do
+        if command -v "$py" >/dev/null 2>&1 && \
+           "$py" -c "import numpy, PIL" >/dev/null 2>&1; then
+            echo "$py"
+            return 0
+        fi
+    done
+    return 1
+}
+
 if [ "$FAST" -eq 0 ] || [ "$ONLY_UI" -eq 1 ]; then
-    # verify_ui 需要 numpy + Pillow。没有就跳过而不是判失败 ——
-    # 那是环境缺失，不是代码问题。
-    if python3 -c "import numpy, PIL" 2>/dev/null; then
-        run_check "UI 端到端（109 项）" python3 tests/tools/verify_ui.py
-    elif [ -x /tmp/venv_np/bin/python ]; then
-        run_check "UI 端到端（109 项）" /tmp/venv_np/bin/python tests/tools/verify_ui.py
+    if UI_PY=$(find_py_with_deps); then
+        # 名称里不写死项数 —— 写死过「109 项」，实际早已是 114，
+        # 这种数字一旦过期就会长期误导（没人会去核对）。
+        run_check "UI 端到端" "$UI_PY" tests/tools/verify_ui.py
     else
         skip_check "UI 端到端" "缺 numpy/Pillow"
     fi
