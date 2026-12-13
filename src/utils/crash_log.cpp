@@ -22,6 +22,16 @@
 #include <unistd.h>
 
 namespace muvik {
+
+namespace {
+// SIGTERM/SIGINT 的退出请求。volatile sig_atomic_t 是信号处理器里
+// 唯一可移植的写入类型。
+volatile sig_atomic_t g_quit_requested = 0;
+
+void quitHandler(int) { g_quit_requested = 1; }
+} // namespace
+
+[[nodiscard]] bool quitRequested() { return g_quit_requested != 0; }
 namespace {
 
 // 日志文件句柄。信号处理里也要用，所以不能是 C++ 对象。
@@ -157,7 +167,6 @@ std::string setupCrashLogging() {
     std::fflush(g_log_file);
 
     // SIGSEGV / SIGBUS / SIGFPE / SIGILL / SIGABRT 都接管。
-    // 不接管 SIGTERM / SIGINT —— 那是正常的退出信号。
     const int sigs[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
     for (int s : sigs) {
         struct sigaction sa {};
@@ -168,6 +177,30 @@ std::string setupCrashLogging() {
         sigaction(s, &sa, nullptr);
     }
 
+    // **SIGTERM / SIGINT 也要接管，但只置标志让主循环优雅退出。**
+    //
+    // 原来注释写「那是正常的退出信号」所以不接管 —— 净效果是：
+    // 进程被直接杀掉，`Application::exit()` 完全不执行，
+    // 视图/线程/mpv 上下文都不清理。实测（Steam Deck）：
+    //
+    //     Exiting...                       ← 已经开始清理了
+    //     free(): chunks in smallbin corrupted
+    //     Aborted (core dumped)
+    //
+    // 10 次连续运行里 10 次都报堆损坏。Steam 退出游戏发的正是 SIGTERM，
+    // 所以这不只是测试环境问题 —— 用户每次退出都可能看到崩溃报告。
+    //
+    // 处理器里只写一个 sig_atomic_t，真正的退出在主循环里判断
+    //（信号处理器里不能做 malloc / 加锁 / 抛异常）。
+    const int quit_sigs[] = {SIGTERM, SIGINT};
+    for (int s : quit_sigs) {
+        struct sigaction sa {};
+        sa.sa_handler = quitHandler;
+        sigemptyset(&sa.sa_mask);
+        sa.sa_flags = SA_RESTART;   // 别打断阻塞调用，交给主循环轮询
+        sigaction(s, &sa, nullptr);
+    }
+
     return g_log_path;
 }
 
@@ -175,11 +208,34 @@ void closeCrashLogging() {
     if (g_log_file) {
         std::fprintf(g_log_file, "===== 正常退出 =====\n");
         std::fflush(g_log_file);
+
+        // **先把 Logger 的输出目标改回 stdout，再关文件。**
+        //
+        // setupCrashLogging() 里调过 brls::Logger::setLogOutput(g_log_file)，
+        // Logger 内部一直保存着这个 FILE*。如果直接 fclose 而不改回去，
+        // 之后任何一次 Logger::info 都会往已关闭的 FILE* 写 —— 段错误。
+        //
+        // 而 main() 返回之后还有静态对象要析构，它们会打日志。实测栈：
+        //
+        //   #4 fwrite
+        //   #5 brls::Logger::log<>
+        //   #6 brls::closeSessionBus(DBusConnection*)   ← Logger::info("DBus closed")
+        //   #7 unique_ptr<DBusConnection, ...>::~unique_ptr()   ← 文件级 static
+        //   #9 exit()
+        //
+        // 也就是**每次退出都崩**（正常关窗、SIGTERM、抓帧退出全都一样）。
+        // 之前看到的 `free(): chunks in smallbin corrupted` 与
+        // `corrupted double-linked list` 都是同一处代码在不同堆状态下的表现。
+#ifdef MUVIK_WITH_BOREALIS
+        brls::Logger::setLogOutput(stdout);
+#endif
+
         std::fclose(g_log_file);
         g_log_file = nullptr;
     }
     // 恢复默认信号处理，避免退出阶段误触发我们的处理函数
-    const int sigs[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
+    const int sigs[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT,
+                        SIGTERM, SIGINT};
     for (int s : sigs) ::signal(s, SIG_DFL);
 }
 

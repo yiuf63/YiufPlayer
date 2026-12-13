@@ -31,4 +31,12 @@ std::string setupCrashLogging();
 // 关闭日志文件。main() 返回前调用。
 void closeCrashLogging();
 
+// 是否收到了 SIGTERM / SIGINT 的退出请求。
+//
+// 信号处理器只置一个 sig_atomic_t，主循环轮询这里再走正常退出流程。
+// 不接管这两个信号的后果是：进程被直接杀掉，Application::exit()
+// 的清理全部跳过 —— 实测会在退出时报 `free(): chunks in smallbin
+// corrupted` 并 core dump（Deck 上 10/10 复现）。
+[[nodiscard]] bool quitRequested();
+
 } // namespace muvik

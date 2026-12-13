@@ -369,6 +369,24 @@ int main(int argc, char* argv[]) {
     muvik::runFunctionalSmoke();
 
     while (brls::Application::mainLoop()) {
+        // SIGTERM / SIGINT（Steam 退出游戏的信号）→ 正常退出流程。
+        // 不这么做的后果见 crash_log.hpp 的说明：跳过清理会堆损坏。
+        if (muvik::quitRequested()) {
+            brls::Logger::info("收到退出信号，开始正常关闭");
+            // **必须在退出主循环之前关掉音频与后台服务。**
+            //
+            // `brls::Application::mainLoop()` 返回 false 时，内部会立刻调用
+            // `Application::exit()` —— 那里 `delete Application::platform`
+            // 已经把 GLFW/GL 平台销毁了。之后再调 AudioPlayer::shutdown()
+            // （要销毁 mpv 上下文、碰 GL 资源）就是在操作已释放的资源，
+            // 典型症状是退出阶段 `corrupted double-linked list` + core dump。
+            //
+            // 实测 Deck：原顺序下 10/10 复现堆损坏。
+            muvik::WebPortal::getInstance().stop();
+            muvik::AudioPlayer::getInstance().shutdown();
+            break;
+        }
+
         muvik::AudioPlayer::getInstance().tick();
 
         if (muvik::FrameGrabber::enabled()) {
@@ -401,7 +419,10 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // 退出前落盘进度并关闭音频引擎与局域网后台
+    // 兜底：正常关窗路径（非信号退出）走到这里时还没关过。
+    // 两者都是幂等的（shutdown 内部有 exchange 保证只执行一次），
+    // 但**只在平台仍然有效时才有意义** —— 信号退出的路径已经在
+    // break 之前做过了，这里再调是空操作。
     muvik::WebPortal::getInstance().stop();
     muvik::AudioPlayer::getInstance().shutdown();
 
