@@ -1830,6 +1830,37 @@ void MPVPlayerView::initMPV() {
     // utils/subtitle_style，可单测）
     sub_style_.load();
 
+    // 测试钩子：MUVIK_AB_TEST=A,B 直接设定 A-B 循环区间。
+    //
+    // 状态机本身有单测，但「mpv 里真的会跳回 A」只有跑起来才知道。
+    // 这里走公开的 cycle() 序列：先设 A 点，再设 B 点。
+    if (const char* env = std::getenv("MUVIK_AB_TEST")) {
+        long long a = 0, b = 0;
+        if (std::sscanf(env, "%lld,%lld", &a, &b) == 2 && b > a) {
+            ab_loop_.clear();
+            ab_loop_.cycle(a);   // → SetA
+            ab_loop_.cycle(b);   // → SetB
+            brls::Logger::info("[TEST] A-B 循环已设定: {}-{} active={}",
+                               (long long)ab_loop_.a(),
+                               (long long)ab_loop_.b(),
+                               ab_loop_.active());
+        }
+    }
+
+    // 测试钩子：MUVIK_SLEEP_TEST=秒数 设定睡眠定时（秒级）。
+    //
+    // 生产界面只给分钟档位，但状态机 tick() 本就是秒级 ——
+    // 用 setSeconds 可以在几秒内验证「到点真的暂停」，
+    // 不必为了一个断言等一整分钟。
+    if (const char* env = std::getenv("MUVIK_SLEEP_TEST")) {
+        const int secs = std::atoi(env);
+        if (secs > 0) {
+            sleep_timer_.setSeconds(secs, SleepTimer::Mode::PausePlayback);
+            sleep_tick_accum_ = 0;
+            brls::Logger::info("[TEST] 睡眠定时已设定: {} 秒", secs);
+        }
+    }
+
     // 测试钩子：MUVIK_SUB_STYLE=尺寸,颜色,描边,阴影 直接设定并保存。
     // 用于端到端验证「改了样式 → 重启后还在」，不必去点界面。
     // 例：MUVIK_SUB_STYLE=1.5,2,0,1
@@ -2797,6 +2828,9 @@ void MPVPlayerView::checkMPVEvents() {
                     const std::string seek_cmd =
                         "seek " + std::to_string(ab_loop_.a()) + " absolute";
                     mpv_command_string(mpv_, seek_cmd.c_str());
+                    brls::Logger::info("[A-B] 到 B 点 {}，跳回 A 点 {}",
+                                       (long long)current_position_,
+                                       (long long)ab_loop_.a());
                     current_position_ = ab_loop_.a();
                 }
                 // 每播放 5 秒或进度发生跳变时自动持久化历史进度，防止异常退出时丢失

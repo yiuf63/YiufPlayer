@@ -40,6 +40,14 @@ public:
         mode_ = (minutes > 0) ? mode : Mode::Off;
     }
 
+    // 秒级设定。生产界面用分钟档位（set），自动化测试用这个 ——
+    // 状态机的 tick() 本来就是秒级的，没必要为了测试等一整分钟。
+    void setSeconds(int64_t seconds, Mode mode) {
+        remaining_ = seconds > 0 ? seconds : 0;
+        total_ = remaining_;
+        mode_ = (seconds > 0) ? mode : Mode::Off;
+    }
+
     void cancel() { remaining_ = 0; total_ = 0; mode_ = Mode::Off; }
 
     // 喂入时间增量（秒）。只在「正在播放」时调用。
