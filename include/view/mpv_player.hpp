@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include "utils/subtitle_style.hpp"
 #include "utils/sleep_timer.hpp"
 #include "utils/ab_loop.hpp"
 #include "model/media_item.hpp"
@@ -116,6 +117,11 @@ public:
 
     // 睡眠定时：设定分钟后自动暂停。minutes=0 表示关闭。
     void setSleepTimer(int minutes);
+
+    // 字幕样式（逻辑在 utils/subtitle_style，可单测）
+    SubtitleStyle& subtitleStyle() { return sub_style_; }
+    // 把当前样式应用到 mpv（改字号/颜色/描边后调用）
+    void applySubtitleStyle();
     bool sleepTimerActive() const { return sleep_timer_.active(); }
     int64_t sleepTimerRemaining() const { return sleep_timer_.remaining(); }
     void selectTrack(const std::string& type, int track_id, bool show_hud = true);
@@ -261,6 +267,9 @@ private:
 
     // 睡眠定时（逻辑在 utils/sleep_timer，可单测）
     SleepTimer sleep_timer_;
+
+    // 字幕样式
+    SubtitleStyle sub_style_;
     int64_t sleep_tick_accum_ = 0;   // 累计未满 1 秒的小数部分
     int64_t pending_resume_position_ = 0; // 断点续播等待 FILE_LOADED 确认加载
     // 字幕轨延迟就位重试计数。

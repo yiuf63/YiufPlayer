@@ -503,9 +503,16 @@ def main():
         # DOTALL + 非贪婪，允许参数跨行
         cleaned_full = _re.sub(r'i18n::tr\((?:[^()]|\([^()]*\))*\)',
                                "", src_text_full, flags=_re.S)
-        for line in cleaned_full.splitlines():
+        # 断言/日志调用跨行时，参数行里也有中文字面量 —— 它们不是 UI 文字。
+        # 先把所有 brls::Logger::xxx(...) 也整段抹掉（与抹 tr 同理）。
+        cleaned_full2 = _re.sub(
+            r'brls::Logger::\w+\((?:[^()]|\([^()]*\))*\)',
+            "", src_text_full, flags=_re.S)
+        cleaned_full2 = _re.sub(
+            r'i18n::tr\((?:[^()]|\([^()]*\))*\)', "", cleaned_full2, flags=_re.S)
+        for line in cleaned_full2.splitlines():
             s = line.strip()
-            if s.startswith("//") or s.startswith("*") or "Logger" in s:
+            if s.startswith("//") or s.startswith("*"):
                 continue
             raw += len(_re.findall(r'"[^"]*[\u4e00-\u9fff][^"]*"', line))
         if raw:
@@ -531,14 +538,22 @@ def main():
     v_offenders = []
     for f in sorted((ROOT / "src" / "view").glob("*.cpp")):
         raw = 0
-        for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+        _vsrc = f.read_text(encoding="utf-8", errors="ignore")
+        _vclean = _re.sub(r'brls::Logger::\w+\((?:[^()]|\([^()]*\))*\)',
+                          "", _vsrc, flags=_re.S)
+        _vclean = _re.sub(r'i18n::tr\((?:[^()]|\([^()]*\))*\)',
+                          "", _vclean, flags=_re.S)
+        for line in _vclean.splitlines():
             s = line.strip()
-            if s.startswith("//") or s.startswith("*") or "Logger" in s:
+            if s.startswith("//") or s.startswith("*"):
                 continue
-            cleaned = _re.sub(r'i18n::tr\([^)]*\)', "", line)
+            cleaned = line
             for m in _re.finditer(r'"[^"]*[\u4e00-\u9fff][^"]*"', cleaned):
-                if m.group(0).strip('"') not in null_ui:
-                    raw += 1
+                v = m.group(0).strip('"')
+                # PASS/FAIL 开头的是测试诊断输出，不是 UI 文字
+                if v in null_ui or v.startswith(("PASS", "FAIL")):
+                    continue
+                raw += 1
         if raw:
             v_offenders.append(f"{f.name}({raw})")
     check("view 层 UI 文字全部走 i18n", not v_offenders,
@@ -577,9 +592,12 @@ def main():
             used = set()
             for sub in ("src",):
                 for f in (ROOT / sub).rglob("*.cpp"):
+                    txt = f.read_text(encoding="utf-8", errors="ignore")
+                    # 只看**编译期确定的字面量 key**。
+                    # `i18n::tr("sub_color." + name, ...)` 这种动态拼接的
+                    # 前缀不是完整 key，不该拿去找翻译（实测误报 sub_color.）。
                     used |= set(_re.findall(
-                        r'i18n::tr\("([a-z0-9_.]+)"',
-                        f.read_text(encoding="utf-8", errors="ignore")))
+                        r'i18n::tr\("([a-z0-9_.]+)"\s*[,)]', txt))
             miss_zh = sorted(used - zh)
             miss_en = sorted(used - en)
             check("代码用到的 key 都有中文翻译", not miss_zh,

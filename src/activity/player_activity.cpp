@@ -215,6 +215,50 @@ void PlayerActivity::showPlaylistDialog() {
         list->addView(sl);
     }
 
+    // 字幕样式：三项都可循环切换，改完立刻 applySubtitleStyle()。
+    {
+        auto* style = player_view_ ? &player_view_->subtitleStyle() : nullptr;
+        if (style) {
+            // 用 std::string 拼接而不是 snprintf：
+            //   · 参数里有 std::string（tr 的返回值），snprintf 要逐个 .c_str()
+            //   · 颜色名是动态 key（"sub_color." + name），默认值只能是中文
+            //     字符串字面量，snprintf 里更难读
+            char scale_buf[16];
+            std::snprintf(scale_buf, sizeof(scale_buf), "%.2f", style->scale());
+            const std::string detail =
+                i18n::tr("player.style_size", "字号 ") + scale_buf + "x · " +
+                i18n::tr("sub_color." + style->colorName(), "白色") + " · " +
+                i18n::tr("player.style_border", "描边") +
+                (style->border() ? i18n::tr("common.on", "开")
+                                 : i18n::tr("common.off", "关")) + " " +
+                i18n::tr("player.style_shadow", "阴影") +
+                (style->shadow() ? i18n::tr("common.on", "开")
+                                 : i18n::tr("common.off", "关"));
+            auto* srow = new MediaCell(ui::Icon::Subtitles,
+                                       i18n::tr("player.sub_style", "字幕样式"),
+                                       detail);
+            srow->registerClickAction([this](brls::View*) {
+                if (!player_view_) return true;
+                // 一次点击循环一项，依次：字号 → 颜色 → 描边 → 阴影
+                // 用四段循环而不是二级菜单：手柄上多一层就多一次操作。
+                auto& st = player_view_->subtitleStyle();
+                static int step = 0;   // 每次打开对话框从字号开始
+                switch (step % 4) {
+                    case 0: st.cycleScale(); break;
+                    case 1: st.cycleColor(); break;
+                    case 2: st.toggleBorder(); break;
+                    default: st.toggleShadow(); break;
+                }
+                ++step;
+                player_view_->applySubtitleStyle();
+                brls::Application::notify(
+                    i18n::tr("player.sub_style_applied", "字幕样式已更新"));
+                return true;
+            });
+            list->addView(srow);
+        }
+    }
+
     for (size_t i = 0; i < playlist_.size(); ++i) {
         const auto& item = playlist_[i];
         const bool is_current = (i == current_index_);

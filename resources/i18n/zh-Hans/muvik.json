@@ -47,7 +47,9 @@
     "media_dot": "媒体 · ",
     "video": "视频",
     "recommended": "推荐",
-    "not_filled": "(未填写)"
+    "not_filled": "(未填写)",
+    "on": "开",
+    "off": "关"
   },
   "theme": {
     "dark": "深色",
@@ -403,7 +405,12 @@
     "sleep_press_a": "（按 A 切换）",
     "sleep_set": "睡眠定时：",
     "sleep_off": "睡眠定时已关闭",
-    "sleep_done": "睡眠定时到点，已暂停"
+    "sleep_done": "睡眠定时到点，已暂停",
+    "sub_style": "字幕样式",
+    "sub_style_applied": "字幕样式已更新",
+    "style_size": "字号 ",
+    "style_border": "描边",
+    "style_shadow": "阴影"
   },
   "plugins": {
     "title": "插件管理",
@@ -672,5 +679,11 @@
   },
   "qr": {
     "failed": "二维码生成失败"
+  },
+  "sub_color": {
+    "white": "白色",
+    "yellow": "黄色",
+    "cyan": "青色",
+    "green": "绿色"
   }
 }

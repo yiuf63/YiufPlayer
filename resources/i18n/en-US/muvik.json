@@ -47,7 +47,9 @@
     "media_dot": "Media · ",
     "video": "Video",
     "recommended": "Recommended",
-    "not_filled": "(not set)"
+    "not_filled": "(not set)",
+    "on": "on",
+    "off": "off"
   },
   "theme": {
     "dark": "Dark",
@@ -403,7 +405,12 @@
     "sleep_press_a": " (press A to change)",
     "sleep_set": "Sleep timer: ",
     "sleep_off": "Sleep timer off",
-    "sleep_done": "Sleep timer finished, playback paused"
+    "sleep_done": "Sleep timer finished, playback paused",
+    "sub_style": "Subtitle style",
+    "sub_style_applied": "Subtitle style updated",
+    "style_size": "Size ",
+    "style_border": "Border",
+    "style_shadow": "Shadow"
   },
   "plugins": {
     "title": "Plugins",
@@ -672,5 +679,11 @@
   },
   "qr": {
     "failed": "Failed to generate QR code"
+  },
+  "sub_color": {
+    "white": "White",
+    "yellow": "Yellow",
+    "cyan": "Cyan",
+    "green": "Green"
   }
 }

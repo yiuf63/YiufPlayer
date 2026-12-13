@@ -1826,15 +1826,8 @@ void MPVPlayerView::initMPV() {
     // mpv 的 sub-font-size 以视频高度的 1/100 为缩放基准，
     // 因此这里换算成「占屏高 5.5%」的等效字号。
     // 注意：取的是**逻辑高度**（contentHeight），不是物理像素。
-    {
-        const float logical_h = brls::Application::contentHeight > 0.0f
-                                    ? brls::Application::contentHeight : 906.0f;
-        const int sub_size = (int)std::clamp(logical_h * 0.055f, 18.0f, 96.0f);
-        char buf[16];
-        std::snprintf(buf, sizeof(buf), "%d", sub_size);
-        mpv_set_option_string(mpv_, "sub-font-size", buf);
-        brls::Logger::info("字幕字号: {}（屏高 {:.0f} 的 5.5%）", sub_size, logical_h);
-    }
+    // 字号计算交给 utils/subtitle_style（按屏高比例 × 用户倍率，可单测）
+    applySubtitleStyle();
 
     // 字幕定位与排版：
     // sub-pos 设为 100 沉在画面最底部，配合合理的 sub-margin-y 避免顶边；
@@ -1881,7 +1874,7 @@ void MPVPlayerView::initMPV() {
     mpv_set_option_string(mpv_, "sub-ass-vsfilter-aspect-compat", "yes");
 
     // SRT 纯文本字幕：纯白文字 + 粗黑描边 + 柔和阴影，确保在任何复杂背景画面中清晰易读
-    mpv_set_option_string(mpv_, "sub-color", "#FFFFFFFF");
+    // sub-color 由 applySubtitleStyle() 按用户选择设置
     mpv_set_option_string(mpv_, "sub-border-color", "#FF000000");
     mpv_set_option_string(mpv_, "sub-shadow-color", "#80000000");
     mpv_set_option_string(mpv_, "sub-shadow-offset", "1.2");
@@ -2469,6 +2462,35 @@ void MPVPlayerView::selectTrack(const std::string& type, int track_id, bool show
             current_file_path_, current_position_, total_duration_,
             selected_sid_, selected_aid_);
     }
+}
+
+void MPVPlayerView::applySubtitleStyle() {
+    const float logical_h = brls::Application::contentHeight > 0.0f
+                                ? brls::Application::contentHeight : 906.0f;
+
+    const int sub_size = SubtitleStyle::computeFontSize(logical_h, sub_style_.scale());
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%d", sub_size);
+    mpv_set_option_string(mpv_, "sub-font-size", buf);
+
+    mpv_set_option_string(mpv_, "sub-color", sub_style_.color().c_str());
+
+    char border[16];
+    std::snprintf(border, sizeof(border), "%.1f",
+                  SubtitleStyle::computeBorderSize(sub_style_.border()));
+    mpv_set_option_string(mpv_, "sub-border-size", border);
+    // 描边颜色跟随字幕颜色会看不清，固定半透明黑
+    mpv_set_option_string(mpv_, "sub-border-color", "#C0000000");
+
+    char shadow[16];
+    std::snprintf(shadow, sizeof(shadow), "%.1f",
+                  SubtitleStyle::computeShadowOffset(sub_style_.shadow()));
+    mpv_set_option_string(mpv_, "sub-shadow-offset", shadow);
+
+    brls::Logger::info("字幕样式: 字号 {}（屏幕 {:.0f} × 倍率 {:.2f}）颜色 {} "
+                       "描边 {} 阴影 {}",
+                       sub_size, logical_h, sub_style_.scale(),
+                       sub_style_.color(), sub_style_.border(), sub_style_.shadow());
 }
 
 void MPVPlayerView::setSleepTimer(int minutes) {
