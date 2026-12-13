@@ -289,8 +289,19 @@ void GLFWInputManager::updateUnifiedControllerState(ControllerState* state)
         }
     }
 
-    if (!glfwGetWindowAttrib(window, GLFW_FOCUSED))
-        return;
+    // **不能因为「窗口没有焦点」就整个返回。**
+    //
+    // 实测 Steam Deck 游戏模式（gamescope 合成器）下：
+    //     [INPUT] window focused=0 joysticks=1
+    //     [INPUT]   slot 0 = Microsoft X-Box 360 pad 0
+    // 手柄明明枚举到了，但 focused 恒为 0，这里直接 return →
+    // 手柄输入全被丢弃，表现是「界面能看，但方向键/ABXY 全无反应」。
+    //
+    // 正确做法：**手柄输入与窗口焦点无关**（掌机上窗口永远是唯一的、
+    // 前台的那个），键盘才需要焦点过滤（避免后台窗口抢按键）。
+    //
+    // 这里改成：没有焦点时仍然读手柄，只是跳过键盘合并。
+    const bool windowFocused = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
 
     // Muvik：记录是否存在真实手柄输入（在任何键盘合并之前）。
     // 遍历 GLFW 全部 16 个插槽（0..GLFW_JOYSTICK_LAST），支持外接手柄（Steam Deck 上常落在 slot 5+）
@@ -360,14 +371,16 @@ void GLFWInputManager::updateUnifiedControllerState(ControllerState* state)
     //   - 只有键盘操作           → KEYBOARD
     // 这样提示栏就能显示与实际输入一致的文案。
     // 用 static 记录上次来源，避免每帧都对 UI 触发类型切换事件。
-    const bool keyboardUsed =
+    // 键盘仍然要求窗口有焦点：没有焦点时按键盘不应影响本程序
+    //（避免后台窗口抢按键）。手柄不受此限制，见上面的说明。
+    const bool keyboardUsed = windowFocused && (
         glfwGetKey(window, GLFW_KEY_ENTER)    != 0 ||
         glfwGetKey(window, GLFW_KEY_KP_ENTER) != 0 ||
         glfwGetKey(window, GLFW_KEY_ESCAPE)   != 0 ||
         glfwGetKey(window, GLFW_KEY_UP)       != 0 ||
         glfwGetKey(window, GLFW_KEY_DOWN)     != 0 ||
         glfwGetKey(window, GLFW_KEY_LEFT)     != 0 ||
-        glfwGetKey(window, GLFW_KEY_RIGHT)    != 0;
+        glfwGetKey(window, GLFW_KEY_RIGHT)    != 0);
     const bool gamepadUsed  = hasAnyPadInput;
     const bool anyInput     = keyboardUsed || gamepadUsed;
 

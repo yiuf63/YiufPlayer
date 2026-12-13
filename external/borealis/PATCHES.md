@@ -424,3 +424,43 @@ A 输入 / B 取消并退出）。
 
 **验证**：日志里能看到
 `[INPUT] window focused=1 joysticks=1` / `[INPUT]   slot 0 = ...`。
+
+---
+
+## 19. `glfw_input.cpp`：手柄输入不再受窗口焦点门禁
+
+**位置**：`library/lib/platforms/glfw/glfw_input.cpp`，`updateUnifiedControllerState()`
+
+**现象**（Steam Deck 实机，Steam 游戏模式）：
+
+```
+[INPUT] window focused=0 joysticks=1
+[INPUT]   slot 0 = Microsoft X-Box 360 pad 0
+```
+
+手柄枚举到了，但 `focused` 恒为 0。原代码开头是：
+
+```cpp
+if (!glfwGetWindowAttrib(window, GLFW_FOCUSED))
+    return;   // ← 手柄输入整体被丢弃
+```
+
+表现是「界面能看，但方向键/ABXY 全无反应」——用户会认为手柄坏了。
+
+**根因**：gamescope 合成器下 GLFW 的 `GLFW_FOCUSED` 属性不成立。
+掌机上窗口永远是唯一的、前台的那个，焦点过滤对**手柄**毫无意义。
+
+**修改**：
+
+- 手柄：不再要求焦点，始终读取
+- 键盘：仍然要求焦点（避免后台窗口抢按键）
+
+```cpp
+const bool windowFocused = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
+// ... 照常遍历 joystick 插槽 ...
+const bool keyboardUsed = windowFocused && ( ... );
+```
+
+**验证**：Deck 上 `[INPUT]` 日志确认 `focused=0`；改后手柄可用。
+本地冒烟测试改动前后失败项数一致（3 项，均为测试素材缺失），
+确认未引入回归。
