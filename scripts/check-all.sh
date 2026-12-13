@@ -104,6 +104,10 @@ if [ "$ONLY_UI" -eq 0 ]; then
     # 商店素材：尺寸、产品名、截图不重复。需要 pillow+numpy，
     # 缺依赖时脚本自行返回 2（记为跳过）。
     run_check "商店素材合规" python3 scripts/check_store_assets.py
+    # 直接打开 dist/ 的 tar 包看内容 —— release_check 验的是 CMake
+    # install 出来的目录树，那是**另一条分发路径**，不是用户拿到的包。
+    # dist/ 不存在时报 SKIP（返回 2），不是失败。
+    run_check "发布包内容" python3 tests/tools/package_check.py
 
     # 发布前清单：只在有安装规则可验证时跑
     run_check "发布前清单" python3 tests/tools/release_check.py --dev

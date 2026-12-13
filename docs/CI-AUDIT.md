@@ -295,3 +295,37 @@ macOS 的编译验证改由开发者本机覆盖：CI 上花 30 分钟装 mpv �
 
 现在统一改成「见 `verify_ui.py --list`」这类可执行的引用。
 真正需要知道项数时跑一次就有准确答案。
+
+
+---
+
+## 三道检查覆盖三条不同的产出路径（第 53 轮）
+
+同一个「产物」其实有三个形态，各由不同的检查覆盖：
+
+| 检查 | 验的对象 | 谁在用 |
+| :--- | :--- | :--- |
+| `verify_ui.py` | 开发构建 `build/yiufplayer` | 开发者本机 |
+| `release_check.py` | CMake `install()` 出来的目录树 | Linux 发行版包 |
+| `package_check.py` | **`dist/*.tar.gz`** | **Steam / TrimUI 用户** |
+
+第三条是最后补的。补之前连续两轮在这条路径上出问题：
+
+- 第 51 轮：包里一个许可证文件都没有（GPL-3.0 §6 违规）
+- 第 52 轮：aarch64 包被错误架构的二进制覆盖，14MB、0 个依赖库
+
+**两次脚本都打印了「完成」。** 因为 `package-steamos.sh` 压根不进
+`release_check` 的检查范围，而那些问题只有打开包看才能发现。
+
+`package_check.py` 的判据全部是「打开 tar 看里面有什么」：
+
+1. 架构正确（`file -b` 解出来的主程序 vs 包名标的目标平台）
+2. 依赖库齐全（>100 个 soname，且含 libmpv / libavcodec）
+3. 许可证齐全（LICENSE + THIRD-PARTY-NOTICES + licenses/≥3 + README 源码链接）
+4. 资源完整（font / i18n / icon 各自至少 N 个）
+5. 不含示例资源与中间产物（romfs/、pokemon/、demo.json…）
+
+**反向验证**：造一个只有二进制和 1 个字体、没有 lib/ 和许可证的包，
+立即 7 项失败，其中 `自带依赖库 (0 个)` 正是第 52 轮那个残包的特征。
+
+已接入 `check-all.sh`（`dist/` 不存在时按 SKIP 处理，不算失败）。
