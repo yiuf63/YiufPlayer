@@ -188,6 +188,34 @@ def main():
         ok = False
         print(f" ✗ 不足 5 张 gameplay 截图，缺：{', '.join(missing)}")
 
+    # **两张 gameplay 截图不能长得一样。**
+    #
+    # 真实发生过：10-audio-tracks 与 12-playlist 都是「2 条目的暗色对话框」，
+    # 逐像素平均差异只有 1.34 —— 内容不同但构图相同，作为两张独立截图
+    # 说服力不足。把 12 换成剧集素材（3 集队列）后差异 17.88。
+    #
+    # 阈值 8：实测正常组合最低是 17.65，雷同对是 1.34，中间留足余量。
+    import itertools as _it
+    loaded = {}
+    for n in gameplay:
+        p2 = SHOTS / n
+        if p2.exists():
+            try:
+                loaded[n] = np.asarray(
+                    Image.open(p2).convert("L"), dtype=float)
+            except Exception:
+                pass
+    dupes = []
+    for a, b in _it.combinations(sorted(loaded), 2):
+        if loaded[a].shape != loaded[b].shape:
+            continue
+        d = float(np.abs(loaded[a] - loaded[b]).mean())
+        if d < 8.0:
+            dupes.append(f"{a} vs {b} ({d:.1f})")
+    if dupes:
+        ok = False
+        print(f" ✗ gameplay 截图雷同：{'; '.join(dupes)}")
+
     print()
     if ok:
         print(f"商店素材检查通过（宣传图 {n_caps}/{len(CAPSULE_SPEC)}，"

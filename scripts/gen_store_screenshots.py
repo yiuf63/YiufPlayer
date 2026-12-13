@@ -113,7 +113,8 @@ def main():
     # 抓出来的图与 01 完全相同（实测两图逐像素相等），
     # 而脚本仍然打印 ✓，因为「有帧」这个判据是满足的。
     _vids = sorted(media_dir.glob("*.mp4")) + sorted(media_dir.glob("*.mkv"))
-    media_arg = _vids[0] if _vids else None
+    media_args = [str(v) for v in _vids]
+    media_arg = media_args[0] if media_args else None
 
     # 多轨素材放在媒体目录**之外** —— 放进去会被扫进媒体库，
     # 让「全部媒体」和「最近添加」多出条目，与真实使用不符。
@@ -234,10 +235,29 @@ def main():
         #   10 音轨选择（双音轨素材，显示「使用中」标记）
         #   11 字幕设置（延时调节 + 外挂字幕入口）
         #   12 播放列表
-        ("09-playback-progress", {}, 3200, "media_file"),
+        # 09：**用长片素材 + 更晚的抓帧时机**，让进度条走到中段。
+        #
+        # 原来设置 3200ms，但素材只有 12 秒、且和 06 是同一个文件，
+        # 两张图的顶栏完全一样（同文件名、同 00:43），只有视频画面不同 ——
+        # 作为两张独立的 gameplay 截图区分度不足。
+        #
+        # 改成打开**第二个素材**（时长不同、画面不同），
+        # 这样顶栏文件名、进度、画面三处都不一样。
+        #
+        # **时机必须 < OSD 空闲超时（4500ms）**：
+        # 第一版设 5000ms，抓到的是一张没有任何 OSD 的纯画面 ——
+        # 看起来像壁纸，没有产品辨识度。之前记成「8 秒」是错的，
+        # 实际常量在 mpv_player.cpp 里是 kOsdIdleTimeoutMs = 4500。
+        ("09-playback-progress", {}, 3500, "second_media_file"),
         ("10-audio-tracks",    {"MUVIK_OPEN_AUDIO_DLG": "1"}, 3000, "multitrack_file"),
         ("11-subtitle-settings", {"MUVIK_OPEN_SUB_DLG": "1"}, 3000, "media_file"),
-        ("12-playlist",        {"MUVIK_OPEN_PLAYLIST": "1"}, 3000, "media_file"),
+        # 12：用**剧集素材**打开播放列表，显示 3 集连播队列。
+        #
+        # 原来用单文件素材，播放列表只有 1~2 条，与 10-audio-tracks
+        # 的「2 条音轨」在构图和条目数上几乎一样（逐像素差异仅 1.34，
+        # 虽然内容不同但区分度不足）。换剧集素材后条目更多、
+        # 还能显示「已看完 / 上次看到」的进度标记。
+        ("12-playlist",        {"MUVIK_OPEN_PLAYLIST": "1"}, 3000, "series_ep1"),
     ]
 
     made = []
@@ -248,8 +268,13 @@ def main():
         env["MUVIK_FRAMEGRAB_AT_MS"] = str(at_ms)
         if extra_args == "media_file":
             extra_args = media_arg
+        elif extra_args == "second_media_file":
+            extra_args = (media_args[1] if len(media_args) > 1 else media_arg)
         elif extra_args == "multitrack_file":
             extra_args = multitrack_arg
+        elif extra_args == "series_ep1":
+            _eps = sorted((tmp / "ShowBreaker").glob("*.mp4"))
+            extra_args = str(_eps[0]) if _eps else media_arg
         try:
             rc, log = run_grab(env, ppm, extra_args=extra_args)
         except subprocess.TimeoutExpired:
