@@ -83,7 +83,16 @@ def _stdbuf_prefix():
     return []
 
 
+# 跳过哨兵：既不算通过也不算失败。
+#
+# 为什么需要它：原来只有 True/False 两种状态，于是「缺 ffmpeg」
+# 这类**环境问题**被判成 False（让整套测试变红），而「缺测试媒体」
+# 又被判成 True（伪装成通过）。同一类情况两种相反处理，且都不对。
+SKIP = None
+
+
 def record(group, name, ok, detail=""):
+    """ok 取 True（通过）/ False（失败）/ SKIP（跳过）。"""
     RESULTS.append((group, name, ok, detail))
 
 
@@ -507,7 +516,7 @@ def check_video(tmpdir, media):
     """视频画面确实显示在屏幕上（与「只有 UI」的基线对比）。"""
     section("视频播放")
     if not media:
-        record("视频", "有 ffmpeg 素材", False, "缺少 ffmpeg")
+        record("视频", "有 ffmpeg 素材", SKIP, "缺少 ffmpeg")
         return
 
     import numpy as np
@@ -569,7 +578,7 @@ def check_subtitle(tmpdir, media):
     """内嵌字幕确实绘制到画面底部（像素级验证）。"""
     section("内嵌字幕")
     if not media:
-        record("字幕", "有测试素材", False, "缺少 ffmpeg")
+        record("字幕", "有测试素材", SKIP, "缺少 ffmpeg")
         return
 
     import numpy as np
@@ -679,7 +688,7 @@ def check_audio(tmpdir, media):
     """音频解码推进并记录进度。"""
     section("音频播放")
     if not media:
-        record("音频", "有测试素材", False, "缺少 ffmpeg")
+        record("音频", "有测试素材", SKIP, "缺少 ffmpeg")
         return
     rc, log = run_player(
         {"MUVIK_FRAMEGRAB": str(Path(tmpdir) / "aud.ppm"),
@@ -696,7 +705,7 @@ def check_gestures(tmpdir, media):
     """五项触控手势。"""
     section("触控手势")
     if not media:
-        record("手势", "有测试素材", False, "缺少 ffmpeg")
+        record("手势", "有测试素材", SKIP, "缺少 ffmpeg")
         return
     rc, log = run_player(
         {"MUVIK_GESTURE_TEST": "1"},
@@ -725,7 +734,7 @@ def check_playlist(tmpdir, media):
     """播放列表自动连播。"""
     section("自动连播")
     if not media:
-        record("连播", "有测试素材", False, "缺少 ffmpeg")
+        record("连播", "有测试素材", SKIP, "缺少 ffmpeg")
         return
     # 关键：FRAMEGRAB_START 是【帧】数，不是秒。
     # 实测本机约 1200 帧/秒，按帧数估算等待时间会严重低估。
@@ -814,7 +823,7 @@ def check_aspect(tmpdir, media):
     section("宽高比")
     import numpy as np
     if not media:
-        record("宽高比", "有测试素材", False, "缺少 ffmpeg")
+        record("宽高比", "有测试素材", SKIP, "缺少 ffmpeg")
         return
 
     # 4:3 视频放到 1280x800（16:10）屏上：
@@ -1044,7 +1053,7 @@ def check_dialog(tmpdir, media):
     section("播放器对话框")
     import numpy as np
     if not media:
-        record("对话框", "有测试素材", False, "缺少 ffmpeg")
+        record("对话框", "有测试素材", SKIP, "缺少 ffmpeg")
         return
 
     # 需要有同目录多集才有播放列表可看
@@ -1221,7 +1230,7 @@ def check_search(tmpdir, media):
     section("搜索")
 
     if not media or "series_dir" not in media:
-        record("search", "搜索", True, "跳过：缺少测试媒体")
+        record("search", "搜索", SKIP, "缺少测试媒体")
         return
 
     # 单独准备一份配置：一条媒体 + 一条刮削元数据（标题与文件名不同）
@@ -1306,7 +1315,7 @@ def check_font_scale(tmpdir, media):
     section("字号档位")
 
     if not media or "series_dir" not in media:
-        record("font_scale", "字号", True, "跳过：缺少测试媒体")
+        record("font_scale", "字号", SKIP, "缺少测试媒体")
         return
 
     cfg = Path(tmpdir) / "font_scale_cfg"
@@ -1828,20 +1837,43 @@ def main():
     # ── 汇总 ──
     print("\n" + "─" * 56)
     passed = sum(1 for r in RESULTS if r[2])
-    failed = [r for r in RESULTS if not r[2]]
+    # SKIP 是 None，`not None` 为真 —— 必须显式用 `is False`，
+    # 否则「跳过」会被算成「失败」。
+    failed = [r for r in RESULTS if r[2] is False]
     for group, name, ok, detail in RESULTS:
-        mark = "\033[32m✓\033[0m" if ok else "\033[31m✗\033[0m"
+        # 三态符号：SKIP 用 ○（不是 ✓ 也不是 ✗）——
+        # 用 ✓ 会让「跳过」看起来像通过，用 ✗ 会让它看起来像失败。
+        if ok is SKIP:
+            mark = "\033[33m○\033[0m"
+        elif ok:
+            mark = "\033[32m✓\033[0m"
+        else:
+            mark = "\033[31m✗\033[0m"
         print(f" {mark} [{group}] {name}"
               + (f"  \033[90m({detail})\033[0m" if detail else ""))
 
     print("─" * 56)
+    skipped = [r for r in RESULTS if r[2] is SKIP]
+    if skipped:
+        print("\033[33m跳过项（不代表通过）：\033[0m")
+        for group, name, _ok, detail in skipped:
+            print(f"  - [{group}] {name}  {detail}")
     if failed:
         print("\033[31m失败项明细：\033[0m")
         for group, name, ok, detail in failed:
             print(f"  - [{group}] {name}  {detail}")
         print(f"\033[31m失败 {len(failed)} / {len(RESULTS)}\033[0m")
         return 1
-    print(f"\033[32m全部通过（{passed} 项）\033[0m")
+    # **一项都没真正跑过时不能说「全部通过」。**
+    #
+    # 缺 ffmpeg 的环境下所有视频/字幕/音频检查都会跳过，
+    # 此时打印「全部通过（0 项，跳过 1）」是误导 —— 什么都没验。
+    if passed == 0:
+        print(f"\033[33m没有任何检查真正执行（跳过 {len(skipped)} 项）\033[0m")
+        print("  这不算通过：环境缺失时请先补齐依赖再跑。")
+        return 0
+    tail = f"，跳过 {len(skipped)}" if skipped else ""
+    print(f"\033[32m全部通过（{passed} 项{tail}）\033[0m")
     return 0
 
 
