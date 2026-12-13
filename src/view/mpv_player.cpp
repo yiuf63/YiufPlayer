@@ -2466,11 +2466,13 @@ float MPVPlayerView::getBrightness() const {
     return brightness_;
 }
 
-void MPVPlayerView::showHUD(const std::string& icon, const std::string& text, float progress) {
+void MPVPlayerView::showHUD(const std::string& icon, const std::string& text,
+                            float progress, int64_t duration_ms) {
     hud_icon_ = icon;
     hud_text_ = text;
     hud_progress_ = progress;
-    hud_expire_time_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    hud_expire_time_ = std::chrono::steady_clock::now() +
+                       std::chrono::milliseconds(duration_ms);
 }
 
 std::vector<TrackInfo> MPVPlayerView::getTracks(const std::string& type) {
@@ -3142,7 +3144,19 @@ void MPVPlayerView::checkMPVEvents() {
 
             if (ef->reason == MPV_END_FILE_REASON_ERROR) {
                 brls::Logger::error("MPVPlayerView: 播放失败 (error code={})", ef->error);
-                showHUD("alert", i18n::tr("player.play_failed_open", "播放失败: 无法打开文件"));
+                // 错误提示停留 6 秒（是普通反馈的 4 倍）。
+                //
+                // 1.5 秒对「切倍速成功」够用，但错误不是这样：
+                // 用户可能正在看别处、或刚按下按键还没抬头。
+                // 实测抓帧确认：1.2 秒时能看到提示，4 秒时已经消失，
+                // 屏幕一片黑 —— 用户会以为程序卡死。
+                //
+                // 另外补上「按 B 返回」：只说「无法打开文件」用户
+                // 不知道该做什么，播放器又不会自动退回去。
+                showHUD("alert",
+                        i18n::tr("player.play_failed_open",
+                                 "播放失败: 无法打开文件（按 B 返回）"),
+                        -1.0f, /*duration_ms=*/6000);
             }
 
             // 只有 EOF 才代表「真的播完了」。

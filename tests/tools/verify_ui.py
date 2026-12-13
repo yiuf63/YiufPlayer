@@ -1967,6 +1967,39 @@ def check_player_extras(tmpdir, media):
     jumps = len(_re.findall(r"\[A-B\] 到 B 点", log))
     record("增强", "A-B 循环真的跳回（≥1 次）", jumps >= 1, f"{jumps} 次跳转")
 
+    # ── 播放失败必须给出足够久的提示 ────────────────────────
+    #
+    # 实测缺陷：失败的 HUD 用的是默认 1500ms。用户视线可能在别处，
+    # 1.5 秒后再抬头就是一片黑 —— 会以为程序卡死。
+    # 而且原文只写「无法打开文件」，没说下一步做什么，
+    # 播放器又不会自动退回去。
+    #
+    # 判据：4 秒时的抓帧里仍能看到提示框（HUD 顶部居中的圆角矩形）。
+    broken = Path(tmpdir) / "broken.mp4"
+    if not broken.exists():
+        broken.write_bytes(b"\x00" * 4096)     # 不是有效视频
+    rc_f, log_f, fl_f = grab(
+        tmpdir, "failhud",
+        {"XDG_CONFIG_HOME": str(Path(tmpdir) / "cfg_failhud"),
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_FRAMEGRAB_AT_MS": 4000},
+        args=[str(broken)], start=None)
+    record("增强", "损坏文件确实播放失败", "播放失败" in log_f, "")
+    if fl_f:
+        import numpy as _np2
+        fa = load_ppm(fl_f[0]).mean(axis=2)
+        fh, fw = fa.shape
+        # **HUD 不在最顶部** —— 实测它在画面高度 31%~42% 处
+        #（顶部 4% 是标题栏，判断时要避开它，否则「顶栏一直有内容」
+        # 会让判据恒真）。
+        #
+        # 取 25%~50% 高度、中间 1/3 宽度：这块区域只有 HUD 会画东西。
+        top = fa[int(fh * 0.25):int(fh * 0.50),
+                 int(fw * 0.33):int(fw * 0.67)]
+        hud_ink = int((top > 120).sum())
+        record("增强", "错误提示 4 秒时仍可见", hud_ink > 100,
+               f"顶部区域亮像素 {hud_ink}（HUD 已消失则为 0）")
+
     # ── 换剧集时 A-B 循环必须清除 ───────────────────────────
     #
     # A-B 区间是「本文件里的两个时间点」，换剧集后毫无意义：

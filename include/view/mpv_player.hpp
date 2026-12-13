@@ -243,7 +243,11 @@ private:
     void initMPV();
     void destroyMPV();
     void checkMPVEvents();
-    void showHUD(const std::string& icon, const std::string& text, float progress = -1.0f);
+    // duration_ms: 提示停留时间。默认 1500ms 适合「操作反馈」
+    //（切倍速、切音轨），但**错误提示需要更久** ——
+    // 用户视线可能在别处，1.5 秒后再看就什么都没有了。
+    void showHUD(const std::string& icon, const std::string& text,
+                 float progress = -1.0f, int64_t duration_ms = 1500);
     std::string getCurrentTimeStr() const;
 
     // 触控手势

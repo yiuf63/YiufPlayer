@@ -390,7 +390,7 @@
     "sub_load_failed": "Failed to load subtitles. Check the format is supported",
     "sub_loaded": "Subtitles loaded: ",
     "choose_sub_file": "Choose a subtitle file",
-    "play_failed_open": "Playback failed: cannot open file",
+    "play_failed_open": "Playback failed: cannot open file (press B to go back)",
     "ab_loop": "A-B loop",
     "ab_on": "Looping (press A to clear or reset)",
     "ab_off": "Press A to set point A, then B; press again to clear",

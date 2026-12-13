@@ -390,7 +390,7 @@
     "sub_load_failed": "字幕加载失败，请确认格式受支持",
     "sub_loaded": "已加载字幕: ",
     "choose_sub_file": "选择字幕文件",
-    "play_failed_open": "播放失败: 无法打开文件",
+    "play_failed_open": "播放失败：无法打开文件（按 B 返回）",
     "ab_loop": "A-B 循环",
     "ab_on": "循环中（按 A 取消或重设）",
     "ab_off": "按 A 依次设 A 点、B 点；再按取消",
