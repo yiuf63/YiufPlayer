@@ -490,6 +490,19 @@ int main(int argc, char* argv[]) {
     // 两者都是幂等的（shutdown 内部有 exchange 保证只执行一次），
     // 但**只在平台仍然有效时才有意义** —— 信号退出的路径已经在
     // break 之前做过了，这里再调是空操作。
+    // **显式清空 Activity 栈（覆盖「主动 break 退出」这条路径）。**
+    //
+    // 生产环境的两条退出路径本来就会清理：
+    //   · 用户关窗 → `mainLoop()` 返回 false → 内部调 `Application::exit()`
+    //   · 收到 SIGTERM → 显式 shutdown 后 break（也走 exit）
+    // `Application::exit()` 里会 `clear()` + 删删除池，析构正常执行
+    //（实测 SIGTERM 退出后 history.dat 有正确记录）。
+    //
+    // 但**抓帧测试路径是 `break` 直接跳出**，绕过了 `exit()` ——
+    // 于是 `MPVPlayerView::~MPVPlayerView()` 里「补存播放进度」不执行，
+    // 测试观察不到真实行为。这里补一次清理，让测试路径与生产一致。
+    brls::Application::shutdownActivities();
+
     muvik::WebPortal::getInstance().stop();
     muvik::AudioPlayer::getInstance().shutdown();
 

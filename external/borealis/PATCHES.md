@@ -502,3 +502,44 @@ MUVIK_NO_SOFT_FULLSCREEN=1 ./yiufplayer
 
 两个分支各跑一次，均正常启动并抓帧成功（rc=0）。
 真正的 Overlay 行为要在 Deck 上按 Steam 键才能确认。
+
+---
+
+## 21. 暴露 `shutdownActivities()`（退出时清理 Activity 栈）
+
+### 改了什么
+
+`application.hpp` 的 public 区加一行转发：
+
+```cpp
+static void shutdownActivities() { clear(); }
+```
+
+`clear()` 本来就是私有的静态方法，作用是逐个 `willDisappear()` + `delete`。
+
+### 为什么
+
+`main()` 里「抓帧测试完成后 break」这条退出路径会**绕过**
+`Application::exit()`，于是：
+
+1. Activity 栈里的对象不析构
+2. `Activity::~Activity()` 调 `contentView->freeView()`
+   → `Application::addToFreeQueue()`
+3. 删除池里的 View 由 `Application::exit()` 负责 `delete`
+4. 没走 `exit()` → 池子没清 → `MPVPlayerView` 析构永不执行
+
+具体后果：播放器析构函数里那次「补存播放进度」不执行，
+测试路径下 `history.dat` 里没有任何记录。
+
+### 影响范围
+
+**只影响测试路径。** 生产环境的退出都会经过 `Application::exit()`：
+- 用户关窗 → `mainLoop()` 返回 false → 内部调 `exit()`
+- 收到 SIGTERM → 显式 shutdown 后 break（也走 exit）
+
+实测 SIGTERM 退出后 `history.dat` 记录正确（`5|60`），
+所以这不是用户可见的缺陷，而是**测试观察不到真实行为**的问题。
+
+### 没有改上游逻辑
+
+只是把已有的私有 `clear()` 暴露出来，没有修改其行为。

@@ -1719,6 +1719,13 @@ void MPVPlayerView::updateTouchUI() {
 MPVPlayerView::~MPVPlayerView() {
     brls::Application::postDrawHook = nullptr;
     releaseVideoTarget();
+    // 析构时补存一次进度。
+    //
+    // 周期保存每 5 秒才触发一次，短时间播放（或刚打开就退出）
+    // 不会留下任何记录 —— 用户「看了几秒退出去，回来找不到续播点」。
+    brls::Logger::info("[EXIT] 析构保存: path={} pos={} dur={}",
+                       current_file_path_, (long long)current_position_,
+                       (long long)total_duration_);
     if (!current_file_path_.empty() && current_position_ > 0) {
         PlaybackHistory::getInstance().updateProgress(
             current_file_path_, current_position_, total_duration_,

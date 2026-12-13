@@ -444,6 +444,13 @@ class Application
         return activitiesStack.empty() ? nullptr : activitiesStack.back();
     }
 
+    // 逐个析构 Activity 栈里的对象并清空。
+    //
+    // 用途：进程正常退出（`main()` return）时栈里的 Activity 不会被析构，
+    // 任何「在析构函里做收尾」的逻辑都不会执行 —— 例如播放器补存进度。
+    // 退出前调一次，让这些收尾正常跑完。
+    static void shutdownActivities() { clear(); }
+
     static FontStash* getFontStash()
     {
         return &fontStash;
