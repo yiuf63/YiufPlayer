@@ -922,6 +922,75 @@ def main():
     #   · HTTP User-Agent "Muvik/1.0"（外发请求会暴露旧名）
     #
     # 允许保留的只有明确标注为兼容/历史的旧名回退路径。
+    # ── 商店文案里的功能声明必须有代码依据 ────────────────────
+    #
+    # 商店描述写的每一条都在向用户（和 Valve 审核）承诺功能。
+    # 这里挑出「能静态核对」的几条，逐条对代码取证。
+    #
+    # 不追求覆盖全部文案 —— 只覆盖那些**写错了会有后果**的：
+    # 格式列表写多了、档位数写错了、时长范围不对。
+    desc2 = ROOT / "docs" / "store-assets" / "store-description.md"
+    if desc2.exists():
+        dtext = desc2.read_text(encoding="utf-8", errors="ignore")
+        scan = (ROOT / "src" / "utils" / "scanner.cpp").read_text(
+            encoding="utf-8", errors="ignore")
+        mp = (ROOT / "src" / "view" / "mpv_player.cpp").read_text(
+            encoding="utf-8", errors="ignore")
+
+        # ① 文案里「格式列表」那一段列出的**每一个**扩展名都必须受支持。
+        #
+        # **判据不能只匹配已知格式。**
+        # 第一版写的是 `(mp4|mkv|avi|...)` 白名单提取 —— 于是往文案里
+        # 加一个不支持的 `RMVB`，提取不到，检查照样绿。（反向验证才发现。）
+        #
+        # 正确做法：以「支持 … 等常见格式」这句为锚点，取出中间那段，
+        # 用**大写字母串**当扩展名（文案里格式都是大写），逐个核对。
+        # 注意文案是「libmpv，支持 MP4 / ... 等常见格式」——
+        # 前面是中文逗号不是空格，正则要允许任意分隔。
+        # **用「按 / 分割整行」代替正则捕获。**
+        #
+        # 这里换了三次正则都不稳：
+        #   · `[A-Z0-9 /]+` 贪婪 → 只抓到 "FLAC / MP3"
+        #   · 全文非贪婪 → 从第一处「支持」一路抓到文末
+        #   · 按行 + 非贪婪 + `\s*等` → 完全不匹配
+        # 格式列表本来就是「斜杠分隔的大写词」，直接切分比正则可靠。
+        _fmt_line = next((ln for ln in dtext.splitlines()
+                          if "等常见格式" in ln), "")
+        listed = []
+        if "支持" in _fmt_line:
+            seg = _fmt_line.split("支持", 1)[1].split("等常见格式")[0]
+            listed = [w.strip().lower() for w in seg.split("/")
+                      if w.strip() and w.strip().isascii()]
+        if listed:
+            # 别忘了前导点：scanner 里写的是 `".mp4"`，不是 `"mp4"`。
+            # 第一版漏了点号，于是 7 个格式全被判为「不支持」。
+            bad = [f for f in listed
+                   if f'".{f}"' not in scan]
+            check("商店文案里的格式都受支持", not bad,
+                  f"文案提到但代码不认：{bad}" if bad
+                  else f"{len(listed)} 个格式全部受支持")
+        else:
+            check("商店文案里的格式都受支持", True, "未找到格式列表，跳过")
+
+        # ② 字幕格式（同样的做法：锚定那句话）
+        m_sub = _re.search(r"外挂字幕（([^）]+)）", dtext)
+        if m_sub:
+            sl = [x.strip().lower() for x in m_sub.group(1).split("/")
+                  if x.strip()]
+            bad_s = [f for f in sl if f'".{f}"' not in scan]
+            check("商店文案里的字幕格式都受支持", not bad_s,
+                  f"文案提到但代码不认：{bad_s}" if bad_s
+                  else f"{len(sl)} 个字幕格式全部受支持")
+
+        # ③ 倍速区间：文案写 0.75x 到 2.0x，代码里的 speeds[] 必须匹配
+        m_sp = _re.search(
+            r"static const double speeds\[\] = \{([^}]+)\}", mp)
+        if m_sp and "0.75" in dtext and "2.0" in dtext:
+            vals = [float(x) for x in _re.findall(r"([0-9.]+)", m_sp.group(1))]
+            check("商店文案的倍速区间与代码一致",
+                  vals and min(vals) == 0.75 and max(vals) == 2.0,
+                  f"代码 {min(vals)}x ~ {max(vals)}x" if vals else "未解析")
+
     # ── Steam 商店短描述：长度必须在上限内、字数声明必须准确 ──
     #
     # Valve 对 Short Description 有 300 字符上限，超了会在后台截断。
