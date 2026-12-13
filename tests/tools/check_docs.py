@@ -660,6 +660,33 @@ def main():
             st = s.read_text(encoding="utf-8", errors="ignore")
             check(f"{label} 打包校验架构", "file -b" in st, "")
 
+    # ── 隐私：不得有硬编码的联网端点 ────────────────────────
+    # 商店问卷回答「不收集任何数据」的前提是：代码里没有任何
+    # 指向开发者服务器的 URL。一旦有人加了统计/崩溃上报/更新检查，
+    # 这个回答就变成假的 —— 而审核会按回答追责。
+    #
+    # 允许的例外：
+    #   · 版权/许可注释里的项目主页
+    #   · 测试占位地址（192.168.x.x / example.com / 127.0.0.1）
+    #   · 命名空间 URI（w3.org / xmlns）
+    print("\n── 隐私 ──")
+    url_offenders = []
+    allow_hosts = ("w3.org", "example.com", "example.org", "192.168",
+                   "127.0.0.1", "localhost", "nayuki.io", "github.com/yiuf63",
+                   "partner.steamgames")
+    for f in sorted((ROOT / "src").rglob("*.cpp")) + sorted((ROOT / "src").rglob("*.hpp")):
+        for i, line in enumerate(f.read_text(encoding="utf-8",
+                                             errors="ignore").splitlines(), 1):
+            s = line.strip()
+            if s.startswith("//") or s.startswith("*"):
+                continue
+            for m in _re.finditer(r'https?://([A-Za-z0-9._-]+)', line):
+                host = m.group(1)
+                if not any(a in host for a in allow_hosts):
+                    url_offenders.append(f"{f.name}:{i} {host}")
+    check("源码无未声明的联网端点", not url_offenders,
+          "、".join(url_offenders[:3]) if url_offenders else "")
+
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
         mc = main_cpp.read_text(encoding="utf-8", errors="ignore")

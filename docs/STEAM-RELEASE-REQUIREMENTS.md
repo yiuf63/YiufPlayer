@@ -177,6 +177,30 @@ grep -rn "https\?://" src/ --include=*.cpp | grep -vE "w3\.org|xmlns"
 
 **没有崩溃上报、没有统计、没有账号体系。**
 
+### 逐个确认每个出站请求的 URL 来源
+
+「没有硬编码端点」还不够 —— 要确认**每个** `CURLOPT_URL` 的取值来自
+用户配置而不是代码常量。三个文件共 5 处，全部核实：
+
+| 文件:行 | URL 来源 |
+| :--- | :--- |
+| `webdav_client.cpp:189` | `source.url` —— 用户在网络存储里填的地址 |
+| `js_runtime.cpp:190` | `url` —— 插件代码传入（已限制 http/https 前缀） |
+| `plugin_manager.cpp:120` | `url` —— 插件清单里声明的地址 |
+
+代码里唯一的内置 URL 是 `qrcodegen.cpp:5` 的版权注释
+（`https://www.nayuki.io/...`），不参与任何请求。
+
+JS 沙箱的三项防护也已确认仍在位（`AGENTS.md` 陷阱 32 记录过它们
+曾经「看着有、其实没有」）：
+
+- `JS_SetMaxStackSize(rt_, JS_DEFAULT_STACK_SIZE)` —— 栈上限恢复为默认值
+  （曾经传 0 等于关掉保护，深递归直接段错误）
+- `op_start_time_ + timeout_seconds_` 的中断回调 —— 执行超时真的生效
+  （曾经恒 `return 0`，`while(true){}` 永久挂死）
+- `host.http` 只接受 `http://` / `https://` 前缀
+  （曾经可以用 `file:///etc/passwd` 读本地文件）
+
 ### 问卷填写建议
 
 | 问题 | 如实填写 |
