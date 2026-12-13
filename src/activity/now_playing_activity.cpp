@@ -190,7 +190,7 @@ public:
         ui::textClipped(vg, x + width * 0.5f, title_y, 22.0f, ui::hex(0xFFFFFF),
                         NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, title_text, width - 160.0f);
 
-        std::string sub_text = state.artist.empty() ? "Muvik Audio Engine" : state.artist;
+        std::string sub_text = state.artist.empty() ? "Yiuf Audio Engine" : state.artist;
         if (state.duration > 0) {
             sub_text += std::string(" · ") + (state.playing ? i18n::tr("audio.playing", "正在播放") : i18n::tr("audio.paused", "已暂停"));
         }

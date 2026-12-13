@@ -196,7 +196,7 @@ static JSValue jsHostHttp(JSContext* ctx, JSValueConst /*this_val*/, int argc, J
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, (long)timeout);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Muvik/1.0");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) YiufPlayer/1.0");
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 1L);
 
     struct curl_slist* header_list = nullptr;

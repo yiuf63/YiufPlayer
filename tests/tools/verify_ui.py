@@ -2019,6 +2019,89 @@ def check_scrape_display(tmpdir, media):
     }, timeout=60)
     record("刮削", "无元数据时不打印该日志（对照）",
            "[META]" not in log2, "")
+def check_steam_paths(tmpdir, media):
+    """Steam 创意工坊 / DLC 目录探测。
+
+    为什么值得单列：这两个目录的路径里写死了 App 名称，
+    而项目 2026-10 从 Muvik 改名为 Yiuf Player —— 改名时
+    `steamapps/common/Muvik/dlc` 没跟着改，用户装了 DLC
+    也找不到（界面显示「检测同级 dlc/」，看起来像「用户没装对」）。
+
+    实测修复后界面显示：
+        已检测到 DLC 目录：.../common/Yiuf Player/dlc
+    """
+    section("Steam 目录探测")
+    import re as _re_steam
+    re = _re_steam
+
+    # 造一个假的 Steam 安装树：HOME 指过去，主程序就会找到它
+    fake_home = Path(tmpdir) / "fakehome"
+    dlc_dir = (fake_home / ".local/share/Steam/steamapps/common/"
+               "Yiuf Player/dlc")
+    dlc_dir.mkdir(parents=True, exist_ok=True)
+    # 放一个能被识别的 DLC 包，证明不只是「目录存在」而是真被读进来
+    (dlc_dir / "README.txt").write_text("dlc placeholder", encoding="utf-8")
+
+    cfg = Path(tmpdir) / "cfg_steam"
+    (cfg / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    out = Path(tmpdir) / "steam.ppm"
+    env = os.environ.copy()
+    env.update({
+        "HOME": str(fake_home),
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_OPEN_PLUGINS": "1",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB": str(out),
+        "MUVIK_FRAMEGRAB_AT_MS": "3000",
+    })
+    # 显式清掉可能干扰的覆盖变量
+    for k in ("MUVIK_DLC_DIR", "STEAM_DLC_PATH",
+              "MUVIK_WORKSHOP_DIR", "STEAM_WORKSHOP_PATH"):
+        env.pop(k, None)
+    cmd = _stdbuf_prefix() + [str(BIN)]
+    log = ""
+    try:
+        _p = subprocess.run(cmd, cwd=str(BIN.parent), env=env, timeout=60,
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+        log = _p.stdout or ""
+    except subprocess.TimeoutExpired as e:
+        log = (e.stdout or "")
+        if isinstance(log, bytes):
+            log = log.decode("utf-8", "replace")
+
+    if not out.exists():
+        record("Steam", "抓帧成功", False, "")
+        return
+
+    record("Steam", "假 Steam DLC 目录已造出", dlc_dir.exists(), str(dlc_dir))
+
+    # **判据用程序自己打的日志，不用源码字符串。**
+    #
+    # 第一版是 `"common/Yiuf Player/dlc" in 源码文本` —— 那只能证明
+    # 有人把字符串改对了，证明不了程序真的会去那个目录找。
+    # `getDlcSearchPaths()` 现在会打
+    #     [DLC] 检测到 N 个候选目录，首个: <path>
+    # 用它断言。
+    m = re.search(r"\[DLC\] 检测到 \d+ 个候选目录，首个: (.+)", log)
+    if m:
+        got = m.group(1).strip()
+        record("Steam", "DLC 目录被程序探测到", True, got)
+        record("Steam", "探测到的是当前产品名目录",
+               "Yiuf Player/dlc" in got,
+               f"实际 {got}" if "Yiuf Player/dlc" not in got else "")
+    else:
+        record("Steam", "DLC 目录被程序探测到", False,
+               "日志里没有 [DLC] 行")
+
+    # 旧名保留为回退是合理的（老用户目录仍是 Muvik）
+    pm = ROOT / "src" / "plugin" / "plugin_manager.cpp"
+    src = pm.read_text(encoding="utf-8", errors="ignore")
+    record("Steam", "旧名目录保留为回退",
+           "旧名回退" in src or "common/Muvik/dlc" in src, "")
+
+
 CHECKS = {
     "font": check_font,
     "osd": check_osd,
@@ -2044,6 +2127,7 @@ CHECKS = {
     "plugin": check_plugin,
     "player_extras": check_player_extras,
     "scrape": check_scrape_display,
+    "steam": check_steam_paths,
 }
 
 

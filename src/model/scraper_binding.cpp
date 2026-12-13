@@ -92,7 +92,7 @@ void ScraperDefaults::setDefaultSource(const std::string& id) {
 
     std::ofstream out(confPath(), std::ios::trunc);
     if (!out.is_open()) return;
-    out << "# Muvik 刮削设置\n";
+    out << "# Yiuf Player 刮削设置\n";
     for (const auto& l : keep) out << l << '\n';
 }
 

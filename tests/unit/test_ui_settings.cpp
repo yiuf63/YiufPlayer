@@ -50,7 +50,10 @@ int main() {
         while (std::getline(in, line)) all += line + "\n";
         CHECK_TRUE(all.find("alpha=one") != std::string::npos, "文件里有 alpha");
         CHECK_TRUE(all.find("beta=two") != std::string::npos, "文件里有 beta");
-        CHECK_TRUE(all.find("# Muvik") != std::string::npos, "保留了注释头");
+        // 只断言「有注释头」，不绑定具体产品名 ——
+        // 第一版写死 `# Muvik`，项目改名后测试就红了，
+        // 而实际功能（保留注释头）完全正常。
+        CHECK_TRUE(all.find("# ") != std::string::npos, "保留了注释头");
     }
 
     // 类型封装

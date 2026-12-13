@@ -204,7 +204,7 @@ std::vector<ThemeItem> getAvailableThemes() {
         dark.id = "dark";
         dark.name = i18n::tr("theme.dark", "深色");
         dark.desc = i18n::tr("theme.dark_desc", "标准深灰蓝影音底色");
-        dark.author = "Muvik";
+        dark.author = "Yiuf";
         dark.version = "1.0.0";
         dark.is_builtin = true;
         dark.palette = ui::getBuiltinDarkPalette();
@@ -215,7 +215,7 @@ std::vector<ThemeItem> getAvailableThemes() {
         oled.id = "oled";
         oled.name = i18n::tr("theme.oled", "OLED 真黑");
         oled.desc = i18n::tr("theme.oled_desc", "纯黑像素级关屏省电背景");
-        oled.author = "Muvik";
+        oled.author = "Yiuf";
         oled.version = "1.0.0";
         oled.is_builtin = true;
         oled.palette = ui::getBuiltinOledPalette();
@@ -226,7 +226,7 @@ std::vector<ThemeItem> getAvailableThemes() {
         light.id = "light";
         light.name = i18n::tr("theme.light", "浅色");
         light.desc = i18n::tr("theme.light_desc", "暖白纸感明亮主题");
-        light.author = "Muvik";
+        light.author = "Yiuf";
         light.version = "1.0.0";
         light.is_builtin = true;
         light.palette = ui::getBuiltinLightPalette();

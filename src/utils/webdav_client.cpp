@@ -197,7 +197,7 @@ bool WebDAVClient::testConnection(const NetworkSource& source, std::string& err_
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Muvik/1.0");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "YiufPlayer/1.0");
 
     CURLcode res = curl_easy_perform(curl);
     long http_code = 0;
@@ -289,7 +289,7 @@ bool WebDAVClient::listDirectory(const NetworkSource& source,
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Muvik/1.0");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "YiufPlayer/1.0");
 
     CURLcode res = curl_easy_perform(curl);
     long http_code = 0;

@@ -124,7 +124,7 @@ muvik_status host_http_request(const char* method, const char* url,
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Muvik/1.0");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "YiufPlayer/1.0");
     // 屏蔽进度输出
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 1L);
 
@@ -231,20 +231,36 @@ std::vector<std::string> PluginManager::getDlcSearchPaths() const {
     }
 
     std::string home = AppPaths::homeDir();
+    // **目录名必须与实际安装目录一致。**
+    //
+    // Steam 上 `steamapps/common/<目录名>` 的目录名默认取 App 名称。
+    // 本项目 2026-10 从 Muvik 改名为 Yiuf Player，但这里还留着旧名 ——
+    // 用户装了 DLC 也找不到（表现为「DLC 装了但界面里没有」）。
+    //
+    // 保留旧名作为回退：已经装过旧版本的用户目录仍是 Muvik。
     std::vector<std::string> candidates = {
         "dlc",
         "./dlc",
+        home + "/.local/share/Steam/steamapps/common/Yiuf Player/dlc",
+        home + "/.steam/steam/steamapps/common/Yiuf Player/dlc",
+        home + "/Library/Application Support/Steam/steamapps/common/Yiuf Player/dlc",
+        // 旧名回退（2026-10 之前安装的）
         home + "/.local/share/Steam/steamapps/common/Muvik/dlc",
         home + "/.steam/steam/steamapps/common/Muvik/dlc",
         home + "/Library/Application Support/Steam/steamapps/common/Muvik/dlc",
-        home + "/.local/share/Steam/steamapps/common/Muvik/dlc",
-        home + "/.steam/steam/steamapps/common/Muvik/dlc",
         home + "/Library/Application Support/Steam/steamapps/common/Muvik/dlc",
     };
     for (const auto& c : candidates) {
         if (fs::exists(c) && std::find(paths.begin(), paths.end(), c) == paths.end()) {
             paths.push_back(c);
         }
+    }
+    if (!paths.empty()) {
+        // 可观测性：目录探测结果此前完全不可见 ——
+        // 界面只显示「已检测到 / 未检测到」，出问题时无法判断
+        // 是路径算错了还是目录真的不存在。
+        brls::Logger::info("[DLC] 检测到 {} 个候选目录，首个: {}",
+                           paths.size(), paths.front());
     }
     return paths;
 }
@@ -328,7 +344,7 @@ bool PluginManager::loadPlugin(const std::string& file_path, PluginSourceType so
     auto entry = reinterpret_cast<muvik_plugin_entry_fn>(
         dlsym(handle, MUVIK_PLUGIN_ENTRY_SYMBOL));
     if (!entry) {
-        brls::Logger::warning("跳过 {}：未导出 {}（非 Muvik 插件或版本过旧）",
+        brls::Logger::warning("跳过 {}：未导出 {}（非 Yiuf Player 插件或版本过旧）",
                               file_path, MUVIK_PLUGIN_ENTRY_SYMBOL);
         dlclose(handle);
         return false;

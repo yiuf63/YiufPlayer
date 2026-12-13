@@ -517,7 +517,7 @@ void MediaLibrary::save() const {
         std::lock_guard<std::mutex> lock(mutex_);
         std::ofstream out(librariesFilePath(), std::ios::trunc);
         if (out.is_open()) {
-            out << "# Muvik media libraries v1\n";
+            out << "# Yiuf Player media libraries v1\n";
             out << "# path|display_name|recursive|added_at|scraper_binding\n";
             for (const auto& f : folders_) {
                 writePipeLine(out, {f.path, f.display_name,
@@ -530,7 +530,7 @@ void MediaLibrary::save() const {
         // 2) 媒体缓存
         std::ofstream cache(cacheFilePath(), std::ios::trunc);
         if (cache.is_open()) {
-            cache << "# Muvik library cache v3\n";
+            cache << "# Yiuf Player library cache v3\n";
             cache << "# path|name|type|size|ext|mtime|first_indexed\n";
             for (const auto& item : items_) {
                 const char* t = item.is_video() ? "v" : (item.is_audio() ? "a" : "u");

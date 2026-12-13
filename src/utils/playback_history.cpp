@@ -78,7 +78,7 @@ void PlaybackHistory::save() {
     std::ofstream outfile(filepath, std::ios::trunc);
     if (!outfile.is_open()) return;
 
-    outfile << "# Muvik Playback History\n";
+    outfile << "# Yiuf Player Playback History\n";
     for (const auto& [path, rec] : records_) {
         outfile << rec.path << "|"
                 << rec.position << "|"

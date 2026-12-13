@@ -64,7 +64,7 @@ void UISettings::flushLocked() {
     AppPaths::ensureDir(AppPaths::configDir());
     std::ofstream out(filePath(), std::ios::trunc);
     if (!out.is_open()) return;
-    out << "# Muvik UI 设置\n";
+    out << "# Yiuf Player UI 设置\n";
     for (const auto& kv : g_cache) {
         out << kv.first << '=' << kv.second << '\n';
     }

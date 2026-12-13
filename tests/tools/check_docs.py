@@ -874,6 +874,44 @@ def main():
     # 用户改界面字号重启就回到默认。
     #
     # 判据：有 save() 的类，其调用点必须存在（不是只定义不用）。
+    # ── 旧项目名残留：用户可见的位置不能还写 Muvik ──────────
+    #
+    # 项目 2026-10 从 Muvik 改名为 Yiuf Player。此前只检查了
+    # README / 使用指南 / desktop / metainfo 这几个文件，
+    # **源码里的用户可见字符串漏掉了**。实测抓到三处：
+    #   · Steam DLC 目录写死 `common/Muvik/dlc`（装了 DLC 也找不到）
+    #   · 音乐播放界面副标题 "Muvik Audio Engine"
+    #   · HTTP User-Agent "Muvik/1.0"（外发请求会暴露旧名）
+    #
+    # 允许保留的只有明确标注为兼容/历史的旧名回退路径。
+    print("\n── 旧项目名残留 ──")
+    stale = []
+    for f in sorted((ROOT / "src").rglob("*.cpp")):
+        lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
+        # 标记「旧名回退块」：某行注释里写了「旧名回退」，从那里到
+        # 当前语句结束（遇到 `};`）之间的旧名都允许。
+        #
+        # 第一版只判断「当前行有没有『旧名』二字」，而注释写在
+        # 候选列表**上方**一行，于是 4 条回退路径全被误报。
+        in_fallback = False
+        for i, line in enumerate(lines, 1):
+            if "旧名回退" in line:
+                in_fallback = True
+            if in_fallback and line.strip().startswith("};"):
+                in_fallback = False
+                continue
+            if "Muvik" not in line:
+                continue
+            s = line.strip()
+            if (s.startswith(("//", "*", "/*"))
+                    or in_fallback
+                    or "兼容" in line
+                    or "applyMuvikTheme" in line):
+                continue
+            stale.append(f"{f.name}:{i}")
+    check("源码内无旧名 Muvik 的用户可见字符串", not stale,
+          f"残留 {len(stale)} 处：{', '.join(stale[:3])}" if stale else "")
+
     # A-B 循环在 EOF 时必须跳回 A，而不是结束播放。
     #
     # 实测缺陷：B 点设在视频时长之外时（12 秒的片子设 5-30），

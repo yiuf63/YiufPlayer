@@ -163,7 +163,7 @@ void LibraryViewOptions::save() const {
     AppPaths::ensureDir(AppPaths::configDir());
     std::ofstream out(AppPaths::configFile("library_view.conf"), std::ios::trunc);
     if (!out.is_open()) return;
-    out << "# Muvik library view v1\n";
+    out << "# Yiuf Player library view v1\n";
     out << "# key=value\n";
     out << "group=" << groupKey(group) << "\n";
     out << "content=" << contentKey(content) << "\n";
