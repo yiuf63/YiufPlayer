@@ -251,6 +251,8 @@ void PlayerActivity::showPlaylistDialog() {
                 }
                 ++step;
                 player_view_->applySubtitleStyle();
+                // 立刻落盘：否则重启后样式回到默认，用户会以为没生效
+                player_view_->subtitleStyle().save();
                 brls::Application::notify(
                     i18n::tr("player.sub_style_applied", "字幕样式已更新"));
                 return true;

@@ -1,6 +1,8 @@
 #include "utils/subtitle_style.hpp"
 
 #include <algorithm>
+
+#include "utils/ui_settings.hpp"
 #include <cstdio>
 #include <string>
 
@@ -68,6 +70,25 @@ int SubtitleStyle::colorIndex() const {
         if (color_ == c[i].argb) return i;
     }
     return 0;
+}
+
+void SubtitleStyle::load() {
+    auto& s = UISettings::instance();
+    scale_ = s.getFloat("sub_scale", 1.0f);
+    const int ci = s.getInt("sub_color", 0);
+    int n = 0;
+    const ColorOption* c = colors(n);
+    if (ci >= 0 && ci < n) color_ = c[ci].argb;
+    border_ = s.getBool("sub_border", true);
+    shadow_ = s.getBool("sub_shadow", true);
+}
+
+void SubtitleStyle::save() const {
+    auto& s = UISettings::instance();
+    s.setFloat("sub_scale", scale_);
+    s.setInt("sub_color", colorIndex());
+    s.setBool("sub_border", border_);
+    s.setBool("sub_shadow", shadow_);
 }
 
 std::string SubtitleStyle::colorName() const {

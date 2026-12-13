@@ -60,6 +60,10 @@ public:
     // 序号，便于持久化时不用字符串。
     int colorIndex() const;
 
+    // 持久化到 ui_settings.dat（经统一 KV 存储，不会与其它设置互相覆盖）
+    void load();
+    void save() const;
+
 private:
     float scale_ = 1.0f;
     std::string color_ = "#FFFFFFFF";

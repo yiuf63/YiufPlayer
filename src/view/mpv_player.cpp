@@ -1826,7 +1826,32 @@ void MPVPlayerView::initMPV() {
     // mpv 的 sub-font-size 以视频高度的 1/100 为缩放基准，
     // 因此这里换算成「占屏高 5.5%」的等效字号。
     // 注意：取的是**逻辑高度**（contentHeight），不是物理像素。
-    // 字号计算交给 utils/subtitle_style（按屏高比例 × 用户倍率，可单测）
+    // 加载用户保存的字幕样式再应用（按屏高比例 × 用户倍率，逻辑在
+    // utils/subtitle_style，可单测）
+    sub_style_.load();
+
+    // 测试钩子：MUVIK_SUB_STYLE=尺寸,颜色,描边,阴影 直接设定并保存。
+    // 用于端到端验证「改了样式 → 重启后还在」，不必去点界面。
+    // 例：MUVIK_SUB_STYLE=1.5,2,0,1
+    if (const char* env = std::getenv("MUVIK_SUB_STYLE")) {
+        int si = 0, ci = 0, bi = 0, hi = 0;
+        if (std::sscanf(env, "%d,%d,%d,%d", &si, &ci, &bi, &hi) == 4) {
+            static const float kScales[] = {0.75f, 0.9f, 1.0f, 1.25f, 1.5f, 1.8f};
+            if (si >= 0 && si < 6) sub_style_.setScale(kScales[si]);
+            int ncolors = 0;
+            const auto* cols = SubtitleStyle::colors(ncolors);
+            if (ci >= 0 && ci < ncolors) {
+                // 通过循环切换到目标颜色（保持封装）
+                while (sub_style_.colorIndex() != ci) sub_style_.cycleColor();
+            }
+            // 目标值与当前值不同才翻转（否则会翻错）
+            if (sub_style_.border() != (bi != 0)) sub_style_.toggleBorder();
+            if (sub_style_.shadow() != (hi != 0)) sub_style_.toggleShadow();
+            sub_style_.save();
+            brls::Logger::info("[TEST] 字幕样式已设定并保存: {}", env);
+        }
+    }
+
     applySubtitleStyle();
 
     // 字幕定位与排版：
