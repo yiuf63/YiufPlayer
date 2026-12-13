@@ -1998,6 +1998,22 @@ void MPVPlayerView::openFile(const std::string& path, const std::string& title, 
         );
     }
     last_saved_position_ = resume_position;
+
+    // **清零旧的时长与位置。**
+    //
+    // 换文件时 mpv 会重新上报 time-pos / duration，但它们是**两个独立
+    // 的属性事件**，到达顺序不保证。实测踩到：
+    //
+    //     A.mp4 60 秒 → 播到 7 秒 → 切到 B.mp4（5 秒）
+    //     历史记录写成：B.mp4|7|60    ← position 是 B 的，duration 是 A 的
+    //
+    // 这条脏数据会让 B 显示「7/60」，永远到不了「已看完」，
+    // 续播位置也算错。
+    //
+    // 清零后，在 duration 事件到达前 total_duration_ == 0，
+    // 周期保存的判断 `total_duration_ > 0` 会拦住这次误写。
+    total_duration_ = 0;
+    current_position_ = 0;
     current_file_path_ = path;
     video_title_ = title.empty() ? std::filesystem::path(path).filename().string() : title;
     pending_subtitles_ = extra_subtitles;
@@ -2888,7 +2904,15 @@ void MPVPlayerView::checkMPVEvents() {
                     );
                 }
             } else if (std::string(prop->name) == "duration" && prop->data) {
-                total_duration_ = (int64_t)*(double*)prop->data;
+                const int64_t new_dur = (int64_t)*(double*)prop->data;
+                if (new_dur != total_duration_) {
+                    // 时长变化说明换文件或重新解码 —— 记下来，
+                    // 便于确认「换集时进度条用的是新文件时长」。
+                    brls::Logger::info("[DUR] 时长 {}s -> {}s",
+                                       (long long)total_duration_,
+                                       (long long)new_dur);
+                }
+                total_duration_ = new_dur;
             } else if (std::string(prop->name) == "pause" && prop->data) {
                 is_playing_ = (*(int*)prop->data == 0);
             } else if (std::string(prop->name) == "track-list") {
