@@ -62,6 +62,17 @@ int main(int argc, char* argv[]) {
                 startup_file = arg;
                 break;
             }
+            // 看起来像文件路径但不存在 —— 记一条日志。
+            //
+            // 行为不变（仍然忽略），因为要保证 Steam 启动选项里的
+            // `%command%` 残留、发行版加的参数都不会让程序报错退出。
+            // 但用户拖入一个不存在的文件时，静默忽略会让人困惑
+            // （界面照常打开媒体库，看不出「刚才那个文件没打开」）。
+            if (arg.find('/') != std::string::npos ||
+                arg.find('\\') != std::string::npos) {
+                brls::Logger::warning(
+                    "启动参数看起来是路径但文件不存在，已忽略: {}", arg);
+            }
         }
     }
 
