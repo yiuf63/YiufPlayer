@@ -361,6 +361,23 @@ void GLFWInputManager::updateUnifiedControllerState(ControllerState* state)
     state->buttons[BUTTON_NAV_DOWN] |= state->buttons[BUTTON_DOWN];
     state->buttons[BUTTON_NAV_LEFT] |= state->buttons[BUTTON_LEFT];
 
+    // **诊断：实际检测到的按键掩码（仅在变化时打印）。**
+    //
+    // Deck 上「手柄没反应」有三种可能：设备没枚举到、被焦点门禁拦掉、
+    // 按键读出来是全 0（映射表不匹配该设备）。前两种已有日志，
+    // 这一条覆盖第三种 —— 用户按下时能直接从日志看出程序收到了什么。
+    {
+        static uint32_t lastMask = 0xFFFFFFFFu;
+        uint32_t mask = 0;
+        for (size_t i = 0; i < _BUTTON_MAX && i < 32; i++)
+            if (state->buttons[i]) mask |= (1u << i);
+        if (mask != lastMask)
+        {
+            brls::Logger::info("[INPUT] buttons mask=0x{:08x}", mask);
+            lastMask = mask;
+        }
+    }
+
     // Muvik 补丁：判断这次输入是否有「真实手柄」参与。
     //
     // 上游把键盘按键直接 OR 进同一个 buttons 数组，之后无法区分
