@@ -311,6 +311,43 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 产品名一致性 ────────────────────────────────────────
+    # 项目从 Muvik 改名为 Yiuf Player 时，多处文本漏改：
+    #   · metainfo.xml 的 <name> 仍是 Muvik（软件中心显示旧名）
+    #   · 用户指南标题仍是「Muvik 使用指南」
+    # 这类改名残留没有编译错误、没有运行时报错，只能靠检查发现。
+    #
+    # 判据：用户可见的入口文件里不允许出现旧名（技术标识
+    # org.muvik.Muvik 与代码里的 muvik 命名空间不在此列）。
+    print("\n── 产品名 ──")
+    for rel in ("README.md", "docs/使用指南.md",
+                "flatpak/org.muvik.Muvik.desktop",
+                "flatpak/org.muvik.Muvik.metainfo.xml"):
+        f = ROOT / rel
+        if not f.exists():
+            continue
+        txt = f.read_text(encoding="utf-8")
+        # **只查「产品名出现在标题/名称位置」的情况。**
+        #
+        # 第一版是全文搜索旧名，报了三条「失败」，但全是合理引用：
+        #   · `$XDG_CONFIG_HOME/muvik/`  —— 程序真的用这个目录名
+        #   · `./muvik`                —— 构建产物就叫 muvik
+        #   · `Keywords=muvik;...`     —— 保留旧关键字反而利于老用户搜到
+        # 把文档改成 YiufPlayer 会与代码不符，那才是真错误。
+        #
+        # 真正的「改名残留」只发生在两处语义位置：
+        #   1. Markdown 一级标题（# Muvik 使用指南）
+        #   2. XML 的 <name>（软件中心显示的名字）
+        bad = []
+        for ln in txt.splitlines():
+            s = ln.strip()
+            if s.startswith("# ") and "Muvik" in s:
+                bad.append(s)
+            elif s.startswith("<name>") and "Muvik" in s:
+                bad.append(s)
+        check(f"{f.name} 标题/名称无旧名残留", not bad,
+              bad[0][:50] if bad else "")
+
     failed = [r for r in RESULTS if not r[1]]
     for name, ok, detail in RESULTS:
         mark = "\033[32m✓\033[0m" if ok else "\033[31m✗\033[0m"

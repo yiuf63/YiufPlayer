@@ -241,6 +241,27 @@ def main():
             launch = root.findtext("launchable", "")
             check("launchable 与 desktop 文件名一致",
                   launch == "org.muvik.Muvik.desktop", launch)
+
+            # **产品名必须与 .desktop 的 Name 一致。**
+            #
+            # 真实发生过：项目从 Muvik 改名为 Yiuf Player 时，
+            # .desktop 的 Name 改了，metainfo 的 <name> 忘了改 ——
+            # 软件中心里显示「Muvik」，桌面启动器里显示「Yiuf Player」，
+            # 同一个应用两个名字。而原有检查只验证「字段存在」，不看内容，
+            # 所以一直是 ✓。
+            #
+            # id / launchable 是技术标识，保持 org.muvik.Muvik 不动
+            # （改名会破坏已发布的元数据），只有展示名要统一。
+            meta_name = (root.findtext("name") or "").strip()
+            desk_name = ""
+            for line in (desk.read_text(encoding="utf-8")
+                         if desk.exists() else "").splitlines():
+                if line.startswith("Name="):
+                    desk_name = line.split("=", 1)[1].strip()
+                    break
+            check("metainfo 的 name 与 desktop 的 Name 一致",
+                  meta_name == desk_name,
+                  f"metainfo={meta_name!r} desktop={desk_name!r}")
         except Exception as e:
             check("metainfo 可解析", False, str(e))
 
