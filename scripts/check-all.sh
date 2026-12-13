@@ -101,6 +101,9 @@ if [ "$ONLY_UI" -eq 0 ]; then
     # 平台分支守卫：Android 不链接 libcurl，webdav_client 的桩实现
     # 若漏了某个被外部调用的方法，只有 Android 链接才会报错。
     run_check "Android 桩实现完整" python3 scripts/check_android_symbols.py
+    # 商店素材：尺寸、产品名、截图不重复。需要 pillow+numpy，
+    # 缺依赖时脚本自行返回 2（记为跳过）。
+    run_check "商店素材合规" python3 scripts/check_store_assets.py
 
     # 发布前清单：只在有安装规则可验证时跑
     run_check "发布前清单" python3 tests/tools/release_check.py --dev

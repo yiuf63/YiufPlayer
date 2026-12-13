@@ -524,15 +524,42 @@ brls::View* FileBrowserActivity::createContentView() {
                 // 这样的「点击自检」永远通过，也永远测不到东西。
                 brls::View* root = frame_ ? frame_->getContentView() : nullptr;
                 if (!root) { brls::Logger::warning("frame_ 为空"); return; }
-                brls::View* target = root->hitTest(brls::Point(700, 200));
+                // **坐标必须按当前窗口宽度算，不能写死。**
+                //
+                // 原来固定 (700, 200)，是按 1280 宽的布局估的。
+                // 换成 1920x1080 抓商店截图时，同一比例的位置变成了
+                // (1050, 300)，写死的坐标点到了别的控件 ——
+                // 表现为「点了但没进播放页」，而且不报任何错。
+                //
+                // 取内容区右侧 55%、顶部 28% 的位置，正好落在影片卡片上，
+                // 且与分辨率无关（逻辑像素会随窗口等比缩放）。
+                float vw = root->getWidth()  > 0 ? root->getWidth()  : 1280.0f;
+                float vh = root->getHeight() > 0 ? root->getHeight() : 720.0f;
+                // **hitTest 用的坐标与派发给手势的坐标必须一致。**
+                //
+                // 这里原来两处各写一个写死的 (700, 200)：hitTest 改了
+                // 相对坐标后，手指事件的落点还是 (700, 200)。在 1280 宽下
+                // 两者恰好都在卡片上，所以「看起来能用」；换成 1920x1080
+                // 抓商店截图时，命中是对的（打日志能看到命中了 ResumeHero），
+                // 但点下去按的还是偏移后的位置 —— 于是什么都没发生。
+                // 落点要避开顶部的 ResumeHero 大卡片。
+                //
+                // ResumeHero 是「继续播放」横幅，点它走的是恢复上次进度，
+                // 不是打开播放页 —— 用同一比例 0.28 会正好压在它上面
+                //（实测命中 ResumeHero 1090x192）。往下挪到「全部媒体」
+                // 那一行的影片卡片上，才是真正的「打开这个视频」。
+                const brls::Point tap_pt(vw * 0.30f, vh * 0.75f);
+                brls::View* target = root->hitTest(tap_pt);
                 if (!target) { brls::Logger::warning("hitTest 没有命中任何控件"); return; }
-                brls::Logger::info("自检：命中 {}（{}x{}）", typeid(*target).name(),
-                                   target->getWidth(), target->getHeight());
+                brls::Logger::info("自检：命中 {}（{}x{}）点击点 ({:.0f},{:.0f})",
+                                   typeid(*target).name(),
+                                   target->getWidth(), target->getHeight(),
+                                   tap_pt.x, tap_pt.y);
                 for (auto phase : {brls::TouchPhase::START, brls::TouchPhase::END}) {
                     brls::TouchState ts;
                     ts.fingerId = 0;
                     ts.phase = phase;
-                    ts.position = brls::Point(700, 200);
+                    ts.position = tap_pt;
                     ts.view = target;
                     brls::MouseState ms;
                     target->gestureRecognizerRequest(ts, ms, target);

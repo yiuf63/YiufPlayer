@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""生成 Steam 商店用的截图（可复现）。
+
+## 为什么要脚本化
+
+这 6 张图原先靠手工截，后果：
+- 无法复现 —— UI 一改，图就和程序不一致
+- 无法核对 —— 没法自动检查「这张图里有没有营销文字」
+- 混批次 —— 实测 6 张里有的含侧栏、有的不含，说明不是同一次生成
+
+## Valve 的截图要求（Steamworks 文档 store/assets/standard）
+
+> Screenshots should **exclusively show the gameplay** ... avoiding using
+> concept art, pre-rendered cinematic stills, or images showing awards,
+> **marketing copy, written descriptions**, and so on.
+
+所以本脚本：
+- 只抓程序真实界面（MUVIK_FRAMEGRAB 读 GL 帧缓冲）
+- 不叠加任何文字/边框/水印
+- 统一 1920x1080
+
+## 用法
+
+    python3 scripts/gen_store_screenshots.py
+    python3 scripts/gen_store_screenshots.py --out docs/store-assets/screenshots
+
+需要 ffmpeg（把 PPM 转 PNG）与一个测试媒体目录。
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / "build" / "yiufplayer"
+
+
+def run_grab(env_extra, out_ppm, timeout=60, extra_args=None):
+    """跑程序并抓一帧，返回 (rc, log)。"""
+    e = dict(os.environ)
+    e.update(env_extra)
+    e["MUVIK_FRAMEGRAB"] = str(out_ppm)
+    e.setdefault("MUVIK_FRAMEGRAB_AT_MS", "2500")
+    e.setdefault("MUVIK_WINDOW", "1920x1080")
+    cmd = [str(BIN)] + ([str(extra_args)] if extra_args else [])
+    r = subprocess.run(cmd, env=e, capture_output=True,
+                       text=True, timeout=timeout)
+    return r.returncode, r.stdout + r.stderr
+
+
+def main():
+    ap = argparse.ArgumentParser(description="生成商店截图")
+    ap.add_argument("--out", default=str(ROOT / "docs/store-assets/screenshots"))
+    ap.add_argument("--media", help="测试媒体目录（默认用临时生成的）")
+    ap.add_argument("--keep", action="store_true",
+                    help="保留临时目录并打印路径（排查用）")
+    args = ap.parse_args()
+
+    if not BIN.exists():
+        print(f"找不到 {BIN}，先构建：cmake -B build && cmake --build build")
+        return 1
+    if not shutil.which("ffmpeg"):
+        print("需要 ffmpeg（PPM → PNG 转换）")
+        return 1
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    tmp = Path(tempfile.mkdtemp(prefix="shots_"))
+    cfg = tmp / "cfg" / "yiufplayer"
+    cfg.mkdir(parents=True)
+    (cfg / "libraries.dat").write_text(
+        f"{tmp}/media|演示媒体|1|1700000000|\n", encoding="utf-8")
+
+    media_dir = Path(args.media) if args.media else tmp / "media"
+
+    media_dir.mkdir(parents=True, exist_ok=True)
+    if not any(media_dir.iterdir()):
+        make_sample_media(media_dir)
+
+    # **必须在素材生成之后取。**
+    #
+    # 第一版把这段放在 make_sample_media() 之前，目录还是空的，
+    # media_arg 拿到 None，06 就退化成「不带参数启动」——
+    # 抓出来的图与 01 完全相同（实测两图逐像素相等），
+    # 而脚本仍然打印 ✓，因为「有帧」这个判据是满足的。
+    _vids = sorted(media_dir.glob("*.mp4")) + sorted(media_dir.glob("*.mkv"))
+    media_arg = _vids[0] if _vids else None
+
+    # **预置播放历史。**
+    #
+    # 「历史」页在空库时只显示一句「暂无播放记录」，放进商店截图等于
+    # 告诉用户这个功能没东西可看。截图要展示「有内容时的样子」。
+    #
+    # 格式与 PlaybackHistory::save() 完全一致：
+    #   path|position|duration|timestamp|sid|aid|completed
+    mp4s = sorted(media_dir.glob("*.mp4")) + sorted(media_dir.glob("*.mkv"))
+    if mp4s:
+        lines = ["# Muvik Playback History"]
+        import time as _t
+        now = int(_t.time())
+        for i, m in enumerate(mp4s[:6]):
+            # position > 15 才会显示「上次看到」，所以给 180 秒
+            lines.append(f"{m}|{180 * (i + 1)}|1440|{now - i * 3600}|1|1|0")
+        (cfg / "history.dat").write_text("\n".join(lines) + "\n",
+                                         encoding="utf-8")
+
+    # 每个页面一个环境变量组合。顺序固定，输出文件名带序号，
+    # 与 docs/STEAM-RELEASE-REQUIREMENTS.md 的描述对应。
+    # (文件名, 环境变量, 抓帧延迟毫秒, 额外参数)
+    #
+    # 延迟不是随手写的，每一处都是为了避开一个会让截图不可用的时刻：
+    #   01 —— 扫描完成会弹「媒体库扫描完成」浮层，要等它消失
+    #   06 —— CLICK_FIRST_VIDEO 默认 120ms 后点击，1920x1080 下启动更慢，
+    #         抓早了还停在媒体库（第一版就是这么翻的）
+    shots = [
+        ("01-media-library",   {"MUVIK_START_TAB": "0"}, 9000, None),
+        ("02-files",           {"MUVIK_START_TAB": "1"}, 3000, None),
+        ("03-history",         {"MUVIK_START_TAB": "2"}, 3000, None),
+        ("04-settings",        {"MUVIK_START_TAB": "3"}, 3000, None),
+        ("05-view-sheet",      {"MUVIK_START_TAB": "0",
+                                "MUVIK_OPEN_DIALOG": "media_info"}, 4000, None),
+        # 播放页：走真实点击路径（AUTOPLAY 跳过点击，少验一层）
+        # 06 的 CLICK_DELAY 必须大于扫描耗时：媒体库扫描是异步的，
+        # 过早点击时 getVideos() 还是空的，钩子直接打印
+        # 「click_first_video: 库里没有视频」然后什么都不做
+        # （第一版设 800ms 就是这样失败的）。
+        # **播放页走命令行参数直接打开文件，不用界面点击。**
+        #
+        # 试过两条界面路径都不行：
+        #   · CLICK_FIRST_VIDEO 点「全部媒体」卡片 → 只进到文件夹列表
+        #   · 再加 AUTOPLAY_FIRST_VIDEO → 它只在媒体库根层生效，
+        #     已经在文件夹里就不触发
+        # 命令行 `yiufplayer <file>` 是程序原生支持的能力，稳定且少绕两圈。
+        #
+        # **抓帧时机是关键**：OSD 自动隐藏要 8 秒，抓太晚就只剩纯视频画面
+        #（看起来像壁纸，没有产品辨识度）。1.8 秒时顶部信息条与底部
+        # 控制栏都在，才像真实使用状态。
+        #
+        # 真机 Chrome 用的就是这个时机：见 docs/store-assets/screenshots
+        # 里的 06 与收审方要求「exclusively show the gameplay」的对照。
+        ("06-video-playback",  {}, 1800, "media_file"),
+    ]
+
+    made = []
+    for name, extra, at_ms, extra_args in shots:
+        ppm = tmp / f"{name}.ppm"
+        env = {"XDG_CONFIG_HOME": str(tmp / "cfg")}
+        env.update(extra)
+        env["MUVIK_FRAMEGRAB_AT_MS"] = str(at_ms)
+        if extra_args == "media_file":
+            extra_args = media_arg
+        try:
+            rc, log = run_grab(env, ppm, extra_args=extra_args)
+        except subprocess.TimeoutExpired:
+            print(f"✗ {name}: 超时")
+            continue
+        if not ppm.exists():
+            print(f"✗ {name}: 没有抓到帧（rc={rc}）")
+            continue
+        png = out_dir / f"{name}.png"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error",
+                        "-i", str(ppm), "-s", "1920x1080", str(png)],
+                       check=True)
+        size = png.stat().st_size
+        made.append((name, size))
+        print(f"✓ {name}: {size // 1024} KB")
+
+    print(f"\n生成 {len(made)} / {len(shots)} 张，输出到 {out_dir}")
+    if args.keep:
+        print(f"临时目录（含配置与素材）: {tmp}")
+    else:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if len(made) < 5:
+        print("⚠ Valve 要求至少 5 张截图")
+        return 1
+    return 0
+
+
+def make_sample_media(d):
+    """生成测试素材。**必须用真实视频画面**，不能用纯色/噪声 ——
+    testsrc2 彩条和 life 噪点看起来像渲染 bug，不适合放进商店截图。
+    mandelbrot 有真实纹理且不会误判。"""
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", "mandelbrot=size=640x360:rate=24:maxiter=200",
+         "-t", "12", str(d / "sample1.mp4")],
+        check=True, stdin=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
