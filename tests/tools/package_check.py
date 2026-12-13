@@ -70,6 +70,22 @@ def file_arch(path):
     return r.stdout.strip()
 
 
+def _newest_source_mtime():
+    """源码里最新的修改时间（用于判断产物是否过期）。"""
+    newest = 0.0
+    for sub in ("src", "include", "resources", "external/borealis/library"):
+        d = ROOT / sub
+        if not d.exists():
+            continue
+        for ext in ("*.cpp", "*.hpp", "*.mm", "*.json", "*.ttf"):
+            for f in d.rglob(ext):
+                newest = max(newest, f.stat().st_mtime)
+    cm = ROOT / "CMakeLists.txt"
+    if cm.exists():
+        newest = max(newest, cm.stat().st_mtime)
+    return newest
+
+
 def main():
     if not DIST.exists():
         print("dist/ 不存在，先打包")
@@ -86,6 +102,24 @@ def main():
             continue
         tgz = cands[-1]
         stem = tgz.name[:-7]   # 去掉 .tar.gz，用于后续的消息前缀
+
+        # **包必须比源码新，否则检查的是过期产物。**
+        #
+        # 实测踩到：dist/ 里的包是 2026-12-13 23:59 打的，
+        # 之后又有 40 个提交（含 DLC 路径修正、插件日志、退出清理），
+        # 而 package_check 照样报「全部合格（26 项）」——
+        # 它验证的是没有这些修复的旧二进制。
+        #
+        # 送审时拿这个包上传，用户装到的就是 DLC 找不到的版本。
+        stale_days = (_newest_source_mtime() - tgz.stat().st_mtime) / 86400.0
+        if stale_days > 2.0 / 24.0:   # 2 小时
+            hours = stale_days * 24
+            span = (f"{hours:.0f} 小时" if hours < 48
+                    else f"{stale_days:.0f} 天")
+            record(f"{stem} 不旧于源码", False,
+                   f"包比源码旧 {span} —— 检查的是过期产物，请重新打包")
+            continue
+        record(f"{stem} 不旧于源码", True, f"旧 {stale_days * 24:.1f} 小时")
         size_mb = tgz.stat().st_size / 1048576
         record(f"{stem} 存在", True, f"{size_mb:.0f} MB")
 
