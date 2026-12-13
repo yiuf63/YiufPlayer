@@ -143,10 +143,25 @@ def grab(tmpdir, name, env_extra, timeout=60, args=None, start=150):
     pattern = Path(tmpdir) / f"{name}.ppm"
     e = dict(env_extra)
     e["MUVIK_FRAMEGRAB"] = str(pattern)
-    # start=None 表示「用 AT_MS 按时间抓帧」，不要再塞按帧数的变量。
-    # 两者同时存在时以 START 为准，会抓到界面还没画完的早期帧。
-    if start is not None and "MUVIK_FRAMEGRAB_AT_MS" not in e:
+    # **优先级：AT_MS（毫秒）高于 START（帧数）。**
+    #
+    # 原注释写反了（说「同时存在时以 START 为准」），而程序里其实是
+    # `if (g_start_ms >= 0)` 走时间模式、帧数被完全忽略
+    # （frame_grabber.cpp:111）。这条错注释会让人以为加了 START
+    # 就能覆盖 AT_MS，从而迷惑排查方向。
+    #
+    # 另外两者混用是**偶发失败的根源**：`start=300`（帧）在快机器上
+    # 只有 0.2~0.3 秒，而素材的字幕/画面可能还没出来。
+    # 现在显式互斥：给了 AT_MS 就不再设 START；反之亦然。
+    if "MUVIK_FRAMEGRAB_AT_MS" in e:
+        e.pop("MUVIK_FRAMEGRAB_START", None)
+    elif start is not None:
         e.setdefault("MUVIK_FRAMEGRAB_START", start)
+    # 兜底自检：同一个环境里不允许两者共存。
+    # 上面的分支已经保证互斥，这里只是防止将来有人绕过 grab 直接改 e。
+    assert not ("MUVIK_FRAMEGRAB_START" in e
+                and "MUVIK_FRAMEGRAB_AT_MS" in e), \
+        f"grab({name}): START 与 AT_MS 同时存在，抓帧时机不可预期"
     rc, log = run_player(e, timeout=timeout, args=args)
     files = sorted(Path(tmpdir).glob(f"{name}*.ppm"))
     return rc, log, files
