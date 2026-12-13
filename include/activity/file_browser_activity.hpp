@@ -46,6 +46,10 @@ public:
     // 供冒烟测试断言「L1/R1 真的切了页」。
     int activeTabForTest() const { return active_tab_index_; }
 
+    // 顶部标签栏当前高亮的索引。用于断言「切页后标签栏跟着变」——
+    // 这是一个真实缺陷：内容区切了，标签栏还停留在第一项。
+    int tabBarActiveForTest() const;
+
     // 供自动化测试：媒体库是否停在某个文件夹里（false = 文件夹总览）
     bool libraryInFolderForTest() const { return !open_folder_.empty(); }
 

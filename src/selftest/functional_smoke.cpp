@@ -131,6 +131,15 @@ void runFunctionalSmoke() {
         if (!fb) { check("L1/R1：顶层是 FileBrowserActivity", false); return; }
 
         fb->selectTabForTest(0);
+        // **切页后顶部标签栏必须跟着高亮。**
+        // 真实缺陷：内容区切了、标签栏还停在第一项，用户看不出自己在哪页。
+        {
+            fb->selectTabForTest(2);
+            const int bar = fb->tabBarActiveForTest();
+            check("切页后标签栏同步高亮", bar == 2,
+                  "标签栏=" + std::to_string(bar) + "（期望 2）");
+            fb->selectTabForTest(0);
+        }
         brls::Application::injectButton(brls::BUTTON_RB);
         const int afterR = fb->activeTabForTest();
         check("按 R1 切到下一个标签页", afterR == 1,

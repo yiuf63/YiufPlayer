@@ -447,6 +447,7 @@ brls::View* FileBrowserActivity::createContentView() {
         constexpr int n = 4;   // 媒体库 / 文件 / 历史 / 设置
         active_tab_index_ = (active_tab_index_ - 1 + n) % n;
         tab_frame_->selectTab(active_tab_index_);
+        if (top_tab_bar_) top_tab_bar_->setActive(active_tab_index_);
         return true;
     });
     frame_->registerAction("下一页", brls::ControllerButton::BUTTON_RB,
@@ -455,6 +456,7 @@ brls::View* FileBrowserActivity::createContentView() {
         constexpr int n = 4;   // 媒体库 / 文件 / 历史 / 设置
         active_tab_index_ = (active_tab_index_ + 1) % n;
         tab_frame_->selectTab(active_tab_index_);
+        if (top_tab_bar_) top_tab_bar_->setActive(active_tab_index_);
         return true;
     });
 
@@ -463,6 +465,7 @@ brls::View* FileBrowserActivity::createContentView() {
         if (tab_frame_) {
             active_tab_index_ = 3;
             tab_frame_->selectTab(3); // 3 为「设置」标签页
+            if (top_tab_bar_) top_tab_bar_->setActive(3);
         }
         return true;
     });
@@ -3345,6 +3348,10 @@ void FileBrowserActivity::renderRecentContent() {
     }
 }
 
+int FileBrowserActivity::tabBarActiveForTest() const {
+    return top_tab_bar_ ? top_tab_bar_->getActive() : -1;
+}
+
 void FileBrowserActivity::selectTabForTest(int index) {
     if (!tab_frame_) return;
     // TabFrame::selectTab 内部走 Sidebar::getItem(position)，
@@ -3358,6 +3365,7 @@ void FileBrowserActivity::selectTabForTest(int index) {
     // 同步 L1/R1 用的索引，否则测试切页后按 R1 会跳回旧位置
     active_tab_index_ = index;
     tab_frame_->selectTab(index);
+    if (top_tab_bar_) top_tab_bar_->setActive(index);
 }
 
 void FileBrowserActivity::navigateTo(const std::string& path, const std::string& title) {
