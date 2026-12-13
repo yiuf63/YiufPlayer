@@ -248,11 +248,22 @@ def check_behaviors(src_text, doc_text, verbose):
           doc_val > 0 and doc_val == const_val,
           f"文档={doc_val} 常量={const_val}")
 
-    # 已看完判定
-    has_near = "near_end" in src_text
-    has_half = "duration / 2" in src_text
-    check("已看完判定含「距结尾 30 秒」", has_near, "")
-    check("已看完判定含「播过一半」下限", has_half, "")
+    # 已看完判定：两个条件都要**实际参与逻辑**，不能只是出现。
+    #
+    # 原来的判据是 `"near_end" in src_text` —— 实测把它改成
+    # `const bool near_end = false && ...`（逻辑上永远不成立），
+    # 检查照样通过。标识符出现 ≠ 逻辑生效。
+    #
+    # 正确判据：正则匹配赋值表达式本身，要求表达式里有真实的比较。
+    m_near = re.search(
+        r"const\s+bool\s+near_end\s*=\s*\(([^;]+)\);", src_text)
+    near_ok = bool(m_near) and ">=" in m_near.group(1) and "-" in m_near.group(1)
+    check("已看完判定含「距结尾 30 秒」", near_ok,
+          m_near.group(1).strip()[:40] if m_near else "未找到赋值")
+
+    m_half = re.search(r"position\s*>=\s*duration\s*/\s*2", src_text)
+    check("已看完判定含「播过一半」下限", bool(m_half),
+          m_half.group(0) if m_half else "未找到 position >= duration/2")
 
     # 手势灵敏度：按屏幕高度比例，而不是固定像素。
     #
