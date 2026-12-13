@@ -1,3 +1,4 @@
+#include <atomic>
 #include <string>
 #include "utils/display_mode.hpp"
 #include "utils/app_paths.hpp"
@@ -121,6 +122,15 @@ void DisplayMode::toggleFullscreen(bool persist) {
 #endif
 }
 
+namespace {
+// 键盘→手柄映射触发计数（供冒烟测试断言）
+std::atomic<int> g_kbd_map_fires{0};
+}  // namespace
+
+int DisplayMode::keyboardMapFireCount() {
+    return g_kbd_map_fires.load();
+}
+
 void DisplayMode::setupGlobalKeyBindings() {
 #if !defined(TESTING_WITHOUT_BOREALIS)
     auto* platform = brls::Application::getPlatform();
@@ -148,6 +158,49 @@ void DisplayMode::setupGlobalKeyBindings() {
 
         if (toggle) {
             toggleFullscreen(true);
+            return;
+        }
+
+        // **键盘 → 手柄按键映射。**
+        //
+        // 使用指南「键盘快捷键」表承诺了空格播放/暂停、方向键快进、
+        // 回车确定、Esc 返回 —— 但从初始提交起就**没有实现**：
+        // 全项目只有本文件订阅键盘事件，而它原来只处理全屏三连。
+        // 桌面用户按空格没反应，只会觉得软件坏了。
+        //
+        // 走 `injectButton()` 而不是直接调播放器方法：
+        // - 它会走完整的 handleAction 分发链，尊重当前焦点
+        //   （在列表页按回车是"进入"，在播放页按空格是"暂停"）
+        // - 不依赖「当前哪个 Activity 在前台」这种脆弱假设
+        switch (state.key) {
+            case brls::BRLS_KBD_KEY_SPACE:
+            case brls::BRLS_KBD_KEY_ENTER:
+                g_kbd_map_fires.fetch_add(1);
+                brls::Application::injectButton(brls::BUTTON_A);
+                break;
+            case brls::BRLS_KBD_KEY_ESCAPE:
+            case brls::BRLS_KBD_KEY_BACKSPACE:
+                g_kbd_map_fires.fetch_add(1);
+                brls::Application::injectButton(brls::BUTTON_B);
+                break;
+            case brls::BRLS_KBD_KEY_LEFT:
+                g_kbd_map_fires.fetch_add(1);
+                brls::Application::injectButton(brls::BUTTON_LEFT);
+                break;
+            case brls::BRLS_KBD_KEY_RIGHT:
+                g_kbd_map_fires.fetch_add(1);
+                brls::Application::injectButton(brls::BUTTON_RIGHT);
+                break;
+            case brls::BRLS_KBD_KEY_UP:
+                g_kbd_map_fires.fetch_add(1);
+                brls::Application::injectButton(brls::BUTTON_UP);
+                break;
+            case brls::BRLS_KBD_KEY_DOWN:
+                g_kbd_map_fires.fetch_add(1);
+                brls::Application::injectButton(brls::BUTTON_DOWN);
+                break;
+            default:
+                break;
         }
     });
 #endif

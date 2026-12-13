@@ -18,8 +18,14 @@ public:
     // 设置全屏状态
     static void setFullscreen(bool fullscreen, bool persist = true);
 
-    // 初始化全局快捷键监听（F11 / Alt+Enter / macOS Cmd+F）
+    // 初始化全局快捷键监听（F11 / Alt+Enter / macOS Cmd+F / 键盘→手柄映射）
     static void setupGlobalKeyBindings();
+
+    // 键盘→手柄按键映射的累计触发次数。
+    //
+    // 用途：这条路径无法用 `injectButton` 验证（那是另一条路），
+    // 只能靠「映射分支真的执行过」来断言。冒烟测试读这个计数。
+    static int keyboardMapFireCount();
 
     // 目标帧率上限：0 表示不设软上限（跟随屏幕 VSync，释放 OLED 90Hz / 外接 120Hz/144Hz）
     // 其它正整数表示强制帧率上限（如 30, 40, 48, 60, 90, 120, 144）

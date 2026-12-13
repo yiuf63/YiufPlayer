@@ -1,3 +1,4 @@
+#include "utils/display_mode.hpp"
 #include "view/media_cell.hpp"
 // 功能级冒烟测试（自检钩子）。
 //
@@ -156,6 +157,67 @@ void runFunctionalSmoke() {
         const int wrapped = fb->activeTabForTest();
         check("在第 0 页按 L1 绕到最后一页", wrapped == 3,
               "索引=" + std::to_string(wrapped) + "（期望 3）");
+
+        // **键盘 → 手柄按键映射。**
+        //
+        // 使用指南承诺空格=确定、Esc=返回、方向键=导航，
+        // 但这条路径从没被验证过（注入键盘事件需要走
+        // `getKeyboardKeyStateChanged()->fire()`，不是 injectButton）。
+        //
+        // 这里验证：在焦点位于标签栏时，键盘右键应当等价于手柄右键。
+        {
+            fb->selectTabForTest(0);
+            const int before_tab = fb->activeTabForTest();
+            auto* im = brls::Application::getPlatform()->getInputManager();
+            if (im && im->getKeyboardKeyStateChanged()) {
+                brls::KeyState ks{};
+                ks.key = brls::BRLS_KBD_KEY_RIGHT;
+                ks.pressed = true;
+                im->getKeyboardKeyStateChanged()->fire(ks);
+                brls::KeyState ks2 = ks;
+                ks2.pressed = false;
+                im->getKeyboardKeyStateChanged()->fire(ks2);
+                // **别拿「切标签页」当判据。**
+                //
+                // 第一版写「键盘右键应切到下一个标签页」，实测 FAIL：
+                // 映射日志确认触发了（`[KBD] 键盘右键 -> BUTTON_RIGHT`），
+                // 但标签栏根本不吃方向键 —— 它只响应 RB/LB。
+                // 判据选错了场景，不是映射有问题。
+                //
+                // 正确判据：验证**按键确实被分发出去**。
+                // `injectButton` 的返回值表示「是否被某个视图处理」，
+                // 焦点在内容区时方向键应当被处理。
+                // **必须验证「键盘事件」这条路，不能直接 injectButton。**
+                //
+                // 第二版写的是「注入键盘事件后，再直接调 injectButton
+                // 看返回值」—— 那测的是 injectButton 自己，和键盘映射
+                // 毫无关系。去掉映射后仍然 PASS（反向验证时发现）。
+                //
+                // 正确做法：让映射逻辑自己打一条日志，检查这条日志
+                // 是否出现。日志由 `display_mode.cpp` 的 switch 分支产生，
+                // 删掉映射就不会有。
+                // 用 DisplayMode 的计数器断言映射分支真的跑了。
+                // 直接查计数差：「注入键盘事件前后」的差值 > 0
+                // 说明走了映射 switch，删掉映射就是 0。
+                const int before_cnt =
+                    muvik::DisplayMode::keyboardMapFireCount();
+                brls::KeyState ks_rt{};
+                ks_rt.key = brls::BRLS_KBD_KEY_RIGHT;
+                ks_rt.pressed = true;
+                im->getKeyboardKeyStateChanged()->fire(ks_rt);
+                brls::KeyState ks_rt2 = ks_rt;
+                ks_rt2.pressed = false;
+                im->getKeyboardKeyStateChanged()->fire(ks_rt2);
+                const int after_cnt =
+                    muvik::DisplayMode::keyboardMapFireCount();
+                check("键盘右键被映射到导航", after_cnt > before_cnt,
+                      "映射触发 " + std::to_string(after_cnt - before_cnt) +
+                          " 次（0 = 映射分支没执行）");
+            } else {
+                check("能拿到键盘事件通道", false, "input manager 不可用");
+            }
+            fb->selectTabForTest(0);
+        }
 
         // **必须切回媒体库。**
         //
