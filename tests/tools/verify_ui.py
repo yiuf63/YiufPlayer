@@ -621,6 +621,38 @@ def check_subtitle(tmpdir, media):
                white > white2 * 2 or white2 < 100,
                f"有字幕 {white} vs 关闭 {white2}")
 
+    # **字幕不能被 OSD 控制栏遮挡。**
+    #
+    # 上面那几项都带 MUVIK_OSD_OFF=1（为了像素判据稳定），
+    # 恰好把这个问题绕开了 —— 于是「1920x1080 下字幕压在主控按钮上、
+    # 完全不可读」这个真实缺陷长期没被发现（是在做商店截图时才看到的）。
+    #
+    # 这里专门开 OSD 抓一帧：字幕行与主控按钮行必须**分处不同 y 区间**。
+    rc3, log3, files3 = grab(
+        tmpdir, "subosd",
+        {"MUVIK_FRAMEGRAB_START": 300},   # 不关 OSD
+        args=[str(media["subtitled"])], start=300)
+    if files3:
+        a3 = load_ppm(files3[0])
+        g3 = a3.mean(axis=2)
+        hh = g3.shape[0]
+        # 字幕：高亮白字（>200）。主控按钮：圆形亮块（>90 但要避开纯白）
+        rows = []
+        for y in range(int(hh * 0.50), hh):
+            white_n = int((g3[y] > 200).sum())
+            if white_n > 30:
+                rows.append(y)
+        if rows:
+            # 字幕行的上边界必须高于控制栏区域
+            sub_top = min(rows)
+            # 主控块上沿：按钮中心 h-126（逻辑像素），按比例换算到实际高
+            scale = hh / 720.0
+            ctrl_top = hh - 158 * scale
+            record("字幕", "字幕不压在主控按钮上", sub_top < ctrl_top,
+                   f"字幕顶 {sub_top} vs 按钮上沿 {ctrl_top:.0f}")
+        else:
+            record("字幕", "开 OSD 时仍能看到字幕", False, "未找到字幕行")
+
 
 def check_audio(tmpdir, media):
     """音频解码推进并记录进度。"""

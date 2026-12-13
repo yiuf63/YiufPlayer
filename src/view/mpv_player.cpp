@@ -1839,8 +1839,40 @@ void MPVPlayerView::initMPV() {
     // 字幕定位与排版：
     // sub-pos 设为 100 沉在画面最底部，配合合理的 sub-margin-y 避免顶边；
     // 允许在黑边中渲染字幕（sub-use-margins）。
-    mpv_set_option_string(mpv_, "sub-pos", "100");
-    mpv_set_option_string(mpv_, "sub-margin-y", "28");
+    //
+    // **sub-margin-y 必须按屏高算，不能写死。**
+    //
+    // 原来固定 28px。1280x720 下勉强能用，但 1920x1080 下 OSD 控制栏
+    // 高约 110px，28px 的 margin 让字幕正好压在进度条上 ——
+    // 实测商店截图里字幕与进度条重叠，几乎不可读。
+    //
+    // 取屏高的 11%：1080p 下约 119px，刚好抬出控制栏；
+    // 720p 下约 79px，也比原来的 28px 合理得多。
+    // 下限 28 保证极小窗口（如 640x360）不会把字幕顶到画面中央。
+    {
+        // 与上面算字号用的是同一个基准（逻辑高度）
+        const float lh = brls::Application::contentHeight > 0.0f
+                             ? brls::Application::contentHeight : 906.0f;
+        // **避让 OSD 主控块，不是「随便抬一点」。**
+        //
+        // 实测尺寸关系（见上面 osd:: 常量）：
+        //   播放/暂停按钮中心 = h - 126，直径 64 → 上沿在 h - 158
+        // 所以字幕底部至少要留 158px，否则一定压在按钮上。
+        //
+        // 之前用 11% 屏高（720 逻辑高下约 79px）只挪了一半，字幕
+        // 与暂停按钮仍然重叠 —— 截图里能明显看到。
+        //
+        // 取 h 的 24%：906 逻辑高下约 217px，稳稳高于 158；
+        // 640x360 小窗下约 86px，也超过该尺寸下按钮上沿（约 105）
+        // 的相对位置。下限 28 只防极端情况。
+        int sub_margin = static_cast<int>(lh * 0.24f);
+        if (sub_margin < 28) sub_margin = 28;
+        mpv_set_option_string(mpv_, "sub-pos", "100");
+        mpv_set_option_string(mpv_, "sub-margin-y",
+                              std::to_string(sub_margin).c_str());
+        brls::Logger::info("字幕下边距: {}px（屏高 {:.0f} 的 24%，避让主控块）",
+                           sub_margin, lh);
+    }
     mpv_set_option_string(mpv_, "sub-use-margins", "yes");
 
     // ASS 特效字幕：仅按屏幕缩放，禁止强制覆盖 ASS 自带的排版坐标、样式与特效
