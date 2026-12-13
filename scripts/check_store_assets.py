@@ -88,8 +88,51 @@ def main():
             print(f" ✗ {name:24s} {im.size} → 应为 {w}x{h}")
             ok = False
             continue
+        # **必须真的检查「有没有产品名」。**
+        #
+        # setUp 时定义了 NEEDS_NAME / LOGO_ONLY 却从没使用 —— 于是
+        # small-capsule.png 只有 logo 没有产品名这个缺陷长期存在，
+        # 而检查一直打印 ✓。变量定义了不用的守卫等于没有守卫。
+        #
+        # 判据：图里有文字就意味着存在「亮度较高且成块的细小区域」。
+        # 纯 logo 图的大色块方差低；带产品名的图会在 logo 下方多出一块
+        # 文字行，表现为下方 45% 区域存在高对比小块。
+        # 判据：**最大横向跨度占图宽的比例**。
+        #
+        # 试过两种无效判据：
+        #   · 亮像素行数 —— logo 本身在下方区域也有亮像素，纯 logo 图
+        #     同样有 10 行（有文字的是 12 行），区分不开。
+        #   · 亮像素总数 —— 两者接近。
+        #
+        # 真正的差别在**横向分布**：产品名是一行横跨较宽的文字
+        #（实测跨度 82px / 231px = 35%），纯 logo 集中在中间
+        #（46px / 231px = 20%）。
+        #
+        # 阈值取 0.28：落在两者之间，留有余量。
+        a = np.asarray(im.convert("L"), dtype=np.uint8)
+        h_, w_ = a.shape
+        lower = a[int(h_ * 0.55):, :]
+        bright = lower > 150
+        max_span = 0
+        for row in bright:
+            idx = np.where(row)[0]
+            if idx.size:
+                max_span = max(max_span, int(idx[-1] - idx[0]))
+        span_ratio = max_span / float(w_)
+
+        if name in NEEDS_NAME:
+            if span_ratio < 0.28:
+                print(f" ✗ {name:24s} 看不到产品名"
+                      f"（横向跨度仅占图宽 {span_ratio:.0%}，疑似只有 logo）")
+                ok = False
+                del im, a
+                continue
+        elif name in LOGO_ONLY:
+            # 库标志按规范只放标志，有大量文字反而不对 —— 这里只提示不判负
+            pass
+
         print(f" ✓ {name:24s} {w}x{h}")
-        del im
+        del im, a
 
     print("\n── 截图 ──")
     shots = sorted(SHOTS.glob("*.png"))
