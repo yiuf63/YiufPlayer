@@ -922,6 +922,23 @@ def main():
     #   · HTTP User-Agent "Muvik/1.0"（外发请求会暴露旧名）
     #
     # 允许保留的只有明确标注为兼容/历史的旧名回退路径。
+    # ── ASan 检查的状态必须写在文档里 ───────────────────────
+    # 「有 ASan 检查代码」和「ASan 检查真的跑过」是两件事。
+    # 实测：`verify_ui --only asan` 需要 build-asan/，
+    #   · macOS 构建不了（Xcode 许可未同意）
+    #   · Linux 容器里 ASan 二进制在软件渲染下段错误
+    # 而 check-all.sh 与 CI **都不包含 ASan** —— 于是这一层长期无人察觉。
+    #
+    # 判据：文档必须明确写出这个缺口，不能只写「已做 ASan 检查」。
+    print("\n── ASan 覆盖状态 ──")
+    steam_doc2 = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if steam_doc2.exists():
+        sd2 = steam_doc2.read_text(encoding="utf-8")
+        declared = ("ASan 内存安全检查" in sd2
+                    and ("跳过" in sd2 or "跑不起来" in sd2))
+        check("文档声明了 ASan 检查的缺口", declared,
+              "" if declared else "ASan 实际未运行，文档却没说明")
+
     print("\n── 旧项目名残留 ──")
     stale = []
     for f in sorted((ROOT / "src").rglob("*.cpp")):

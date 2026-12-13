@@ -72,3 +72,6 @@ resources/romfs/
 # 会直接报 "libromfs-generator has not been built"。
 # 构建前用 scripts/prepare-romfs.sh 或 borealis 的脚本现编。
 external/borealis/libromfs-generator
+
+# ASan 构建产物（Linux 容器里构建，约 1.1GB）
+build-asan-linux/

@@ -497,6 +497,34 @@ SteamOS 是不可变系统，`/usr` 每次更新会重置。因此：
 | :--- | :--- |
 | Valve 官方评级 | 需要先提交商店页，由 Valve 实测后给徽章 |
 | Steam Overlay 弹出 | 需要在 Deck 上按 Steam 键实测（无实机连接） |
+| **ASan 内存安全检查** | 见下，目前实际处于**跳过**状态 |
+
+#### ASan 检查的现状：写了，但跑不起来
+
+`verify_ui.py --only asan` 有 10 项检查，但需要 `build-asan/` 存在。
+
+**macOS 上构建不了** —— 需要同意 Xcode 许可：
+
+```
+You have not agreed to the Xcode license agreements.
+```
+
+**Linux 容器里能构建，但跑不起来** —— 在 Xvfb 软件渲染下，
+ASan 版本启动后立刻段错误（退出码 139），且**没有任何 ASan 报告**：
+
+```
+[mpv:libmpv_render] Suspected software renderer or indirect context.
+Segmentation fault (exit=139)
+```
+
+同一个容器、同一份素材，**非 ASan 版本运行正常**（抓帧成功、正常退出），
+所以这是 ASan 与软件 OpenGL 的兼容问题，不是代码缺陷。
+
+**结论：这一层目前没有真正的覆盖。** 送审前需要：
+- 在 macOS 上 `sudo xcodebuild -license` 后构建 `build-asan/`
+- 或者在带真实 GPU 的 Linux 机器上跑
+
+`check-all.sh` 与 CI 都不包含 ASan，所以这个问题不会被自动发现。
 
 ### Overlay 兼容性：静态检查已做的部分
 
