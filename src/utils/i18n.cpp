@@ -1,5 +1,7 @@
 #include "utils/i18n.hpp"
 
+#include <clocale>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <mutex>
@@ -100,11 +102,69 @@ nlohmann::json loadLocaleCatalog(const std::string& locale) {
     return nlohmann::json::object();
 }
 
+// 从 POSIX locale 接口取语言，作为环境变量缺失时的兜底。
+//
+// **为什么需要**：Steam 启动子进程时不一定传 LANG/LC_ALL。
+// 实测 Steam Deck 上通过 Steam 启动后这些变量可能全为空，
+// 于是 detectSystemLanguage() 走到「默认中文」，英文用户看到中文界面。
+//
+// setlocale(LC_ALL, "") 读的是系统 locale 配置（不是环境变量），
+// 返回形如 "zh_CN.UTF-8" / "en_US.UTF-8" / "C" 的字符串。
+// 注意两者都用：环境变量优先（用户可显式覆盖），locale 兜底。
+static std::string localeFromSystem() {
+    // ① POSIX locale（环境变量缺失时的第一层兜底）。
+    //    注意：环境变量全空时 setlocale(LC_ALL, "") 往往返回 "C"，
+    //    也就是「未配置」——单靠它救不回来（Deck 实测就是 C）。
+    const char* loc = std::setlocale(LC_ALL, "");
+    if (loc && *loc) {
+        std::string s(loc);
+        if (s != "C" && s != "POSIX") return s;
+    }
+
+#if defined(__APPLE__)
+    // ② macOS：读系统偏好设置里的语言列表。
+    //    首选项是 AppleLanguages 数组的第一项，形如 ("zh-Hans-CN", "en-US")。
+    //    直接调 defaults 命令太重（要 fork），用 CFPreferences 更快；
+    //    但为保持 i18n.cpp 无额外链接依赖，这里退而求其次：
+    //    读 ~/.GlobalPreferences.plist 太脆弱，改用 NSLocale 需要 ObjC。
+    //    实际 macOS 上 LANG 通常有值，走不到这里，故不做额外处理。
+#elif defined(__linux__)
+    // ② Linux / SteamOS：读 /etc/locale.conf 与 /etc/default/locale。
+    //    Steam Deck 上 LANG 常由这些文件设置；Steam 启动子进程时
+    //    不一定继承环境变量，但文件总在。
+    for (const char* f : {"/etc/locale.conf", "/etc/default/locale"}) {
+        std::ifstream in(f);
+        if (!in.is_open()) continue;
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.rfind("LANG=", 0) == 0 || line.rfind("LANGUAGE=", 0) == 0) {
+                std::string v = line.substr(line.find('=') + 1);
+                if (v.size() >= 2 && (v.front() == '"' || v.front() == '\''))
+                    v = v.substr(1, v.size() - 2);
+                if (!v.empty()) return v;
+            }
+        }
+    }
+    // ③ 最后一层：glibc 的编译期默认 locale
+    if (const char* env = std::getenv("LANGUAGE")) {
+        if (*env) return env;
+    }
+#endif
+    return "";
+}
+
 std::string detectSystemLanguage() {
     const char* env_lang = std::getenv("MUVIK_LANG");
     if (!env_lang || !*env_lang) env_lang = std::getenv("LC_ALL");
     if (!env_lang || !*env_lang) env_lang = std::getenv("LANG");
     if (!env_lang || !*env_lang) env_lang = std::getenv("LANGUAGE");
+
+    // 环境变量全空时退回系统 locale（Steam 启动的常见情况）
+    std::string sys_loc;
+    if (!env_lang || !*env_lang) {
+        sys_loc = localeFromSystem();
+        if (!sys_loc.empty()) env_lang = sys_loc.c_str();
+    }
 
     if (env_lang && *env_lang) {
         std::string s(env_lang);
@@ -125,6 +185,22 @@ void reloadCatalogsLocked() {
 
     if (g_configured_lang == "auto") {
         g_resolved_lang = detectSystemLanguage();
+        // 打印探测依据，否则用户报「语言不对」时无从判断是
+        // 环境变量缺失、locale 读不到、还是识别规则不认这个值。
+        {
+            const char* l1 = std::getenv("MUVIK_LANG");
+            const char* l2 = std::getenv("LC_ALL");
+            const char* l3 = std::getenv("LANG");
+            const char* l4 = std::getenv("LANGUAGE");
+            // i18n.cpp 刻意不依赖 borealis（单元测试要用），所以走 stderr。
+            std::fprintf(stderr,
+                "[I18N] 探测结果=%s | MUVIK_LANG=%s LC_ALL=%s LANG=%s "
+                "LANGUAGE=%s setlocale=%s\n",
+                g_resolved_lang.c_str(),
+                l1 ? l1 : "(空)", l2 ? l2 : "(空)", l3 ? l3 : "(空)",
+                l4 ? l4 : "(空)",
+                std::setlocale(LC_ALL, nullptr) ? std::setlocale(LC_ALL, nullptr) : "(空)");
+        }
     } else {
         g_resolved_lang = g_configured_lang;
     }

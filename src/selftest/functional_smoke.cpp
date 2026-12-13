@@ -117,6 +117,37 @@ void runFunctionalSmoke() {
         if (fb) fb->selectTabForTest(0);   // 0 = 媒体库
     }});
 
+    // 2.6 L1 / R1 必须能切标签页。
+    //
+    //     这是一个**真实发生过的缺陷**：顶部标签栏两侧一直画着
+    //     L1/R1 的键位提示，但从没绑定过动作 —— 按下去毫无反应。
+    //     界面上明写着能用，实际不能用，用户只会认为手柄坏了。
+    //
+    //     断言的是「活动标签页索引真的变了」，不是「没崩溃」——
+    //     只测崩溃的话，这个缺陷永远发现不了。
+    steps.push_back({300, "L1/R1 切换标签页", []() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) { check("L1/R1：顶层是 FileBrowserActivity", false); return; }
+
+        fb->selectTabForTest(0);
+        brls::Application::injectButton(brls::BUTTON_RB);
+        const int afterR = fb->activeTabForTest();
+        check("按 R1 切到下一个标签页", afterR == 1,
+              "索引=" + std::to_string(afterR) + "（期望 1）");
+
+        brls::Application::injectButton(brls::BUTTON_LB);
+        const int afterL = fb->activeTabForTest();
+        check("按 L1 回到上一个标签页", afterL == 0,
+              "索引=" + std::to_string(afterL) + "（期望 0）");
+
+        // 边界：在第 0 页按 L1 应该绕到最后一页，而不是卡住
+        brls::Application::injectButton(brls::BUTTON_LB);
+        const int wrapped = fb->activeTabForTest();
+        check("在第 0 页按 L1 绕到最后一页", wrapped == 3,
+              "索引=" + std::to_string(wrapped) + "（期望 3）");
+    }});
+
     // 3. 按 A 进入第一个文件夹。
     //    媒体库首屏现在是文件夹卡片（不是影片列表），第一下 A 是「进桶」，
     //    第二下 A 才是「播放」。少这一步，后面的「按 A 播放」必然失败 ——

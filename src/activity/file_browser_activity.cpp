@@ -369,15 +369,15 @@ brls::View* FileBrowserActivity::createContentView() {
     tab_frame_->addTab(i18n::tr("tabs.settings", "设置"), BRLS_ASSET("icon/nav/settings.png"),
                        [this]() -> brls::View* { return createSettingsView(); });
 
-    // 隐藏 borealis 的左侧栏：设计稿是顶部横向标签栏。
+    // **保留 borealis 的左侧栏。**
     //
-    // 不能直接不要 TabFrame —— 它的 addTab 把「创建内容」的回调挂在
-    // SidebarItem 的聚焦事件上，换掉 Sidebar 就断了内容切换。
-    // 这里把侧栏宽度设为 0，导航逻辑仍归 borealis，只是不画出来。
-    if (auto* sb = dynamic_cast<brls::Sidebar*>(tab_frame_->getView("brls/tab_frame/sidebar"))) {
-        sb->setWidth(0.0f);
-        sb->setVisibility(brls::Visibility::GONE);
-    }
+    // 曾经为了对齐设计稿的「顶部横向标签栏」把它设成宽度 0 + GONE，
+    // 结果是：用户看不到自己在哪个页面，也点不到其他页面 ——
+    // 顶部标签栏能看，但侧栏的常驻导航作用没了。
+    //
+    // 现在两者并存：顶部横向标签栏负责品牌与 L1/R1 手势提示，
+    // 侧栏负责常驻的页面切换（鼠标/触屏可直接点）。
+    // 布局上侧栏在左，宽度由主题决定，不再人为清零。
 
     frame_ = new brls::AppletFrame(tab_frame_);
     // 标题由我们自己的品牌区画，清空默认标题文字
@@ -434,9 +434,34 @@ brls::View* FileBrowserActivity::createContentView() {
     }
     
 
+    // L1 / R1 切换标签页。
+    //
+    // 顶部标签栏两侧一直画着 L1/R1 的键位提示，但**从来没有绑定过动作** ——
+    // 按下去毫无反应，而界面上又明晃晃地提示可以用。这是最容易让用户
+    // 认为「手柄坏了」的一类缺陷。
+    //
+    // （borealis 的 TabFrame 本身不带 L/R 换页，必须自己绑。）
+    frame_->registerAction("上一页", brls::ControllerButton::BUTTON_LB,
+                           [this](brls::View*) {
+        if (!tab_frame_) return true;
+        constexpr int n = 4;   // 媒体库 / 文件 / 历史 / 设置
+        active_tab_index_ = (active_tab_index_ - 1 + n) % n;
+        tab_frame_->selectTab(active_tab_index_);
+        return true;
+    });
+    frame_->registerAction("下一页", brls::ControllerButton::BUTTON_RB,
+                           [this](brls::View*) {
+        if (!tab_frame_) return true;
+        constexpr int n = 4;   // 媒体库 / 文件 / 历史 / 设置
+        active_tab_index_ = (active_tab_index_ + 1) % n;
+        tab_frame_->selectTab(active_tab_index_);
+        return true;
+    });
+
     // 手柄设置/菜单键 (BUTTON_START / ☰)：直接切换到「设置」标签页，而不是闪退
     frame_->registerAction("设置", brls::ControllerButton::BUTTON_START, [this](brls::View*) {
         if (tab_frame_) {
+            active_tab_index_ = 3;
             tab_frame_->selectTab(3); // 3 为「设置」标签页
         }
         return true;
@@ -3303,6 +3328,8 @@ void FileBrowserActivity::selectTabForTest(int index) {
         brls::Logger::warning("selectTabForTest: 索引 {} 越界（0..3）", index);
         return;
     }
+    // 同步 L1/R1 用的索引，否则测试切页后按 R1 会跳回旧位置
+    active_tab_index_ = index;
     tab_frame_->selectTab(index);
 }
 

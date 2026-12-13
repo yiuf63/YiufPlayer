@@ -38,6 +38,14 @@ public:
     // 供自动化测试使用：设置环境变量后逐个标签抓帧。
     void selectTabForTest(int index);
 
+    // 当前标签页索引。borealis 的 TabFrame 没有对外暴露读取接口
+    // （只有 selectTab(position)），而 L1/R1 需要知道「现在在第几页」。
+    // 所有改动标签页的地方都必须同步更新它，否则 L1/R1 会跳错。
+    int active_tab_index_ = 0;
+
+    // 供冒烟测试断言「L1/R1 真的切了页」。
+    int activeTabForTest() const { return active_tab_index_; }
+
     // 供自动化测试：媒体库是否停在某个文件夹里（false = 文件夹总览）
     bool libraryInFolderForTest() const { return !open_folder_.empty(); }
 
