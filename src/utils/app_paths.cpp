@@ -113,4 +113,43 @@ bool AppPaths::isTrimUI() {
            fs::exists("/mnt/SDCARD/trimui", ec);
 }
 
+std::string AppPaths::abbreviateHome(const std::string& path) {
+    const std::string home = homeDir();
+    if (home.empty() || path.size() < home.size()) return path;
+    if (path.compare(0, home.size(), home) != 0) return path;
+    // 必须落在路径分隔处，避免 /home/deck2 被误认为 /home/deck 的子路径
+    if (path.size() > home.size() && path[home.size()] != '/'
+            && path[home.size()] != '\\') {
+        return path;
+    }
+    return "~" + path.substr(home.size());
+}
+
+std::string AppPaths::shortenForDisplay(const std::string& path) {
+    // 先试 ~ 缩写（最常见、最可读）
+    const std::string abbrev = abbreviateHome(path);
+    if (abbrev != path && abbrev.size() <= 42) return abbrev;
+
+    // 缩不到（路径不在主目录下，如沙箱 / 临时目录）或仍然太长：
+    // 只保留末尾两段，前面加省略号。
+    //
+    // 为什么不显示全路径：界面卡片宽度固定，长路径会被硬截断成
+    // 半截乱码；而且对用户来说「…/yiufplayer/plugins」比
+    //「/var/folders/7b/.../shots_xxx/config/yiufplayer/plugins」
+    // 有用得多 —— 他要认的是最后那个 plugins 目录。
+    std::vector<std::string> segs;
+    std::string cur;
+    for (char c : path) {
+        if (c == '/' || c == '\\') {
+            if (!cur.empty()) { segs.push_back(cur); cur.clear(); }
+        } else {
+            cur.push_back(c);
+        }
+    }
+    if (!cur.empty()) segs.push_back(cur);
+
+    if (segs.size() <= 2) return path;
+    return "…/" + segs[segs.size() - 2] + "/" + segs.back();
+}
+
 } // namespace muvik

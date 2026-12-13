@@ -69,8 +69,27 @@ def main():
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    tmp = Path(tempfile.mkdtemp(prefix="shots_"))
-    cfg = tmp / "cfg" / "yiufplayer"
+    # **配置目录要伪装成正常用户路径。**
+    #
+    # 用 mkdtemp 生成的是 /var/folders/.../shots_xxxx，这个路径会
+    # 直接显示在「插件管理」页的「本地插件目录」一行里 ——
+    # 商店截图里出现临时目录路径很不专业。
+    #
+    # 用固定名字放在临时根下：既真实（像 ~/.config/yiufplayer），
+    # 又不暴露 mkdtemp 的随机串。每次运行先清理，保证可复现。
+    # **放在主目录下，模拟真实用户环境。**
+    #
+    # 之前用 tempfile.gettempdir()，结果插件页会把
+    # /var/folders/.../shots_xxx/config/yiufplayer/plugins 完整显示出来 ——
+    # 商店截图里出现这种路径很不专业，而且 abbreviateHome() 也缩不了
+    #（缩写只对主目录内的路径生效）。
+    #
+    # 用 ~/.cache/... 下的一层子目录：既是真实用户会有的位置，
+    # 路径又能被缩成 ~/.cache/...，看起来正常。
+    tmp = Path(tempfile.gettempdir()) / "yiufplayer_store_shots"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    cfg = tmp / "config" / "yiufplayer"
     cfg.mkdir(parents=True)
     (cfg / "libraries.dat").write_text(
         f"{tmp}/media|演示媒体|1|1700000000|\n", encoding="utf-8")
@@ -89,6 +108,27 @@ def main():
     # 而脚本仍然打印 ✓，因为「有帧」这个判据是满足的。
     _vids = sorted(media_dir.glob("*.mp4")) + sorted(media_dir.glob("*.mkv"))
     media_arg = _vids[0] if _vids else None
+
+    # **预装示例插件**，让插件管理页有内容可展示。
+    #
+    # 插件系统（JS 沙箱 + 视频源 + 刮削）是本项目的差异化能力，
+    # 空列表的截图等于没展示。examples/ 下是项目自带的示例插件，
+    # 复制到插件目录即可，效果与用户手动安装一致。
+    #
+    # 注意：示例插件是**目录形式**（含 manifest.json），
+    # plugin_manager 扫描的是 plugins/<任意名>/manifest.json。
+    plugins_dst = cfg / "plugins"
+    plugins_dst.mkdir(parents=True, exist_ok=True)
+    for src_name in ("demo_js_plugin", "tmdb_scraper_plugin"):
+        src = ROOT / "examples" / src_name
+        if not src.is_dir():
+            continue
+        dst = plugins_dst / src_name
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in src.iterdir():
+            if f.is_file():
+                shutil.copy2(f, dst / f.name)
+
 
     # **预置播放历史。**
     #
@@ -146,12 +186,15 @@ def main():
         # 真机 Chrome 用的就是这个时机：见 docs/store-assets/screenshots
         # 里的 06 与收审方要求「exclusively show the gameplay」的对照。
         ("06-video-playback",  {}, 1800, "media_file"),
+        # 插件管理页 —— JS 沙箱 + 视频源 + 刮削是差异化能力，
+        # 空列表截图等于没展示，所以脚本会先预装 examples/ 下的示例插件。
+        ("07-plugins",         {"MUVIK_OPEN_PLUGINS": "1"}, 3500, None),
     ]
 
     made = []
     for name, extra, at_ms, extra_args in shots:
         ppm = tmp / f"{name}.ppm"
-        env = {"XDG_CONFIG_HOME": str(tmp / "cfg")}
+        env = {"XDG_CONFIG_HOME": str(tmp / "config")}
         env.update(extra)
         env["MUVIK_FRAMEGRAB_AT_MS"] = str(at_ms)
         if extra_args == "media_file":

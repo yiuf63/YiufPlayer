@@ -29,6 +29,18 @@ public:
     // 确保某个目录存在，返回是否成功
     static bool ensureDir(const std::string& dir);
 
+    // 把绝对路径里的主目录缩写成 `~`，便于在界面里显示。
+    //
+    // 例：/home/deck/.config/yiufplayer/plugins
+    //   → ~/.config/yiufplayer/plugins
+    //
+    // 界面卡片宽度有限，绝对路径常被截断；而且用户看不出那是自己的
+    // 配置目录。缩写后既短又表意。不在主目录下的路径原样返回。
+    static std::string abbreviateHome(const std::string& path);
+
+    // 界面上显示的路径：优先 ~ 缩写，缩不到或太长时只留末尾两段。
+    static std::string shortenForDisplay(const std::string& path);
+
     // 检查当前设备是否为 TrimUI 系列掌机 (TrimUI Smart Pro / Brick / Smart)
     static bool isTrimUI();
 };

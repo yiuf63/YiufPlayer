@@ -107,7 +107,13 @@ void PluginManagerActivity::render() {
     // ---- 插件目录 ----
     list_->addView(new SectionHeader("插件目录与来源"));
 
-    list_->addView(makeRow(ui::Icon::Folder, "本地插件目录", AppPaths::pluginsDir(),
+    // 路径显示用 `~` 缩写。
+    //
+    // 原来直接打绝对路径：桌面上是 /home/deck/.config/yiufplayer/plugins
+    // 这种还算可读，但临时环境 / 沙箱里会出现 /var/folders/... 之类的
+    // 一长串，在卡片里被截断成乱码，用户也看不出这是自己的配置目录。
+    list_->addView(makeRow(ui::Icon::Folder, "本地插件目录",
+                           AppPaths::shortenForDisplay(AppPaths::pluginsDir()),
                            [this]() { revealPluginFolder(); }, true));
 
     auto ws_paths = PluginManager::getInstance().getWorkshopSearchPaths();
