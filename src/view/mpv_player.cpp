@@ -1834,18 +1834,6 @@ void MPVPlayerView::initMPV() {
     //
     // 状态机本身有单测，但「mpv 里真的会跳回 A」只有跑起来才知道。
     // 这里走公开的 cycle() 序列：先设 A 点，再设 B 点。
-    if (const char* env = std::getenv("MUVIK_AB_TEST")) {
-        long long a = 0, b = 0;
-        if (std::sscanf(env, "%lld,%lld", &a, &b) == 2 && b > a) {
-            ab_loop_.clear();
-            ab_loop_.cycle(a);   // → SetA
-            ab_loop_.cycle(b);   // → SetB
-            brls::Logger::info("[TEST] A-B 循环已设定: {}-{} active={}",
-                               (long long)ab_loop_.a(),
-                               (long long)ab_loop_.b(),
-                               ab_loop_.active());
-        }
-    }
 
     // 测试钩子：MUVIK_SLEEP_TEST=秒数 设定睡眠定时（秒级）。
     //
@@ -2018,6 +2006,21 @@ void MPVPlayerView::openFile(const std::string& path, const std::string& title, 
     brls::Logger::info("MPVPlayerView: 打开文件 {}", path);
     eof_fired_ = false;      // 新文件：允许再次触发连播
     file_loaded_ = false;    // 在收到 FILE_LOADED 前忽略 eof-reached
+
+    // **换文件必须清掉 A-B 循环。**
+    //
+    // A-B 区间是「本文件里的两个时间点」，换剧集后毫无意义：
+    //   · 新剧集更短 → B 点在时长之外，循环永远不触发，
+    //     表现是「设了 A-B 但下一集不循环」（等等，这还算好的）
+    //   · 新剧集更长 → 播到 B 点突然跳回 A，用户莫名其妙地回退
+    //
+    // 实测确认：`openFile()` 重置了 eof_fired_ / subtitle_chosen_ /
+    // selected_sid_，唯独漏了 ab_loop_。
+    if (ab_loop_.active()) {
+        brls::Logger::info("[A-B] 切换文件，已清除原区间 {}-{}",
+                           (long long)ab_loop_.a(), (long long)ab_loop_.b());
+        ab_loop_.clear();
+    }
 
     // 恢复上次选的字幕轨 / 音轨。
     // 之前只把 sid/aid 存进了历史，打开时却从不读回来 ——
@@ -3065,6 +3068,24 @@ void MPVPlayerView::checkMPVEvents() {
                     selectTrack("sub", want, false);
                     subtitle_chosen_ = true;
                     brls::Logger::info("MPVPlayerView: 自动选中字幕轨 #{}", want);
+                }
+            }
+            // 测试钩子：MUVIK_AB_TEST=A,B。
+            //
+            // **必须放在文件加载完成之后**：`openFile()` 现在会清除
+            // A-B 区间（换文件后旧区间没有意义），而本函数（initMPV）
+            // 在 openFile 之前执行 —— 早期版本放在 initMPV 里，
+            // 设完立刻被 openFile 清掉，表现为「跳转 0 次」。
+            if (const char* ab_env = std::getenv("MUVIK_AB_TEST")) {
+                long long a = 0, b = 0;
+                if (std::sscanf(ab_env, "%lld,%lld", &a, &b) == 2 && b > a) {
+                    ab_loop_.clear();
+                    ab_loop_.cycle(a);
+                    ab_loop_.cycle(b);
+                    brls::Logger::info(
+                        "[TEST] A-B 循环已设定（文件加载后）: {}-{} active={}",
+                        (long long)ab_loop_.a(), (long long)ab_loop_.b(),
+                        ab_loop_.active());
                 }
             }
         } else if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {

@@ -100,6 +100,30 @@ void PlayerActivity::onContentAvailable() {
     // 这两个界面是播放器的核心交互（多音轨、字幕延时、外挂字幕），
     // 但原来只能靠按 X / Y 触发 —— 自动化截图拿不到。
     // 加了钩子后商店截图能覆盖到，冒烟测试也能断言对话框内容。
+    // 测试钩子：MUVIK_NEXT_EP_AT_MS=<毫秒> 到点后切到下一集。
+    //
+    // 用于验证「换文件时哪些状态必须重置」。A-B 循环曾经就是漏掉的那个：
+    // 区间是本文件的两个时间点，换剧集后毫无意义。
+    if (const char* env = std::getenv("MUVIK_NEXT_EP_AT_MS")) {
+        const int delay = std::atoi(env);
+        if (delay > 0) {
+            auto alive = std::make_shared<std::atomic<bool>>(true);
+            alive_flags_.push_back(alive);
+            std::thread([this, alive, delay]() {
+                std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+                brls::sync([this, alive]() {
+                    if (!alive->load()) return;
+                    if (current_index_ + 1 < playlist_.size()) {
+                        current_index_++;
+                        brls::Logger::info("[TEST] 切到下一集: {}/{}",
+                                           current_index_ + 1, playlist_.size());
+                        playCurrentIndex();
+                    }
+                });
+            }).detach();
+        }
+    }
+
     for (const auto& hook : {std::pair{"MUVIK_OPEN_AUDIO_DLG", "audio"},
                              std::pair{"MUVIK_OPEN_SUB_DLG", "sub"}}) {
         if (!std::getenv(hook.first)) continue;

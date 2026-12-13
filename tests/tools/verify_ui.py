@@ -1958,11 +1958,41 @@ def check_player_extras(tmpdir, media):
     rc, log = run_player(
         {"MUVIK_AB_TEST": "3,5",
          "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "ab.ppm"),
-         "MUVIK_FRAMEGRAB_START": 2200},
+         # **按墙钟等够时间**：区间是 3~5 秒，第 1 次跳回发生在
+         # 播放到 5 秒左右。原配置 2200 帧在快机器上约 1.8 秒，
+         # 循环还没开始 —— 实测出现过 0 次跳转的假失败。
+         "MUVIK_FRAMEGRAB_AT_MS": 8000},
         timeout=60, args=[play])
     record("增强", "A-B 区间设置成功", "[TEST] A-B 循环已设定" in log, "")
     jumps = len(_re.findall(r"\[A-B\] 到 B 点", log))
     record("增强", "A-B 循环真的跳回（≥1 次）", jumps >= 1, f"{jumps} 次跳转")
+
+    # ── 换剧集时 A-B 循环必须清除 ───────────────────────────
+    #
+    # A-B 区间是「本文件里的两个时间点」，换剧集后毫无意义：
+    # 新剧集更短 → B 超出时长，循环永不触发；更长 → 播到 B 点突然回退。
+    #
+    # 实测缺陷：`openFile()` 重置了 eof_fired_ / subtitle_chosen_ /
+    # selected_sid_，唯独漏了 ab_loop_，而且是**静默的** ——
+    # 用户切集后没有任何提示，旧区间照样生效。
+    if media.get("series_dir"):
+        import os as _os
+        eps = sorted(_os.listdir(str(media["series_dir"])))
+        if len(eps) >= 2:
+            first = str(Path(media["series_dir"]) / eps[0])
+            rc, log = run_player(
+                {"MUVIK_AB_TEST": "1,3",
+                 "MUVIK_NEXT_EP_AT_MS": 4000,
+                 "XDG_CONFIG_HOME": str(Path(tmpdir) / "cfg_ab_switch"),
+                 "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "absw.ppm"),
+                 "MUVIK_FRAMEGRAB_AT_MS": 7000},
+                timeout=60, args=[first])
+            switched = "[TEST] 切到下一集" in log
+            cleared = "[A-B] 切换文件，已清除原区间" in log
+            record("增强", "换剧集时 A-B 循环被清除", switched and cleared,
+                   "" if (switched and cleared)
+                   else ("未切集" if not switched
+                         else "旧区间被静默保留（会作用到新文件上）"))
 
     # ── 睡眠定时：到点必须暂停 ──────────────────────────────
     rc, log = run_player(
