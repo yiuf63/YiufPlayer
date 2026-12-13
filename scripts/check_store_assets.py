@@ -168,10 +168,30 @@ def main():
             n_shots += 1
         del a, im
 
+    # ── Valve 2026-11 新规：≥5 张 gameplay 截图 ──
+    #
+    # [发行前审核流程更新]
+    #   > 至少 5 张必须归类为 gameplay。
+    #
+    # 对播放器而言 gameplay = 实际播放画面或播放中的操作界面。
+    print("\n── Gameplay 截图（Valve 要求 ≥5）──")
+    gameplay = [
+        "06-video-playback.png",
+        "09-playback-progress.png",
+        "10-audio-tracks.png",
+        "11-subtitle-settings.png",
+        "12-playlist.png",
+    ]
+    missing = [n for n in gameplay if not (SHOTS / n).exists()]
+    print(f"  {len(gameplay) - len(missing)} / {len(gameplay)} 张存在")
+    if missing:
+        ok = False
+        print(f" ✗ 不足 5 张 gameplay 截图，缺：{', '.join(missing)}")
+
     print()
     if ok:
         print(f"商店素材检查通过（宣传图 {n_caps}/{len(CAPSULE_SPEC)}，"
-              f"截图 {n_shots} 张）")
+              f"截图 {n_shots} 张，gameplay ≥5）")
         return 0
     print("商店素材检查未通过")
     return 1

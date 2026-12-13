@@ -115,6 +115,23 @@ def main():
     _vids = sorted(media_dir.glob("*.mp4")) + sorted(media_dir.glob("*.mkv"))
     media_arg = _vids[0] if _vids else None
 
+    # 多轨素材放在媒体目录**之外** —— 放进去会被扫进媒体库，
+    # 让「全部媒体」和「最近添加」多出条目，与真实使用不符。
+    # 它只用于截图时作为命令行参数打开。
+    # 多轨素材：从主素材复制并追加一条音轨。
+    #
+    # **放在媒体目录之外**，否则会被扫描进媒体库，让「全部媒体」
+    # 和「最近添加」多出条目，与真实使用不符。
+    multitrack_arg = None
+    if media_arg:
+        mt = tmp / "multitrack_demo.mp4"
+        if not mt.exists():
+            _ffmpeg_multitrack(mt, media_arg)
+        if mt.exists() and mt.stat().st_size > 0:
+            multitrack_arg = str(mt)
+        else:
+            print("  ⚠ 多轨素材生成失败，10-audio-tracks 会退化为空态")
+
     # **预装示例插件**，让插件管理页有内容可展示。
     #
     # 插件系统（JS 沙箱 + 视频源 + 刮削）是本项目的差异化能力，
@@ -201,6 +218,26 @@ def main():
         # SeriesGroup 后直接 push，稳定且只走一条路径。
         ("08-series",          {"MUVIK_OPEN_SERIES": str(tmp / "ShowBreaker")},
                                4000, None),
+
+        # ── 以下 4 张是 Valve 2026-11 新规要求的「玩法展示」截图 ──
+        #
+        # [发行前审核流程更新](steamcommunity.com/groups/steamworks/
+        # announcements/detail/696528162820984746)：
+        #   > 现在需要 5 张归类为玩法展示的截图。
+        #   > 现在可以上传菜单图、概念图、过场动画截图，只要正确归类，
+        #   > 但**至少 5 张必须归类为 gameplay**。
+        #
+        # 对播放器而言 gameplay = 实际播放与播放中的操作界面。
+        # 原来只有 06 一张播放画面，不够，这里补足到 5 张：
+        #   06 播放页（含 OSD + 字幕）
+        #   09 播放中的进度与时间轴
+        #   10 音轨选择（双音轨素材，显示「使用中」标记）
+        #   11 字幕设置（延时调节 + 外挂字幕入口）
+        #   12 播放列表
+        ("09-playback-progress", {}, 3200, "media_file"),
+        ("10-audio-tracks",    {"MUVIK_OPEN_AUDIO_DLG": "1"}, 3000, "multitrack_file"),
+        ("11-subtitle-settings", {"MUVIK_OPEN_SUB_DLG": "1"}, 3000, "media_file"),
+        ("12-playlist",        {"MUVIK_OPEN_PLAYLIST": "1"}, 3000, "media_file"),
     ]
 
     made = []
@@ -211,6 +248,8 @@ def main():
         env["MUVIK_FRAMEGRAB_AT_MS"] = str(at_ms)
         if extra_args == "media_file":
             extra_args = media_arg
+        elif extra_args == "multitrack_file":
+            extra_args = multitrack_arg
         try:
             rc, log = run_grab(env, ppm, extra_args=extra_args)
         except subprocess.TimeoutExpired:
@@ -236,6 +275,38 @@ def main():
         print("⚠ Valve 要求至少 5 张截图")
         return 1
     return 0
+
+
+def _ffmpeg_multitrack(out, video_src):
+    """给已有素材加一条额外音轨，供「音轨选择」截图使用。
+
+    **必须复用同一份视频画面**：第一版自己生成了一份更暗的渐变
+    （均值 15 vs 主素材的 53），五张 gameplay 截图里四张偏黑、
+    一张正常，看起来像是产品渲染有问题。
+
+    单轨素材下那个对话框显示「没有可切换的音轨」——放进商店截图
+    等于展示一个空功能。这个文件放在媒体目录外，不会被扫进媒体库。
+    """
+    import subprocess
+    # **主素材是纯视频，没有音轨。**
+    #
+    # 第一版写的是 `-map 0:a`（复用原音轨）+ `-map 1:a`（新增一条），
+    # 但 sample1.mp4 只有 video 流，ffmpeg 报
+    #     Stream map '' matches no streams.
+    # 于是多轨文件没生成，10-audio-tracks 静默退化成空态截图。
+    #
+    # 正确做法：两条音轨都新生成。
+    subprocess.run([
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-i", str(video_src),
+        "-f", "lavfi", "-t", "12", "-i", "sine=f=440",
+        "-f", "lavfi", "-t", "12", "-i", "sine=f=880",
+        "-map", "0:v", "-map", "1:a", "-map", "2:a",
+        "-c:a", "aac", "-shortest",
+        "-metadata:s:a:0", "language=chi",
+        "-metadata:s:a:1", "language=eng",
+        str(out),
+    ], stdin=subprocess.DEVNULL, check=False)
 
 
 def make_sample_media(d):

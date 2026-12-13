@@ -21,6 +21,40 @@ Valve 要求：
 | `screenshots/07-plugins.png` | 插件管理（JS 沙箱 / 视频源 / 刮削） | 1920×1080 |
 | `screenshots/08-series.png` | 剧集详情（自动聚合分集） | 1920×1080 |
 
+### 「玩法展示」类截图（Valve 2026-11 新规要求 ≥5 张）
+
+[发行前审核流程更新](https://steamcommunity.com/groups/steamworks/announcements/detail/696528162820984746)：
+> 现在截图有几种类别可供选择……但**至少 5 张必须归类为 gameplay**。
+> 这些类别会在商店中展示为标识词。
+
+对播放器而言 gameplay = 实际播放与播放中的操作界面。以下 5 张按
+`Gameplay` 归类：
+
+| 文件 | 展示的内容 |
+| :--- | :--- |
+| `06-video-playback.png` | 播放画面 + OSD + 字幕 |
+| `09-playback-progress.png` | 播放中的进度与时间轴 |
+| `10-audio-tracks.png` | 音轨选择（双音轨，「使用中」标记） |
+| `11-subtitle-settings.png` | 字幕延时与外挂字幕入口 |
+| `12-playlist.png` | 播放列表（进度、断点记录） |
+
+其余 7 张按 `Menu` / `UI` 归类即可。
+
+### 生成多轨素材时踩的两个坑
+
+**① 主素材没有音轨**
+
+第一版 `-map 0:a` 想让新文件复用原音轨再加一条，但 `sample1.mp4`
+只有 video 流，ffmpeg 报 `Stream map '' matches no streams`，
+多轨文件没生成，`10-audio-tracks` 静默退化成「没有可切换的音轨」空态。
+改成两条音轨全部新生成。
+
+**② 自己生成了一份更暗的画面**
+
+第一版多轨素材用另一套渐变参数，均值亮度 15，而主素材是 53。
+五张 gameplay 截图里四张偏黑、一张正常，看起来像渲染有问题。
+改成复用主素材的视频流，只追加音轨。
+
 ### 重新生成
 
 ```bash

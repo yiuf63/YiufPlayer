@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "view/track_menu.hpp"
 #include "activity/player_activity.hpp"
 #include "utils/playback_history.hpp"
 #include "utils/i18n.hpp"
@@ -89,6 +90,37 @@ void PlayerActivity::onContentAvailable() {
             brls::sync([this, alive]() {
                 if (!alive->load()) return;
                 showPlaylistDialog();
+            });
+        }).detach();
+    }
+
+    // 测试/截图用：自动打开音轨或字幕对话框。
+    //
+    // 这两个界面是播放器的核心交互（多音轨、字幕延时、外挂字幕），
+    // 但原来只能靠按 X / Y 触发 —— 自动化截图拿不到。
+    // 加了钩子后商店截图能覆盖到，冒烟测试也能断言对话框内容。
+    for (const auto& hook : {std::pair{"MUVIK_OPEN_AUDIO_DLG", "audio"},
+                             std::pair{"MUVIK_OPEN_SUB_DLG", "sub"}}) {
+        if (!std::getenv(hook.first)) continue;
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        const std::string kind = hook.second;
+        std::thread([this, alive, kind]() {
+            // 等文件加载完成，否则 getTracks() 是空的
+            std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+            brls::sync([this, alive, kind]() {
+                if (!alive->load()) return;
+                if (kind == "audio") {
+                    auto tracks = player_view_->getTracks("audio");
+                    TrackSelectionDialog::showAudioDialog(
+                        tracks, [this](int id) { player_view_->selectTrack("audio", id); });
+                } else {
+                    auto tracks = player_view_->getTracks("sub");
+                    TrackSelectionDialog::showSubtitleDialog(
+                        tracks, 0.0f,
+                        [this](int id) { player_view_->selectTrack("sub", id); },
+                        [](float) {}, []() {});
+                }
             });
         }).detach();
     }
