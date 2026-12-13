@@ -31,6 +31,7 @@
 """
 
 import subprocess
+import re as _re
 import sys
 import tarfile
 from pathlib import Path
@@ -120,6 +121,35 @@ def main():
                    f"包比源码旧 {span} —— 检查的是过期产物，请重新打包")
             continue
         record(f"{stem} 不旧于源码", True, f"旧 {stale_days * 24:.1f} 小时")
+
+        # 解包后的大小必须与系统需求文档里写的一致。
+        # 文档说「压缩包 102 MB + 解包后 237 MB」，用户据此判断存储需求；
+        # 数字对不上会让「最低配置」看起来不可信（审核也会看）。
+        if "steamos" in stem:
+            import tarfile as _tf
+            try:
+                with _tf.open(tgz) as _t:
+                    unpacked = sum(m.size for m in _t.getmembers())
+                mb = unpacked / (1024 * 1024)
+                spec_doc = ROOT / "docs" / "store-assets" / \
+                           "system-requirements.md"
+                claimed = None
+                if spec_doc.exists():
+                    mt = _re.search(r"解包后 (\d+) MB",
+                                    spec_doc.read_text(encoding="utf-8",
+                                                       errors="ignore"))
+                    if mt:
+                        claimed = int(mt.group(1))
+                if claimed is not None:
+                    ok_size = abs(mb - claimed) <= max(15, claimed * 0.1)
+                    record(f"{stem} 解包大小与文档一致", ok_size,
+                           f"实际 {mb:.0f} MB / 文档 {claimed} MB")
+                else:
+                    record(f"{stem} 解包大小与文档一致", True,
+                           f"实际 {mb:.0f} MB（文档未声明）")
+            except Exception as exc:      # noqa: BLE001
+                record(f"{stem} 解包大小与文档一致", False,
+                       f"读取失败：{exc}")
         size_mb = tgz.stat().st_size / 1048576
         record(f"{stem} 存在", True, f"{size_mb:.0f} MB")
 

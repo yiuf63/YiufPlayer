@@ -922,6 +922,32 @@ def main():
     #   · HTTP User-Agent "Muvik/1.0"（外发请求会暴露旧名）
     #
     # 允许保留的只有明确标注为兼容/历史的旧名回退路径。
+    # ── 审核文档里写的素材数量必须与实际文件数一致 ──────────────
+    #
+    # 实测踩到：文档写「8 张 capsule + 8 张截图」，实际截图已经是 12 张
+    #（第 71 轮把 gameplay 截图补到 5 张、后来又扩到 12 张）。
+    # 这类数字改起来不起眼，但送审前核对清单时会被当成依据。
+    print("\n── 商店素材数量 ──")
+    _shots_dir = ROOT / "docs" / "store-assets" / "screenshots"
+    _caps_dir = ROOT / "docs" / "store-assets" / "capsules"
+    _steam_md = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if _shots_dir.exists() and _steam_md.exists():
+        n_shots = len(list(_shots_dir.glob("*.png")))
+        n_caps = len(list(_caps_dir.glob("*.png"))) if _caps_dir.exists() else 0
+        stext = _steam_md.read_text(encoding="utf-8", errors="ignore")
+        m_caps = _re.search(r"(\d+)\s*张 capsule", stext)
+        m_shots = _re.search(r"(\d+)\s*张截图", stext)
+        if m_caps:
+            check("审核文档的 capsule 数量与实际一致",
+                  int(m_caps.group(1)) == n_caps,
+                  f"文档 {m_caps.group(1)} / 实际 {n_caps}")
+        if m_shots:
+            check("审核文档的截图数量与实际一致",
+                  int(m_shots.group(1)) == n_shots,
+                  f"文档 {m_shots.group(1)} / 实际 {n_shots}"
+                  if int(m_shots.group(1)) == n_shots
+                  else f"文档写 {m_shots.group(1)} 张，实际 {n_shots} 张")
+
     # ── 商店文案里的功能声明必须有代码依据 ────────────────────
     #
     # 商店描述写的每一条都在向用户（和 Valve 审核）承诺功能。

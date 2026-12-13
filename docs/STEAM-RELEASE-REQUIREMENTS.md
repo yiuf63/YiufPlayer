@@ -127,7 +127,7 @@ Valve 的定义：
 | :--- | :--- | :--- |
 | 通过 Steam 启动跑满 5 分钟 | ❌ 未做 | 需要先上传 depot，再实测 |
 | 至少 5 张宽屏截图 | ❌ 未做 | 需 1920×1080+，含实际播放画面 |
-| 商店宣传图（含 logo） | ✅ 8 张 capsule + 8 张截图（均 1920×1080） | 见 `docs/store-assets/` |
+| 商店宣传图（含 logo） | ✅ 8 张 capsule + **12 张截图**（截图均 1920×1080，其中 5 张标注为 gameplay） | 见 `docs/store-assets/` |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
 | 明确的「不需要可再发行文件」声明 | ❌ 未做 | Steamworks 后台勾选 |
