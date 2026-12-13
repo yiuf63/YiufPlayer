@@ -46,6 +46,9 @@
 #include <vector>
 
 int main(int argc, char* argv[]) {
+    // 启动耗时基准。Deck Verified 关注「从点开到能用」的体感，
+    // 这个数字要能测出来、能对比，不能靠感觉。
+    const auto t_start = std::chrono::steady_clock::now();
     // 支持直接打开媒体文件：
     //   muvik /path/to/movie.mkv
     // 这样从文件管理器、Steam 快捷方式或命令行都能直接播放，
@@ -424,6 +427,13 @@ int main(int argc, char* argv[]) {
         }
 
         muvik::AudioPlayer::getInstance().tick();
+
+        // 首帧渲染完成时打一次启动耗时（只打一次）。
+        if (frame_index == 1) {
+            const double ms = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - t_start).count();
+            brls::Logger::info("[启动] 从进程启动到首帧: {:.0f} ms", ms);
+        }
 
         if (muvik::FrameGrabber::enabled()) {
             if (muvik::FrameGrabber::tick(frame_index)) {

@@ -687,6 +687,16 @@ def main():
     check("源码无未声明的联网端点", not url_offenders,
           "、".join(url_offenders[:3]) if url_offenders else "")
 
+    # 启动耗时必须可测。Deck Verified 关注「点开到能用」的体感，
+    # 没有这个日志就只能凭感觉判断。文档里引用的数字来自这一行，
+    # 它被删掉的话文档就成了无法复现的孤证。
+    main_cpp = ROOT / "src" / "main.cpp"
+    if main_cpp.exists():
+        mc2 = main_cpp.read_text(encoding="utf-8", errors="ignore")
+        check("程序记录启动耗时",
+              "[启动] 从进程启动到首帧" in mc2,
+              "" if "[启动]" in mc2 else "缺少该日志，文档里的启动时间无法复现")
+
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
         mc = main_cpp.read_text(encoding="utf-8", errors="ignore")
