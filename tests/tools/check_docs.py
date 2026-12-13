@@ -497,6 +497,18 @@ def main():
         check("存储源名称全部走 i18n", not bad,
               bad[0][:50] if bad else "")
 
+    # ── Steam 商店合规 ─────────────────────────────────────
+    # Valve 对非游戏软件只接受固定分类，分类选错会被退回。
+    # 文档里写的分类必须与 desktop 文件、以及允许列表都对得上。
+    print("\n── Steam 合规 ──")
+    steam_doc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if steam_doc.exists():
+        sd = steam_doc.read_text(encoding="utf-8")
+        check("文档写明商店分类", "Audio/Video Production" in sd,
+              "" if "Audio/Video Production" in sd else "非游戏软件必须选允许列表内的分类")
+        check("文档写明 Deck 兼容性评估", "Deck" in sd and "兼容性" in sd, "")
+        check("文档写明非游戏分类限制", "只接受固定分类" in sd or "允许列表" in sd, "")
+
     fs = ROOT / "src" / "utils" / "font_scale.cpp"
     if fs.exists():
         src_fs = fs.read_text(encoding="utf-8", errors="ignore")

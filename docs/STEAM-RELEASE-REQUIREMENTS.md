@@ -129,6 +129,7 @@ Valve 的定义：
 | 至少 5 张宽屏截图 | ❌ 未做 | 需 1920×1080+，含实际播放画面 |
 | 商店宣传图（含 logo） | ✅ 8 张 capsule + 8 张截图（均 1920×1080） | 见 `docs/store-assets/` |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
+| **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
 | 明确的「不需要可再发行文件」声明 | ❌ 未做 | Steamworks 后台勾选 |
 | 内容调查问卷 | ❌ 未做 | 如实填写，无 AI 内容 |
 | Steamworks SDK 接入 | ❌ 未做 | 非阻塞，但影响体验（见下） |
@@ -338,3 +339,109 @@ Steam 商店对非 Steam 游戏有一项硬性要求：**必须能通过 Steam �
 
 - 长时间播放视频（>30 分钟）的观感与音画同步 —— 需要人看
 - TrimUI 真机 —— 无设备
+
+
+---
+
+## 商店分类（非游戏软件的限制）
+
+**这是能不能上架的前置条件，不是体验优化。**
+
+Valve 对非游戏软件**只接受固定分类**，没有「Utilities」「桌面工具」这类。
+来源：[Steamworks onboarding](https://partner.steamgames.com/doc/gettingstarted/onboarding)：
+> Non-game software "may be accepted" only in these categories:
+> Animation & Modeling; **Audio/Video Production**; Design & Illustration;
+> Photo Editing; Educational & Tutorials; Finance & Accounting;
+> Player Tools; SteamVR Tools (Drivers, Overlays, Utilities)
+
+### 选 `Audio/Video Production`
+
+理由：
+- Yiuf Player 的核心是**播放音视频**，不是制作。这个分类下 Steam
+  已有多款播放器与转码工具（如 VLC 同类的桌面播放器）
+- `Player Tools` 指的是「给游戏玩家用的工具」（帧率监控、录屏、
+  输入映射），语义上不符
+- 分类只影响商店浏览归类，不影响审核通过率 —— 但**分类不合适会
+  被要求改**，改分类要重新走审核
+
+### 不要填成
+
+| 错误做法 | 后果 |
+| :--- | :--- |
+| `Utilities` / `桌面工具` | 不在允许列表内，直接不符合上架条件 |
+| `Video Production`（自创名字） | Steam 后台是固定下拉选项，没有这个值 |
+
+### 与 Linux 桌面分类的区别
+
+`flatpak/org.muvik.Muvik.desktop` 里的 `Categories=AudioVideo;Video;Player;`
+是 **freedesktop 规范**的桌面菜单分类，与 Steam 商店分类完全无关。
+两者都需要，但改一个不会影响另一个。
+
+
+
+---
+
+## Steam Deck 兼容性评级
+
+Valve 会用四项标准逐项检查，全部通过才有 **Verified** 徽章。
+来源：[Steam Deck 兼容性审核](https://partner.steamgames.com/doc/steamhardware/compat)
+
+| 维度 | 要求 | 本项目情况 |
+| :--- | :--- | :--- |
+| 输入 | 完整手柄支持、按键图标正确、需要时自动弹屏幕键盘 | ✅ 见下 |
+| 显示 | 默认分辨率可读、文字清晰 | ✅ 1280×800 原生 |
+| 无缝性 | 无兼容性警告、行为与 PC 一致 | ✅ 原生 Linux 二进制，不经 Proton |
+| 系统支持 | 依赖在 SteamOS 上可用 | ✅ 全部随包分发 |
+
+### 输入（实测证据）
+
+Deck 实机日志确认手柄被识别并可用：
+
+```
+[INPUT] window focused=0 joysticks=1
+[INPUT] slot 0 = Microsoft X-Box 360 pad
+[INPUT] buttons mask=0x00000001
+```
+
+- 四个标签页 L1/R1 切换，START 打开设置
+- 列表方向键导航，A 确认，B 返回
+- 播放页：A 播放/暂停、LB/RB 快退快进、LT/RT 音量、↑ 播放列表
+- 剧集页 X 播放，文件选择器全程手柄可达
+- 文本输入走自建软键盘（13 处调用），不依赖系统 IME
+
+**注意 `focused=0`**：gamescope 下 GLFW 恒报未聚焦。早期输入层据此早退，
+导致手柄完全无响应。已改成「手柄不看焦点门禁、键盘才看」，
+见 `external/borealis/PATCHES.md` 修改 19。
+
+### 显示
+
+- 原生 1280×800，无缩放模糊
+- 布局用逻辑像素（contentWidth=1280），整体等比缩放，
+  640×360 ~ 1920×1080 均验证过
+- 字号按屏高比例计算（5.5%），最小 18px，掌机距离可读
+
+### 无缝性
+
+- **原生 ELF，不经过 Proton** —— 天然避开 Proton 相关的不兼容项
+- 无兼容性警告弹窗
+- 依赖全部随包（`lib/` 下 356 个文件），不依赖系统装 mpv
+
+### 系统支持
+
+SteamOS 是不可变系统，`/usr` 每次更新会重置。因此：
+
+- libmpv / FFmpeg (225MB) 随包分发
+- 只用系统自带的 glibc / libGL / ALSA / X11（自带会 ABI 冲突）
+- 实测 glibc 下限 2.36，SteamOS 3.x 满足
+
+### 尚未验证的
+
+| 项 | 缺什么 |
+| :--- | :--- |
+| Valve 官方评级 | 需要先提交商店页，由 Valve 实测后给徽章 |
+| Steam Overlay 弹出 | 需要在 Deck 上按 Steam 键实测（无实机连接） |
+| OLED 型号 | 无设备 |
+
+徽章最终由 Valve 判定。上面的自查是为了**送审前先解决已知问题**，
+不是承诺一定能拿 Verified。
+
