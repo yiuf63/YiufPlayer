@@ -385,6 +385,24 @@ def main():
     # 但 downloads / home 两个写死中文 —— 英文界面上是
     # 「下载目录 (Downloads)」，中英拼在一起。
     # 这种「同一段代码里大部分走了、少数漏了」最容易被忽略。
+    # 插件管理页曾几乎完全没有国际化：77 处中文字面量、只有 2 处 i18n::tr，
+    # 英文模式下整页中文（只有底部提示是英文）。
+    #
+    # 判据：统计「不在 i18n::tr( 里的中文字面量」。tr 的第二个参数
+    # 本来就是中文默认值，那是允许的。
+    pm = ROOT / "src" / "activity" / "plugin_manager_activity.cpp"
+    if pm.exists():
+        raw = 0
+        for line in pm.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if s.startswith("//") or s.startswith("*") or "Logger" in s:
+                continue
+            # 去掉所有 i18n::tr("key", "默认值") 后再找中文字面量
+            cleaned = _re.sub(r'i18n::tr\([^)]*\)', "", line)
+            raw += len(_re.findall(r'"[^"]*[\u4e00-\u9fff][^"]*"', cleaned))
+        check("插件管理页全部走 i18n", raw == 0,
+              f"仍有 {raw} 处裸中文字面量" if raw else "")
+
     sc = ROOT / "src" / "utils" / "scanner.cpp"
     if sc.exists():
         src_sc = sc.read_text(encoding="utf-8", errors="ignore")

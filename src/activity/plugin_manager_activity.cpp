@@ -59,7 +59,7 @@ brls::View* PluginManagerActivity::createContentView() {
     frame_ = new brls::AppletFrame(scroller_);
     // 顶栏补上时间 / 电量：掌机上这些信息不该因为进了二级页就消失。
     view::attachStatusStrip(frame_);
-    frame_->setTitle("插件管理");
+    frame_->setTitle(i18n::tr("plugins.title", "插件管理"));
     return frame_;
 }
 
@@ -86,14 +86,14 @@ void PluginManagerActivity::onContentAvailable() {
         }).detach();
     }
 
-    this->registerAction(i18n::tr("common.back", "返回"), brls::ControllerButton::BUTTON_B, [](brls::View*) {
+    this->registerAction(i18n::tr("common.back", i18n::tr("common.back", "返回")), brls::ControllerButton::BUTTON_B, [](brls::View*) {
         brls::Application::popActivity();
         return true;
     });
-    this->registerAction(i18n::tr("common.rescan", "重新扫描"), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
+    this->registerAction(i18n::tr("common.rescan", i18n::tr("common.rescan", "重新扫描")), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
         PluginManager::getInstance().unloadAll();
         size_t n = PluginManager::getInstance().loadAll();
-        brls::Application::notify("重新扫描完成，已加载 " + std::to_string(n) + " 个插件");
+        brls::Application::notify(i18n::tr("plugins.rescan_done", "重新扫描完成，已加载 ") + std::to_string(n) + i18n::tr("plugins.count_suffix", " 个插件"));
         render();
         return true;
     });
@@ -106,35 +106,35 @@ void PluginManagerActivity::render() {
     list_->clearViews();
 
     // ---- 插件目录 ----
-    list_->addView(new SectionHeader("插件目录与来源"));
+    list_->addView(new SectionHeader(i18n::tr("plugins.dirs_section", "插件目录与来源")));
 
     // 路径显示用 `~` 缩写。
     //
     // 原来直接打绝对路径：桌面上是 /home/deck/.config/yiufplayer/plugins
     // 这种还算可读，但临时环境 / 沙箱里会出现 /var/folders/... 之类的
     // 一长串，在卡片里被截断成乱码，用户也看不出这是自己的配置目录。
-    list_->addView(makeRow(ui::Icon::Folder, "本地插件目录",
+    list_->addView(makeRow(ui::Icon::Folder, i18n::tr("plugins.local_dir", "本地插件目录"),
                            AppPaths::shortenForDisplay(AppPaths::pluginsDir()),
                            [this]() { revealPluginFolder(); }, true));
 
     auto ws_paths = PluginManager::getInstance().getWorkshopSearchPaths();
     std::string ws_desc = ws_paths.empty()
-        ? ("未检测到创意工坊目录（Steam AppID: " + PluginManager::getInstance().getSteamAppId() + "）")
-        : ("已检测到创意工坊：" + ws_paths[0]);
-    list_->addView(makeRow(ui::Icon::Plugin, "Steam 创意工坊", ws_desc,
+        ? (i18n::tr("plugins.workshop_missing", "未检测到创意工坊目录（Steam AppID: ") + PluginManager::getInstance().getSteamAppId() + "）")
+        : (i18n::tr("plugins.workshop_found", "已检测到创意工坊：") + ws_paths[0]);
+    list_->addView(makeRow(ui::Icon::Plugin, i18n::tr("plugins.workshop", "Steam 创意工坊"), ws_desc,
                            []() {
-        brls::Application::notify("Steam 创意工坊：订阅 MOD 后启动自动加载");
+        brls::Application::notify(i18n::tr("plugins.workshop_desc", "Steam 创意工坊：订阅 MOD 后启动自动加载"));
     }, true));
 
     auto dlc_paths = PluginManager::getInstance().getDlcSearchPaths();
-    std::string dlc_desc = dlc_paths.empty() ? "检测同级 dlc/ 与 Steam DLC 目录" : ("已检测到 DLC 目录：" + dlc_paths[0]);
-    list_->addView(makeRow(ui::Icon::Drive, "Steam DLC 扩展", dlc_desc,
+    std::string dlc_desc = dlc_paths.empty() ? i18n::tr("plugins.dlc_desc", "检测同级 dlc/ 与 Steam DLC 目录") : (i18n::tr("plugins.dlc_found", "已检测到 DLC 目录：") + dlc_paths[0]);
+    list_->addView(makeRow(ui::Icon::Drive, i18n::tr("plugins.dlc", "Steam DLC 扩展"), dlc_desc,
                            []() {
-        brls::Application::notify("Steam DLC：放入 dlc/ 或 Steam DLC 目录后自动识别");
+        brls::Application::notify(i18n::tr("plugins.dlc_detail", "Steam DLC：放入 dlc/ 或 Steam DLC 目录后自动识别"));
     }, true));
 
-    list_->addView(makeRow(ui::Icon::Plus, "从 ZIP 包安装插件",
-                           "输入 .zip 路径，自动解压并校验", [this]() {
+    list_->addView(makeRow(ui::Icon::Plus, i18n::tr("plugins.install_zip", "从 ZIP 包安装插件"),
+                           i18n::tr("plugins.install_zip_desc", "输入 .zip 路径，自动解压并校验"), [this]() {
         muvik::view::openForText(
             [this](std::string path) {
                 if (path.empty()) return;
@@ -147,46 +147,46 @@ void PluginManagerActivity::render() {
                     brls::Application::notify(r.message);
                     render();
                 } else {
-                    brls::Dialog* d = new brls::Dialog("安装失败\n\n" + r.message);
-                    d->addButton("知道了", []() {});
+                    brls::Dialog* d = new brls::Dialog(i18n::tr("plugins.install_failed", "安装失败\n\n") + r.message);
+                    d->addButton(i18n::tr("common.understood", "知道了"), []() {});
                     d->open();
                 }
             },
-            "输入插件包 (.zip) 路径", "例如 ~/Downloads/myplugin.zip", 512);
+            i18n::tr("plugins.zip_path_header", "输入插件包 (.zip) 路径"), i18n::tr("plugins.zip_path_hint", "例如 ~/Downloads/myplugin.zip"), 512);
     }));
 
-    list_->addView(makeRow(ui::Icon::Search, "重新扫描插件",
-                           "热重载：扫描本地、创意工坊与 DLC 插件", [this]() {
+    list_->addView(makeRow(ui::Icon::Search, i18n::tr("plugins.rescan_title", "重新扫描插件"),
+                           i18n::tr("plugins.rescan_desc", "热重载：扫描本地、创意工坊与 DLC 插件"), [this]() {
         PluginManager::getInstance().unloadAll();
         size_t n = PluginManager::getInstance().loadAll();
-        brls::Application::notify("已加载 " + std::to_string(n) + " 个插件");
+        brls::Application::notify(i18n::tr("plugins.loaded", "已加载 ") + std::to_string(n) + i18n::tr("plugins.count_suffix", " 个插件"));
         render();
     }));
 
     // ---- 已加载插件 ----
     auto plugins = PluginManager::getInstance().getPlugins();
-    list_->addView(new SectionHeader("已加载插件 · " +
+    list_->addView(new SectionHeader(i18n::tr("plugins.loaded_section", "已加载插件 · ") +
                                      std::to_string(plugins.size())));
 
     if (plugins.empty()) {
         list_->addView(new EmptyState(
-            ui::Icon::Plugin, "尚未加载任何插件",
-            "支持三类插件来源：本地安装、Steam 创意工坊订阅与 DLC 扩展\n"
-            "提供视频源（WebDAV / Emby / Jellyfin）与刮削器能力"));
+            ui::Icon::Plugin, i18n::tr("plugins.empty", "尚未加载任何插件"),
+            i18n::tr("plugins.sources_intro", "支持三类插件来源：本地安装、Steam 创意工坊订阅与 DLC 扩展\n") +
+            i18n::tr("plugins.cap_desc", "提供视频源（WebDAV / Emby / Jellyfin）与刮削器能力")));
     }
 
     for (const auto& p : plugins) {
         std::string caps;
-        if (p.has_video_source) caps += "视频源";
+        if (p.has_video_source) caps += i18n::tr("plugins.kind_source", "视频源");
         if (p.has_scraper) {
             if (!caps.empty()) caps += " + ";
-            caps += "刮削器";
+            caps += i18n::tr("plugins.kind_scraper", "刮削器");
         }
-        if (caps.empty()) caps = "无可用扩展点";
+        if (caps.empty()) caps = i18n::tr("plugins.no_ext", "无可用扩展点");
         caps += "  ·  v" + p.version;
         if (!p.author.empty()) caps += "  ·  " + p.author;
 
-        std::string badge = p.source_badge.empty() ? "[本地]" : p.source_badge;
+        std::string badge = p.source_badge.empty() ? i18n::tr("plugins.tag_local", "[本地]") : p.source_badge;
         std::string title = badge + " " + p.name;
         std::string name = p.name;
         std::string path = p.path;
@@ -206,33 +206,33 @@ void PluginManagerActivity::render() {
 
             // 如果该插件提供视频源，增加直接进入 / 浏览入口
             if (is_source) {
-                box->addView(makeRow(ui::Icon::Folder, "浏览视频源", "进入插件目录浏览与播放频道",
+                box->addView(makeRow(ui::Icon::Folder, i18n::tr("plugins.browse_source", "浏览视频源"), i18n::tr("plugins.browse_source_desc", "进入插件目录浏览与播放频道"),
                                      [path, name, d]() {
                     d->close();
                     brls::Application::pushActivity(new PluginBrowserActivity(path, name));
                 }, true));
             }
 
-            std::string src_text = "本地插件目录";
+            std::string src_text = i18n::tr("plugins.local_dir", "本地插件目录");
             if (p.source_type == PluginSourceType::Workshop) {
-                src_text = "Steam 创意工坊 (Item #" + p.workshop_item_id + ")";
+                src_text = i18n::tr("plugins.workshop_item", "Steam 创意工坊 (Item #") + p.workshop_item_id + ")";
             } else if (p.source_type == PluginSourceType::DLC) {
-                src_text = "Steam DLC 扩展内容";
+                src_text = i18n::tr("plugins.dlc_content", "Steam DLC 扩展内容");
             }
-            box->addView(makeRow(ui::Icon::Info, "插件来源", src_text, nullptr, false));
+            box->addView(makeRow(ui::Icon::Info, i18n::tr("plugins.source_section", "插件来源"), src_text, nullptr, false));
 
             if (p.is_js_plugin) {
                 // 现代 JS 插件配置：动态从 manifest 的 settings 呈现
                 auto js_plug = PluginManager::getInstance().getJSPlugin(p.id);
                 if (!js_plug) js_plug = PluginManager::getInstance().getJSPlugin(p.path);
                 if (js_plug && !js_plug->getSettings().empty()) {
-                    box->addView(new SectionHeader("插件参数配置"));
+                    box->addView(new SectionHeader(i18n::tr("plugins.config_section", "插件参数配置")));
                     for (const auto& field : js_plug->getSettings()) {
                         std::string cur_val = PluginConfigStore::getInstance().get(p.id, field.key);
                         if (cur_val.empty() && !field.default_value.empty()) {
                             cur_val = field.default_value;
                         }
-                        std::string display_val = cur_val.empty() ? "未设置（点击填写）" : cur_val;
+                        std::string display_val = cur_val.empty() ? i18n::tr("plugins.not_set", "未设置（点击填写）") : cur_val;
                         if (field.type == "password" && !cur_val.empty()) {
                             display_val = "••••••••";
                         }
@@ -249,25 +249,25 @@ void PluginManagerActivity::render() {
                                     PluginConfigStore::getInstance().save();
                                     PluginManager::getInstance().unloadAll();
                                     PluginManager::getInstance().loadAll();
-                                    brls::Application::notify(f_label + (v.empty() ? " 已清空" : " 已保存"));
+                                    brls::Application::notify(f_label + (v.empty() ? i18n::tr("plugins.cleared", " 已清空") : i18n::tr("plugins.saved", " 已保存")));
                                     render();
                                 },
-                                f_label, "输入配置值", 512);
+                                f_label, i18n::tr("plugins.enter_value", "输入配置值"), 512);
                         }, true));
                     }
-                    box->addView(makeRow(ui::Icon::Close, "重置该插件的配置",
-                                         "恢复默认配置", [this, p, d]() {
+                    box->addView(makeRow(ui::Icon::Close, i18n::tr("plugins.reset_title", "重置该插件的配置"),
+                                         i18n::tr("plugins.reset_desc", "恢复默认配置"), [this, p, d]() {
                         d->close();
                         PluginConfigStore::getInstance().clear(p.id);
                         PluginConfigStore::getInstance().save();
                         PluginManager::getInstance().unloadAll();
                         PluginManager::getInstance().loadAll();
-                        brls::Application::notify("配置已重置");
+                        brls::Application::notify(i18n::tr("plugins.reset_done", "配置已重置"));
                         render();
                     }));
                 } else if (!is_source) {
                     brls::Label* info = new brls::Label();
-                    info->setText("该插件无需额外配置。");
+                    info->setText(i18n::tr("plugins.no_config_needed", "该插件无需额外配置。"));
                     info->setFontSize(ui::font::detail());
                     info->setMarginLeft(24.0f);
                     info->setMarginTop(8.0f);
@@ -277,8 +277,8 @@ void PluginManagerActivity::render() {
             } else if (is_source) {
                 // 服务器地址
                 std::string cur_url = PluginConfigStore::getInstance().get(stem, "url");
-                box->addView(makeRow(ui::Icon::Drive, "服务器地址",
-                                     cur_url.empty() ? "未设置（点击填写）" : cur_url,
+                box->addView(makeRow(ui::Icon::Drive, i18n::tr("plugins.server_addr", "服务器地址"),
+                                     cur_url.empty() ? i18n::tr("plugins.not_set", "未设置（点击填写）") : cur_url,
                                      [this, stem, d]() {
                     d->close();
                     muvik::view::openForText(
@@ -287,17 +287,17 @@ void PluginManagerActivity::render() {
                             PluginConfigStore::getInstance().save();
                             PluginManager::getInstance().unloadAll();
                             PluginManager::getInstance().loadAll();
-                            brls::Application::notify(v.empty() ? "已清除服务器地址"
-                                                                : "服务器地址已保存");
+                            brls::Application::notify(v.empty() ? i18n::tr("plugins.server_cleared", "已清除服务器地址")
+                                                                : i18n::tr("plugins.server_saved", "服务器地址已保存"));
                             render();
                         },
-                        "服务器地址", "例如 http://192.168.1.10:5244/dav", 512);
+                        i18n::tr("plugins.server_addr", "服务器地址"), i18n::tr("plugins.server_hint", "例如 http://192.168.1.10:5244/dav"), 512);
                 }, true));
 
                 // 用户名
                 std::string cur_user = PluginConfigStore::getInstance().get(stem, "user");
-                box->addView(makeRow(ui::Icon::Info, "用户名",
-                                     cur_user.empty() ? "未设置（可选）" : cur_user,
+                box->addView(makeRow(ui::Icon::Info, i18n::tr("plugins.username", "用户名"),
+                                     cur_user.empty() ? i18n::tr("plugins.optional", "未设置（可选）") : cur_user,
                                      [this, stem, d]() {
                     d->close();
                     muvik::view::openForText(
@@ -306,16 +306,16 @@ void PluginManagerActivity::render() {
                             PluginConfigStore::getInstance().save();
                             PluginManager::getInstance().unloadAll();
                             PluginManager::getInstance().loadAll();
-                            brls::Application::notify(v.empty() ? "已清除用户名" : "用户名已保存");
+                            brls::Application::notify(v.empty() ? i18n::tr("plugins.username_cleared", "已清除用户名") : i18n::tr("plugins.username_saved", "用户名已保存"));
                             render();
                         },
-                        "用户名", "留空表示无鉴权", 128);
+                        i18n::tr("plugins.username", "用户名"), i18n::tr("plugins.no_auth_hint", "留空表示无鉴权"), 128);
                 }, true));
 
                 // 密码
                 std::string cur_pass = PluginConfigStore::getInstance().get(stem, "pass");
-                box->addView(makeRow(ui::Icon::Lock, "密码",
-                                     cur_pass.empty() ? "未设置（可选）" : "已设置",
+                box->addView(makeRow(ui::Icon::Lock, i18n::tr("plugins.password", "密码"),
+                                     cur_pass.empty() ? i18n::tr("plugins.optional", "未设置（可选）") : i18n::tr("plugins.is_set", "已设置"),
                                      [this, stem, d]() {
                     d->close();
                     muvik::view::openForText(
@@ -324,26 +324,26 @@ void PluginManagerActivity::render() {
                             PluginConfigStore::getInstance().save();
                             PluginManager::getInstance().unloadAll();
                             PluginManager::getInstance().loadAll();
-                            brls::Application::notify(v.empty() ? "已清除密码" : "密码已保存");
+                            brls::Application::notify(v.empty() ? i18n::tr("plugins.password_cleared", "已清除密码") : i18n::tr("plugins.password_saved", "密码已保存"));
                             render();
                         },
-                        "密码", "留空表示无鉴权", 128);
+                        i18n::tr("plugins.password", "密码"), i18n::tr("plugins.no_auth_hint", "留空表示无鉴权"), 128);
                 }, true));
 
                 // 清除全部配置
-                box->addView(makeRow(ui::Icon::Close, "清除该插件的配置",
-                                     "服务器地址 / 用户名 / 密码全部删除", [this, stem, d]() {
+                box->addView(makeRow(ui::Icon::Close, i18n::tr("plugins.clear_title", "清除该插件的配置"),
+                                     i18n::tr("plugins.clear_desc", "服务器地址 / 用户名 / 密码全部删除"), [this, stem, d]() {
                     d->close();
                     PluginConfigStore::getInstance().clear(stem);
                     PluginConfigStore::getInstance().save();
                     PluginManager::getInstance().unloadAll();
                     PluginManager::getInstance().loadAll();
-                    brls::Application::notify("配置已清除");
+                    brls::Application::notify(i18n::tr("plugins.clear_done", "配置已清除"));
                     render();
                 }));
             } else {
                 brls::Label* info = new brls::Label();
-                info->setText("该插件没有可配置项。");
+                info->setText(i18n::tr("plugins.no_config_items", "该插件没有可配置项。"));
                 info->setFontSize(ui::font::detail());
                 info->setMarginLeft(24.0f);
                 info->setMarginTop(8.0f);
@@ -351,7 +351,7 @@ void PluginManagerActivity::render() {
                 box->addView(info);
             }
 
-            d->addButton("关闭", []() {});
+            d->addButton(i18n::tr("common.close", "关闭"), []() {});
             d->open();
         }, true));
     }
@@ -359,23 +359,23 @@ void PluginManagerActivity::render() {
     // ---- 已安装目录（含解压后未被加载的） ----
     auto dirs = PluginInstaller::listInstalledDirs();
     if (!dirs.empty()) {
-        list_->addView(new SectionHeader("已安装插件包"));
+        list_->addView(new SectionHeader(i18n::tr("plugins.installed", "已安装插件包")));
         for (const auto& dir : dirs) {
             std::string d = dir;
             list_->addView(makeRow(
-                ui::Icon::Plugin, fs::path(dir).filename().string(), "点击可卸载",
+                ui::Icon::Plugin, fs::path(dir).filename().string(), i18n::tr("plugins.click_uninstall", "点击可卸载"),
                 [this, d]() {
                     brls::Dialog* dlg = new brls::Dialog(
-                        "卸载插件包：" + fs::path(d).filename().string() + " ?");
-                    dlg->addButton("取消", []() {});
-                    dlg->addButton("卸载", [this, d]() {
+                        i18n::tr("plugins.uninstall_title", "卸载插件包：") + fs::path(d).filename().string() + " ?");
+                    dlg->addButton(i18n::tr("common.cancel", "取消"), []() {});
+                    dlg->addButton(i18n::tr("plugins.uninstall", "卸载"), [this, d]() {
                         if (PluginInstaller::uninstall(d)) {
                             PluginManager::getInstance().unloadAll();
                             PluginManager::getInstance().loadAll();
-                            brls::Application::notify("已卸载");
+                            brls::Application::notify(i18n::tr("plugins.uninstalled", "已卸载"));
                             render();
                         } else {
-                            brls::Application::notify("卸载失败");
+                            brls::Application::notify(i18n::tr("plugins.uninstall_failed", "卸载失败"));
                         }
                     });
                     dlg->open();
@@ -384,12 +384,12 @@ void PluginManagerActivity::render() {
     }
 
     // ---- 兼容性说明 ----
-    list_->addView(new SectionHeader("兼容性说明"));
+    list_->addView(new SectionHeader(i18n::tr("plugins.compat_section", "兼容性说明")));
 
     brls::Label* note = new brls::Label();
-    note->setText("插件必须导出统一入口符号 muvik_plugin_entry_v1，\n"
-                  "且声明的 ABI 版本需与主程序一致，否则会被安全跳过。\n"
-                  "这是为了防止跨编译器/标准库版本导致的内存布局错位崩溃。");
+    note->setText(i18n::tr("plugins.compat_abi", "插件必须导出统一入口符号 muvik_plugin_entry_v1，\n") +
+                  i18n::tr("plugins.compat_abi2", "且声明的 ABI 版本需与主程序一致，否则会被安全跳过。\n") +
+                  i18n::tr("plugins.compat_why", "这是为了防止跨编译器/标准库版本导致的内存布局错位崩溃。"));
     note->setFontSize(ui::font::detail());
     note->setTextColor(nvgRGBA(140, 146, 156, 255));
     note->setMarginLeft(24.0f);
@@ -405,10 +405,10 @@ void PluginManagerActivity::revealPluginFolder() {
     }
     // 掌机环境没有文件管理器，这里只提示路径，由用户通过其他方式访问
     brls::Dialog* d = new brls::Dialog(
-        "插件目录：\n" + dir +
-        "\n\n在桌面模式下可通过该路径管理插件文件。\n"
-        "放入或删除文件后，按 Y 键重新扫描即可热重载。");
-    d->addButton("知道了", []() {});
+        i18n::tr("plugins.dir_prefix", "插件目录：\n") + dir +
+        i18n::tr("plugins.dir_manage", "\n\n在桌面模式下可通过该路径管理插件文件。\n") +
+        i18n::tr("plugins.dir_rescan", "放入或删除文件后，按 Y 键重新扫描即可热重载。"));
+    d->addButton(i18n::tr("common.understood", "知道了"), []() {});
     d->open();
 }
 
