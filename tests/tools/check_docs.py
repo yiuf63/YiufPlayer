@@ -656,6 +656,22 @@ def main():
         doc_says_none = any(
             ln.strip().lstrip("-* ").startswith("创意工坊：不涉及")
             for ln in sd.splitlines())
+        # **验证记录要标注时效。**
+        #
+        # 实测踩过：Deck 实机验证记录写于 2026-12-13，此后又有 61 个提交
+        # （新增 A-B 循环、睡眠定时、字幕样式等），文档仍以「✅ 已验证」
+        # 呈现 —— 读的人会以为当前构建也验过。
+        #
+        # 判据：文档里若有实机验证记录，必须同时写明「此后有 N 个提交」
+        # 或明确标注「待重测」，不能用无条件的 ✅。
+        has_deck_record = "Deck 实机验证记录" in sd
+        if has_deck_record:
+            stale_warned = ("待重测" in sd or "此后又有" in sd
+                            or "送审前需重测" in sd)
+            check("实机验证记录标注了时效", stale_warned,
+                  "" if stale_warned
+                  else "验证记录没说明是否覆盖当前构建")
+
         check("创意工坊：代码与文档说法一致",
               not (code_ws and doc_says_none),
               "代码实现了 Workshop，文档却写「不涉及」"
