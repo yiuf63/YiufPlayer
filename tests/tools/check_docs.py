@@ -178,9 +178,26 @@ def check_behaviors(src_text, doc_text, verbose):
           f"系数 {m.group(1)}" if m else "未找到 sensitivity = view_h * N 的写法")
     check("水平滑动跨度为半时长", "total_duration_ * 0.5" in src_text, "")
 
-    # 字幕避让控制栏（第 27 轮修复）
-    check("字幕抬高避开控制栏", 'sub-pos' in src_text, "")
-    check("字幕底部留边距", 'sub-margin-y' in src_text, "")
+    # 字幕避让控制栏（第 27 轮修复，第 28 轮改为按屏高比例）
+    #
+    # 原来这两条只验证 `sub-pos` / `sub-margin-y` 这两个**字符串存在**。
+    # 而第 28 轮把边距从固定 28px 改成按屏高 24% 计算（固定值在
+    # 1920x1080 下会让字幕压在暂停按钮上）—— 这种数值改动这两条
+    # 完全不会响，等于没检查。
+    #
+    # 现在验证**数值关系**：边距必须由屏高算出来，且系数不小于 0.20
+    # （0.20 以下压不住 OSD 主控块；实测 0.11 会重叠、0.24 正常）。
+    check("字幕贴底（sub-pos=100）", 'sub-pos", "100"' in src_text,
+          "应为 100 才能沉到画面底部")
+    m = re.search(r"int sub_margin = static_cast<int>\(lh \* ([0-9.]+)f\)",
+                  src_text)
+    if not m:
+        check("字幕边距按屏高比例计算", False,
+              "未找到 sub_margin = lh * N 的写法（固定值会在高分屏压住按钮）")
+    else:
+        coef = float(m.group(1))
+        check("字幕边距按屏高比例计算", coef >= 0.20,
+              f"系数 {coef}（需 ≥0.20 才能避开 OSD 主控块）")
 
 
 def check_data_files(src_text, doc_text):
@@ -250,22 +267,48 @@ def check_doc_scripts(doc_text):
     if readme.exists():
         combined += "\n" + readme.read_text(encoding="utf-8")
     doc_text = combined
+    # **路径提取要覆盖所有被提到的仓库内文件类型。**
+    #
+    # 原来的正则只有两条分支：
+    #     tests/tools/<...>.py
+    #     scripts/<...>.sh
+    # 于是文档里另外提到的这些一个都没检查过：
+    #     tests/run_tests.sh   （目录是 tests，不是 scripts）
+    #     android/README.md
+    #     docs/PLUGIN-DEV.md
+    # 它们恰好都存在，所以一直没暴露问题 —— 但哪天有人重命名文件
+    # 而忘了改文档，这个守卫完全不会响。
     seen = set()
-    for m in re.finditer(r"(tests/tools/[a-z_]+\.py|scripts/[a-z-]+\.sh)", doc_text):
+    for m in re.finditer(
+            r"((?:tests|scripts|docs|resources|flatpak|android)/"
+            r"[A-Za-z0-9_./-]+\.(?:py|sh|cpp|hpp|mm|md|xml|desktop|json|txt))",
+            doc_text):
         seen.add(m.group(1))
     for p in sorted(seen):
-        check(f"文档提到的 {p} 存在", os.path.exists(p), "")
+        if not os.path.exists(p):
+            check(f"文档提到的 {p} 存在", False, "文件不存在（文档过期或路径写错）")
+        else:
+            check(f"文档提到的 {p} 存在", True, "")
 
 
 def check_env_vars(doc_text, src_text):
     """文档提到的每个 MUVIK_* 环境变量都必须被代码读取。"""
     doc_vars = set(re.findall(r"MUVIK_[A-Z_]+", doc_text))
+    # **原写法条件写反了。**
+    #
+    #     if v in ("MUVIK_RESOURCES", "MUVIK_WINDOW", "MUVIK_FPS"):
+    #         check(...)
+    #
+    # 注释说是「排除纯测试用途的」，但代码的实际含义是
+    # **只检查这 3 个**，其余全部跳过。于是文档里提到的其他环境变量
+    # （MUVIK_LANG、MUVIK_FONT_SCALE 等）从来没被核对过。
+    #
+    # 正确含义：除这 3 个以外都要查（它们由 README 的其他条目覆盖）。
+    only_elsewhere = {"MUVIK_RESOURCES", "MUVIK_WINDOW", "MUVIK_FPS"}
     for v in sorted(doc_vars):
-        # 排除纯测试用途的
-        if v in ("MUVIK_RESOURCES", "MUVIK_WINDOW", "MUVIK_FPS"):
-            check(f"环境变量 {v} 被代码读取", v in src_text, "")
-        else:
-            check(f"环境变量 {v} 被代码读取", v in src_text, "")
+        if v in only_elsewhere:
+            continue
+        check(f"环境变量 {v} 被代码读取", v in src_text, "")
 
 
 def check_resources_var(doc_text):
