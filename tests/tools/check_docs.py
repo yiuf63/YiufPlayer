@@ -123,6 +123,54 @@ def check_behaviors(src_text, doc_text, verbose):
               f"seek(-{doc_step})" in src_text and f"seek({doc_step})" in src_text,
               f"文档 {doc_step} / 代码 seeks")
 
+    # LB / RB 的快退快进秒数。
+    #
+    # 这两个键是几轮前加的（「L1/R1 无效」那次修复），秒数**从没被
+    # 核对过** —— 文档写 15 秒，代码是 seek(-15)/seek(15)，本轮实测一致。
+    # 但一致不等于有守卫：没有这条检查，任何一边改错都不会被发现。
+    m = re.search(r"\*\*LB / RB\*\* \| 快退 / 快进 (\d+) 秒", doc_text)
+    if m:
+        lb_step = m.group(1)
+        check("LB/RB 步长 文档=代码",
+              f"seek(-{lb_step})" in src_text and f"seek({lb_step})" in src_text,
+              f"文档 {lb_step} 秒")
+
+    # OSD 空闲超时：文档里出现的秒数必须与代码常量一致。
+    #
+    # 这个数字我错了至少三轮 —— 注释、使用指南、设计文档里一直写
+    # 「8 秒」，实际是 `kOsdIdleTimeoutMs = 4500`。它直接影响
+    # 「抓帧时机」和「字幕面板会不会被收走」两件事，写错就会
+    # 抓到纯画面、或误判面板生命周期。
+    m_code = re.search(r"kOsdIdleTimeoutMs\s*=\s*(\d+)", src_text)
+    if m_code:
+        real_ms = int(m_code.group(1))
+        real_s = real_ms / 1000.0
+        # **要扫所有文档，不能只扫使用指南。**
+        #
+        # 第一版用的是 doc_text（只含 docs/使用指南.md），于是
+        # docs/UI-DESIGN.md 里那句「OSD 8 秒后会收起」即使写成
+        # 错的也检不出来 —— 实测把 4.5 改成 8 后检查照样通过。
+        bad_osd = []
+        for docf in sorted((ROOT / "docs").rglob("*.md")) + [ROOT / "README.md"]:
+            if not docf.exists():
+                continue
+            dt = docf.read_text(encoding="utf-8", errors="ignore")
+            for dm in re.finditer(r"OSD\s*([0-9.]+)\s*秒", dt):
+                if abs(float(dm.group(1)) - real_s) > 0.1:
+                    bad_osd.append(f"{docf.name}: {dm.group(0)}")
+        check("文档 OSD 超时与代码一致", not bad_osd,
+              f"实际 {real_s} 秒，但 {'、'.join(bad_osd[:2])}"
+              if bad_osd else f"{real_s} 秒（已扫全部文档）")
+
+    # 长按快进的手势阈值（文档写「约 0.45 秒」）。
+    m = re.search(r"按住屏幕不动（约 ([0-9.]+) 秒）", doc_text)
+    if m:
+        sec = m.group(1)
+        ms = str(int(float(sec) * 1000))
+        check("长按阈值 文档=代码",
+              f"{ms}ms" in src_text or f"{ms} ms" in src_text,
+              f"文档 {sec} 秒 → 代码应为 {ms}ms")
+
     # LT/RT 已改为音量（原「快退/快进 30 秒」让位，见 UI-DESIGN 6.9），
     # 判据随之改成音量步长 —— 同样要求文档与代码两边一致。
     m = re.search(r"音量\s*[−–-]\s*/\s*\+\s*(\d+)\s*%", doc_text)
