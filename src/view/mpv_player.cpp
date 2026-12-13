@@ -1721,11 +1721,12 @@ MPVPlayerView::~MPVPlayerView() {
     releaseVideoTarget();
     // 析构时补存一次进度。
     //
-    // 周期保存每 5 秒才触发一次，短时间播放（或刚打开就退出）
-    // 不会留下任何记录 —— 用户「看了几秒退出去，回来找不到续播点」。
-    brls::Logger::info("[EXIT] 析构保存: path={} pos={} dur={}",
-                       current_file_path_, (long long)current_position_,
-                       (long long)total_duration_);
+    // 周期保存每 5 秒才触发一次，短时间播放（或刚打开就退出）不会留下
+    // 记录 —— 用户「看了几秒退出去，回来找不到续播点」。
+    //
+    // 注意这个析构**在正常退出路径上本来就会执行**（关窗 / SIGTERM 都走
+    // `Application::exit()`）；早期抓帧测试路径因为绕过 exit 而不执行，
+    // 已由 `Application::shutdownActivities()` 补上（见 PATCHES.md 第 21 条）。
     if (!current_file_path_.empty() && current_position_ > 0) {
         PlaybackHistory::getInstance().updateProgress(
             current_file_path_, current_position_, total_duration_,

@@ -540,6 +540,33 @@ static void shutdownActivities() { clear(); }
 实测 SIGTERM 退出后 `history.dat` 记录正确（`5|60`），
 所以这不是用户可见的缺陷，而是**测试观察不到真实行为**的问题。
 
+### 只调 `clear()` 不够（第二轮修正）
+
+第一版写成 `{ clear(); }`，改完实测**析构函数仍然不执行**。原因：
+
+- `Activity::~Activity()` 对 contentView 调的是 `freeView()`
+- `freeView()` 只是 `addToFreeQueue(this)` —— **不立即 delete**
+- 真正的 delete 在主循环每帧开头（`application.cpp:212`）
+- 而我们已经退出主循环，那一帧永远不会到来
+
+所以还必须清删除池，与 `Application::exit()` 里的做法保持一致：
+
+```cpp
+static void shutdownActivities()
+{
+    clear();
+    for (auto* v : deletionPool) { if (v) delete v; }
+    deletionPool.clear();
+}
+```
+
+改完后实测，抓帧路径也能写出 `history.dat`：
+
+```
+[EXIT] 析构保存: path=/tmp/durmedia/A.mp4 pos=2 dur=60
+```
+
 ### 没有改上游逻辑
 
-只是把已有的私有 `clear()` 暴露出来，没有修改其行为。
+只是把已有的私有 `clear()` 暴露出来 + 复用 `exit()` 里同样的删除池清理，
+没有修改任何上游行为。

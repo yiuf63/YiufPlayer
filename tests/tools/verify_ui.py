@@ -1967,6 +1967,44 @@ def check_player_extras(tmpdir, media):
     jumps = len(_re.findall(r"\[A-B\] 到 B 点", log))
     record("增强", "A-B 循环真的跳回（≥1 次）", jumps >= 1, f"{jumps} 次跳转")
 
+    # ── 抓帧退出路径也必须保存播放进度 ──────────────────────
+    #
+    # 抓帧测试是用 `break` 跳出主循环的，**绕过** `Application::exit()`。
+    # 而 `Activity::~Activity()` 对 contentView 调的是 `freeView()`
+    # （只入删除池不 delete），真正的 delete 在主循环下一帧 ——
+    # 那一帧永远不会来。
+    #
+    # 后果：`MPVPlayerView::~MPVPlayerView()` 里「补存进度」不执行，
+    # 测试路径下 history.dat 完全没有记录。测试与生产行为不一致，
+    # 基于测试的判断会失真。
+    #
+    # 判据：只播 3 秒就抓帧退出（周期保存要 5 秒才触发，够不着），
+    # 然后检查 history.dat 里出现了这条记录。
+    if media.get("color"):
+        hcfg = Path(tmpdir) / "cfg_hist_exit"
+        (hcfg / "yiufplayer").mkdir(parents=True, exist_ok=True)
+        run_player(
+            {"XDG_CONFIG_HOME": str(hcfg),
+             "MUVIK_WINDOW": "1280x720",
+             "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "histexit.ppm"),
+             "MUVIK_FRAMEGRAB_AT_MS": 3000},
+            timeout=40, args=[str(media["color"])])
+        hf = hcfg / "yiufplayer" / "history.dat"
+        has_row = False
+        if hf.exists():
+            for ln in hf.read_text(encoding="utf-8",
+                                   errors="ignore").splitlines():
+                if ln.startswith("#") or "|" not in ln:
+                    continue
+                f = ln.split("|")
+                # position > 0 说明确实记录了播放位置
+                if len(f) >= 3 and f[1].isdigit() and int(f[1]) > 0:
+                    has_row = True
+                    break
+        record("增强", "抓帧退出路径也保存了播放进度", has_row,
+               "" if has_row
+               else "history.dat 里没有 position>0 的记录（析构未执行）")
+
     # ── 播放失败必须给出足够久的提示 ────────────────────────
     #
     # 实测缺陷：失败的 HUD 用的是默认 1500ms。用户视线可能在别处，

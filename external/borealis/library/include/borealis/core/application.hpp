@@ -444,12 +444,28 @@ class Application
         return activitiesStack.empty() ? nullptr : activitiesStack.back();
     }
 
-    // 逐个析构 Activity 栈里的对象并清空。
+    // 逐个析构 Activity 栈里的对象并清空，**同时清掉删除池**。
     //
     // 用途：进程正常退出（`main()` return）时栈里的 Activity 不会被析构，
     // 任何「在析构函里做收尾」的逻辑都不会执行 —— 例如播放器补存进度。
-    // 退出前调一次，让这些收尾正常跑完。
-    static void shutdownActivities() { clear(); }
+    //
+    // 为什么不能只调 `clear()`：
+    //   `Activity::~Activity()` 对 contentView 调的是 `freeView()`，
+    //   而 `freeView()` 只是 `addToFreeQueue(this)` —— **不立即 delete**。
+    //   真正的 delete 发生在主循环每帧开头（application.cpp:212），
+    //   而我们已经退出主循环，那一帧永远不会到来。
+    //   结果：View 的析构函数仍然不执行，收尾逻辑照样丢。
+    //
+    // 所以这里补上删除池的清理（与 `Application::exit()` 里的做法一致）。
+    static void shutdownActivities()
+    {
+        clear();
+        for (auto* v : deletionPool)
+        {
+            if (v) delete v;
+        }
+        deletionPool.clear();
+    }
 
     static FontStash* getFontStash()
     {
