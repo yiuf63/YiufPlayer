@@ -530,6 +530,50 @@ def main():
     #
     # 不同步的后果：日志里 `Set app locale:` 是空值，框架文字永远
     # 走英文默认值 —— 中文界面下会出现「中文 UI + 英文退出提示」。
+    # **框架层的 locale 文件也必须两个语言齐全且键集一致。**
+    #
+    # 上一轮把 `APP_LOCALE_DEFAULT` 同步给框架后，`hints.json` /
+    # `scroll.json` / `demo.json` 真的会被加载了（之前 locale 是空，
+    # 永远走默认值）。于是「某语言缺某个 key」会直接表现为
+    # 界面出现空白或英文占位。
+    import json as _json2
+
+    def _flat2(d, prefix=""):
+        out = set()
+        for k, v in d.items():
+            key = f"{prefix}.{k}" if prefix else k
+            if isinstance(v, dict):
+                out |= _flat2(v, key)
+            else:
+                out.add(key)
+        return out
+
+    # 只查**框架真正会加载**的文件。
+    #
+    # `demo.json` / `scroll.json` 是 borealis 示例程序的内容
+    # （「Borealis 是一个跨平台的 UI 库怎么回事呢」这类演示文案），
+    # 我们的应用从不引用它们，但 `prepare-romfs.sh` 会把整个 i18n
+    # 目录打进发布包。已删除，发布包更干净。
+    #
+    # 剩下 hints.json 是真的会被读的：`applet_frame.cpp` 里
+    # `"hints/back"_i18n` / `"hints/exit_hint"_i18n` 都指向它。
+    for fname in ("hints.json",):
+        zp = ROOT / "resources" / "i18n" / "zh-Hans" / fname
+        ep = ROOT / "resources" / "i18n" / "en-US" / fname
+        if not zp.exists() or not ep.exists():
+            check(f"框架 {fname} 两种语言都存在", False,
+                  f"zh={zp.exists()} en={ep.exists()}")
+            continue
+        try:
+            zk = _flat2(_json2.loads(zp.read_text(encoding="utf-8")))
+            ek = _flat2(_json2.loads(ep.read_text(encoding="utf-8")))
+        except Exception as e:
+            check(f"框架 {fname} 可解析", False, str(e)[:40])
+            continue
+        check(f"框架 {fname} 键集一致", zk == ek,
+              f"仅中文 {sorted(zk-ek)[:2]} / 仅英文 {sorted(ek-zk)[:2]}"
+              if zk != ek else f"各 {len(zk)} 条")
+
     main_cpp = ROOT / "src" / "main.cpp"
     if main_cpp.exists():
         mc = main_cpp.read_text(encoding="utf-8", errors="ignore")
