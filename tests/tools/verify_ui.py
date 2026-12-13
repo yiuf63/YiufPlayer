@@ -706,13 +706,41 @@ def check_audio(tmpdir, media):
     if not media:
         record("音频", "有测试素材", SKIP, "缺少 ffmpeg")
         return
+    # **抓帧要等够时间。**
+    #
+    # 实测：1200 帧（约 6 秒墙钟）时 pos 还是 0 —— 不是播放没推进，
+    # 而是音频解码启动 + mpv 时钟推进需要时间。等到 15 秒时 pos=14s。
+    # 用 3000 帧（约 12~15 秒）能稳定拿到 pos>0。
+    #
+    # 这个教训值得记：判据「pos>0」本身是对的，错在**采样太早**，
+    # 差点把「测早了」误判成「音频不工作」。
     rc, log = run_player(
         {"MUVIK_FRAMEGRAB": str(Path(tmpdir) / "aud.ppm"),
-         "MUVIK_FRAMEGRAB_START": 1200},
-        timeout=45, args=[str(media["audio"])])
+         "MUVIK_FRAMEGRAB_START": 3000},
+        timeout=60, args=[str(media["audio"])])
     routed = "直接播放音频" in log
     record("音频", "音频走 AudioPlayer（不是视频播放器）", routed,
            "找到 '直接播放音频'" if routed else "未见路由日志")
+
+    # **「走了音频分支」不等于「真的在播」。**
+    #
+    # 上面那条只证明路由判断对了。AudioPlayer 每 120 帧会打一行
+    # `音频状态: pos=Ns dur=Ns playing=是`，用它验证解码确实在推进：
+    #   · 至少出现过一行状态
+    #   · duration > 0（解码出了时长）
+    #   · position > 0（真的走了一段，而不是卡在开头）
+    import re as _re
+    states = _re.findall(
+        r"音频状态: pos=(\d+)s dur=(\d+)s playing=(是|否)", log)
+    if not states:
+        record("音频", "输出播放进度状态", False, "日志里没有 '音频状态' 行")
+    else:
+        pos = max(int(s[0]) for s in states)
+        dur = max(int(s[1]) for s in states)
+        record("音频", "解码出时长（dur>0）", dur > 0, f"dur={dur}s")
+        record("音频", "播放进度在推进（pos>0）", pos > 0,
+               f"pos={pos}s（共 {len(states)} 次采样）")
+
     appnap = "已抑制 App Nap" in log
     record("音频", "App Nap 抑制生效", appnap, "macOS 后台播放保障")
 
