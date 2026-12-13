@@ -1013,6 +1013,42 @@ def check_asan(tmpdir, media):
         record("ASan", "已构建 build-asan", False, f"跳过：{asan_bin} 不存在")
         return
 
+    # **二进制必须是新的，否则测的是过期产物。**
+    #
+    # 实测踩到：`build-asan/yiufplayer` 是 11 月 18 日构建的，
+    # 比当前源码旧了一个月。这 10 项检查照样全部 ✓ —— 它们验证的是
+    # 一个月前的代码，对当前改动毫无覆盖。
+    #
+    # 这比「检查跳过」更危险：跳过了至少日志里写着「跳过」，
+    # 而过期二进制跑出来的是漂亮的「全部通过」。
+    newest_src = max(
+        [f.stat().st_mtime for f in (ROOT / "src").rglob("*.cpp")]
+        + [f.stat().st_mtime for f in (ROOT / "include").rglob("*.hpp")]
+        + [f.stat().st_mtime for f in (ROOT / "external" / "borealis"
+                                       / "library" / "lib").rglob("*.cpp")]
+        + [(ROOT / "CMakeLists.txt").stat().st_mtime])
+    bin_mtime = asan_bin.stat().st_mtime
+    stale_days = (newest_src - bin_mtime) / 86400.0
+    if stale_days > 0.5:
+        # **过期二进制：记 SKIP 并直接返回，不跑下面 10 项。**
+        #
+        # 为什么是 SKIP 而不是失败：这是环境问题（需要 `sudo xcodebuild
+        # -license` 才能重建），不是代码问题。设成失败会让日常检查
+        # 一直红着，人就会习惯性忽略红色 —— 和「检查静默跳过」是同一个
+        # 终局。
+        #
+        # 为什么直接 return：那 10 项跑的是过期产物，通过与否都不构成
+        # 对当前代码的覆盖。跑了反而产出漂亮的假绿。
+        record("ASan", "内存安全检查", SKIP,
+               f"ASan 二进制比源码旧 {stale_days:.0f} 天，"
+               f"这一组未执行；需重建 build-asan/")
+        print(f"  \033[33m⚠ ASan 二进制旧了 {stale_days:.0f} 天，"
+              f"跳过整组（不构成对当前代码的验证）\033[0m")
+        print("  \033[33m  重建：cmake -B build-asan -DCMAKE_BUILD_TYPE=Debug "
+              "-DCMAKE_CXX_FLAGS=\"-fsanitize=address,undefined -g -O1\" …\033[0m")
+        return
+    record("ASan", "二进制不旧于源码", True, f"旧 {stale_days * 24:.0f} 小时")
+
     env_base = os.environ.copy()
     env_base["ASAN_OPTIONS"] = "detect_leaks=0:fast_unwind_on_fatal=1:symbolize=0"
     env_base["UBSAN_OPTIONS"] = "print_stacktrace=0"
@@ -2514,7 +2550,20 @@ def main():
         print(f"\033[33m没有任何检查真正执行（跳过 {len(skipped)} 项）\033[0m")
         print("  这不算通过：环境缺失时请先补齐依赖再跑。")
         return 0
+    # **跳过比例高时不能只说「全部通过」。**
+    #
+    # 实测场景：缺 ffmpeg 时 20 项里 17 项跳过，剩下的界面基础检查通过，
+    # 输出「全部通过（3 项，跳过 17）」—— 字面没错，但读的人会以为
+    # 「都验过了」。这和 ASan 那 10 项长期静默跳过是同一类问题。
+    total = len(RESULTS)
+    skip_ratio = len(skipped) / total if total else 0.0
     tail = f"，跳过 {len(skipped)}" if skipped else ""
+    if skip_ratio >= 0.2:
+        print(f"\033[33m部分通过（{passed} 项通过，{len(skipped)} 项跳过"
+              f" / 共 {total} 项）\033[0m")
+        print("  \033[33m⚠ 跳过比例 "
+              f"{skip_ratio * 100:.0f}% —— 这些检查没有执行，不算验证过。\033[0m")
+        return 0
     print(f"\033[32m全部通过（{passed} 项{tail}）\033[0m")
     return 0
 
