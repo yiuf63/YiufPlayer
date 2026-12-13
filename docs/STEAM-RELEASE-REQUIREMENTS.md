@@ -136,7 +136,8 @@ Valve 的定义：
 
 | 项 | 状态 |
 | :--- | :--- |
-| 手柄全流程可用 | ✅ 真机已验证（2026-12-13，Deck） |
+| 手柄全流程可用 | ✅ 真机已验证（2026-12-13，Deck，见下） |
+| **通过 Steam 启动并运行** | ✅ 已验证（见下「Deck 实机记录」） |
 | 启动时间 | ⚠️ 未测量 |
 | 大屏可读性（10-foot UI） | ✅ 已对齐；最小字号 12.5px（Deck 1280×800 下可读） |
 | 崩溃上报 | ⚠️ 本地日志 + 崩溃处理器（落盘到配置目录），无远端上报 |
@@ -291,3 +292,48 @@ run.sh                           ~0 MB
 总计约 238 MB。Steam 对 depot 无体积上限，这个量级正常
 （Steam Linux Runtime 提供 glibc/ALSA/Vulkan，但**不含 libmpv 与 FFmpeg**，
 所以这部分必须自带）。
+
+
+---
+
+## Deck 实机验证记录（2026-12-13）
+
+Steam 商店对非 Steam 游戏有一项硬性要求：**必须能通过 Steam 启动并正常运行**。
+以下记录来自 Steam 自己的日志与程序日志，不是推断。
+
+### Steam 侧（`~/.steam/steam/logs/console_log.txt`）
+
+```
+16:35:15  GameAction [AppID 3314141806] : LaunchApp changed task to Completed
+16:35:15  Game process added : AppID 3314141806 "...steam-launch-wrapper..."
+16:37:35  Game process removed: AppID 3314141806
+```
+
+- AppID 是**完整 32 位无符号值** `3314141806`（早期日志里显示的
+  `9030254` 是低 24 位，只用于界面展示，不影响启动）
+- `LaunchApp ... Completed` 表示 Steam 认为启动成功
+- `Game process added/removed` 是 Steam 统计游戏时长的依据
+
+### 程序侧（`~/.config/yiufplayer/yiufplayer.log`）
+
+| 项 | 实测值 |
+| :--- | :--- |
+| 单次连续运行 | **71 分钟**（无崩溃、无自动退出） |
+| 内存 | 152 MB，20 秒间隔采样 3 次**零增长** |
+| CPU | 12.6%（空闲界面） |
+| 手柄输入 | `buttons mask` 日志确认按键正确到达（L1/B/A/方向键全部对得上） |
+| 正常退出 | 收到 SIGTERM → `===== 正常退出 =====` 写入成功，无 core dump |
+
+### 修复前的状态（对照）
+
+| 项 | 修复前 | 修复后 |
+| :--- | :--- | :--- |
+| 窗口焦点属性 | `focused=0`（gamescope 下恒为 0） | 已不受影响（手柄不依赖焦点） |
+| 手柄输入 | 被焦点门禁整体丢弃，完全无响应 | 全部正常 |
+| 退出 | 每次 `free(): corrupted ...` + core dump | 干净退出（退出码 0） |
+| 正常关闭标记 | 从未写入过 | 每次退出都写入 |
+
+### 仍需人工确认的
+
+- 长时间播放视频（>30 分钟）的观感与音画同步 —— 需要人看
+- TrimUI 真机 —— 无设备

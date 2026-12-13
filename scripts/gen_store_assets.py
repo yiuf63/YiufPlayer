@@ -163,8 +163,16 @@ def main():
                              "Yiuf Player", int(353 * 0.155), int(353 * 0.46)))
     made.append(make_capsule(460, 215, f"{out_dir}/header-capsule.png",
                              "Yiuf Player", int(215 * 0.155), int(215 * 0.44)))
+    # **小宣传图必须有产品名。**
+    #
+    # Valve 的胶囊图规范：231x87 这张会单独出现在搜索结果、好友动态、
+    # 库存列表里，用户看不到别的上下文 —— 只有 logo 的话无法辨认是
+    # 哪个产品。（早期版本这里传 None，只画了个居中的大 logo。）
+    #
+    # 尺寸小，文字不能按比例缩得太小：87px 高的图里给字号 17px，
+    # logo 相应缩小并上移，给文字留出位置。
     made.append(make_capsule(231, 87, f"{out_dir}/small-capsule.png",
-                             None, None, int(87 * 0.86)))
+                             "Yiuf Player", 17, int(87 * 0.42)))
     made.append(make_capsule(374, 448, f"{out_dir}/vertical-capsule.png",
                              "Yiuf\nPlayer", int(448 * 0.105), int(448 * 0.40)))
     made.append(make_wide(1438, 810, f"{out_dir}/page-background.png",
