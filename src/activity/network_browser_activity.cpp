@@ -48,7 +48,7 @@ brls::View* NetworkBrowserActivity::createContentView() {
 
 void NetworkBrowserActivity::onContentAvailable() {
     // 注册返回动作
-    registerAction(i18n::tr("common.back", "返回"), brls::ControllerButton::BUTTON_B, [this](brls::View*) {
+    registerAction(i18n::tr("common.back", i18n::tr("common.back", "返回")), brls::ControllerButton::BUTTON_B, [this](brls::View*) {
         if (!path_stack_.empty()) {
             navigateUp();
         } else {
@@ -58,7 +58,7 @@ void NetworkBrowserActivity::onContentAvailable() {
     });
 
     // 注册刷新动作
-    registerAction(i18n::tr("common.refresh", "刷新"), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
+    registerAction(i18n::tr("common.refresh", i18n::tr("common.refresh", "刷新")), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
         if (!loading_) render();
         return true;
     });
@@ -101,14 +101,14 @@ void NetworkBrowserActivity::showEditCredentialsDialog() {
                     NetworkSourceStore::getInstance().save();
                     source_ = *src;
 
-                    brls::Application::notify("账号已更新，正在重新连接…");
+                    brls::Application::notify(i18n::tr("net.account_updated", "账号已更新，正在重新连接…"));
                     // 回到根目录重试：失败可能发生在更深的路径，
                     // 用那个路径重连会再失败一次，反而让人以为没生效。
                     navigateTo("/");
                 },
-                "密码（留空表示不修改）", "", 128);
+                i18n::tr("net.password_keep", "密码（留空表示不修改）"), "", 128);
         },
-        "用户名", source_.username, 64);
+        i18n::tr("net.username", "用户名"), source_.username, 64);
 }
 
 void NetworkBrowserActivity::navigateUp() {
@@ -129,8 +129,8 @@ void NetworkBrowserActivity::render() {
     loading_ = true;
 
     // 加载提示
-    list_->addView(new EmptyState(ui::Icon::Drive, "正在连接 NAS 并读取目录…",
-                                  source_.url + "\n按 Y 键可随时重新刷新"));
+    list_->addView(new EmptyState(ui::Icon::Drive, i18n::tr("net.connecting", "正在连接 NAS 并读取目录…"),
+                                  source_.url + i18n::tr("net.can_rescan", "\n按 Y 键可随时重新刷新")));
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
@@ -155,14 +155,14 @@ void NetworkBrowserActivity::render() {
                 // 交接文档 05-providers.md 要求：断网给「重试 / 返回来源」，
                 // 凭据失效给「编辑账号」，空目录保留可操作的返回项。
                 list_->addView(new EmptyState(
-                    ui::Icon::Error, "无法访问此目录",
-                    err_msg.empty() ? "请检查 NAS 网络是否通畅或密码是否正确" : err_msg));
+                    ui::Icon::Error, i18n::tr("net.cannot_access", "无法访问此目录"),
+                    err_msg.empty() ? i18n::tr("net.check_network", "请检查 NAS 网络是否通畅或密码是否正确") : err_msg));
 
                 const std::string here = path_copy;
 
                 // 重试：重新拉这个目录
-                auto* retry = new MediaCell(ui::Icon::Sliders, "重试",
-                                            "重新连接当前目录");
+                auto* retry = new MediaCell(ui::Icon::Sliders, i18n::tr("common.retry", "重试"),
+                                            i18n::tr("net.reconnect_current", "重新连接当前目录"));
                 retry->setChevron(true);
                 retry->registerClickAction([this, here](brls::View*) {
                     navigateTo(here);
@@ -171,8 +171,8 @@ void NetworkBrowserActivity::render() {
                 list_->addView(retry);
 
                 // 返回来源列表：退出本页，回到「网络存储」的来源选择
-                auto* back_src = new MediaCell(ui::Icon::Back, "返回来源列表",
-                                               "回到网络存储的选择界面");
+                auto* back_src = new MediaCell(ui::Icon::Back, i18n::tr("net.back_to_sources", "返回来源列表"),
+                                               i18n::tr("net.back_to_sources_desc", "回到网络存储的选择界面"));
                 back_src->setChevron(true);
                 back_src->registerClickAction([](brls::View*) {
                     brls::Application::popActivity();
@@ -183,8 +183,8 @@ void NetworkBrowserActivity::render() {
                 // 凭据类错误才给「编辑账号」—— 网络不通时改密码没有意义，
                 // 摆出来只会让用户往错的方向排查。
                 if (WebDAVClient::isCredentialError(err_msg)) {
-                    auto* edit = new MediaCell(ui::Icon::Plugin, "编辑账号",
-                                               "凭据可能已失效，重新输入用户名与密码");
+                    auto* edit = new MediaCell(ui::Icon::Plugin, i18n::tr("net.edit_account", "编辑账号"),
+                                               i18n::tr("net.edit_account_desc", "凭据可能已失效，重新输入用户名与密码"));
                     edit->setChevron(true);
                     edit->registerClickAction([this](brls::View*) {
                         showEditCredentialsDialog();
@@ -215,16 +215,16 @@ void NetworkBrowserActivity::render() {
             }
 
             if (dirs.empty() && playable.empty()) {
-                list_->addView(new EmptyState(ui::Icon::Folder, "该目录为空",
-                                              "未在此文件夹下找到视频或音频文件"));
+                list_->addView(new EmptyState(ui::Icon::Folder, i18n::tr("net.empty_dir", "该目录为空"),
+                                              i18n::tr("net.empty_dir_desc", "未在此文件夹下找到视频或音频文件")));
                 return;
             }
 
             // 文件夹部分
             if (!dirs.empty()) {
-                list_->addView(new SectionHeader("文件夹 · " + std::to_string(dirs.size())));
+                list_->addView(new SectionHeader(i18n::tr("common.folder_dot", "文件夹 · ") + std::to_string(dirs.size())));
                 for (const auto& d : dirs) {
-                    auto* cell = new MediaCell(ui::Icon::Folder, d.name, "文件夹");
+                    auto* cell = new MediaCell(ui::Icon::Folder, d.name, i18n::tr("common.folder", "文件夹"));
                     cell->setChevron(true);
                     std::string target = d.path;
                     cell->registerClickAction([this, target](brls::View*) {
@@ -237,7 +237,7 @@ void NetworkBrowserActivity::render() {
 
             // 媒体文件部分
             if (!playable.empty()) {
-                list_->addView(new SectionHeader("媒体 · " + std::to_string(playable.size())));
+                list_->addView(new SectionHeader(i18n::tr("common.media_dot", "媒体 · ") + std::to_string(playable.size())));
 
                 // 为播放列表准备串流 URL
                 std::vector<MediaItem> playlist = playable;
@@ -247,7 +247,7 @@ void NetworkBrowserActivity::render() {
 
                 for (size_t i = 0; i < playable.size(); ++i) {
                     const bool is_video = playable[i].is_video();
-                    std::string subtitle = is_video ? "视频" : "音频";
+                    std::string subtitle = is_video ? i18n::tr("common.video", "视频") : i18n::tr("common.audio", "音频");
                     if (playable[i].size > 0) {
                         double mb = playable[i].size / (1024.0 * 1024.0);
                         if (mb >= 1024.0) {

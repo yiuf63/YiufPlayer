@@ -145,7 +145,8 @@ public:
         back_hit_ = {x + 32.0f, top_y - 18.0f, 96.0f, 36.0f};
         ui::drawIcon(vg, ui::Icon::Back, x + 44.0f, top_y, 20.0f, pal.text);
         ui::text(vg, x + 62.0f, top_y + 0.5f, 15.0f, pal.text,
-                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, "返回");
+                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
+                 i18n::tr("common.back", "返回"));
 
         ui::text(vg, x + width * 0.5f, top_y, 12.0f, pal.textMute,
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, "NOW PLAYING");
@@ -185,13 +186,13 @@ public:
 
         // 5. 曲目信息（标题与副标题）
         const float title_y = cover_y + cover_size + 36.0f;
-        const std::string title_text = state.title.empty() ? "未知音频曲目" : state.title;
+        const std::string title_text = state.title.empty() ? i18n::tr("audio.unknown_track", "未知音频曲目") : state.title;
         ui::textClipped(vg, x + width * 0.5f, title_y, 22.0f, ui::hex(0xFFFFFF),
                         NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, title_text, width - 160.0f);
 
         std::string sub_text = state.artist.empty() ? "Muvik Audio Engine" : state.artist;
         if (state.duration > 0) {
-            sub_text += std::string(" · ") + (state.playing ? "正在播放" : "已暂停");
+            sub_text += std::string(" · ") + (state.playing ? i18n::tr("audio.playing", "正在播放") : i18n::tr("audio.paused", "已暂停"));
         }
         ui::text(vg, x + width * 0.5f, title_y + 26.0f, 14.0f, pal.textMute,
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, sub_text);

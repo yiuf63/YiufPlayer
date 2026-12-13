@@ -390,18 +390,27 @@ def main():
     #
     # 判据：统计「不在 i18n::tr( 里的中文字面量」。tr 的第二个参数
     # 本来就是中文默认值，那是允许的。
-    pm = ROOT / "src" / "activity" / "plugin_manager_activity.cpp"
-    if pm.exists():
+    # **整个 activity 层都要查，不是只查个别文件。**
+    #
+    # 前三轮逐个发现「这一页也没国际化」，每次都要抓英文截图才看到。
+    # 与其一页页找，不如一次扫全目录。
+    #
+    # 判据：某行去掉所有 `i18n::tr(...)` 后，若还剩下含中文的字符串
+    # 字面量，就是写死的 UI 文字（tr 的第二个参数是中文默认值，允许）。
+    # 注释与日志行跳过。
+    offenders = []
+    for f in sorted((ROOT / "src" / "activity").glob("*.cpp")):
         raw = 0
-        for line in pm.read_text(encoding="utf-8", errors="ignore").splitlines():
+        for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
             s = line.strip()
             if s.startswith("//") or s.startswith("*") or "Logger" in s:
                 continue
-            # 去掉所有 i18n::tr("key", "默认值") 后再找中文字面量
             cleaned = _re.sub(r'i18n::tr\([^)]*\)', "", line)
             raw += len(_re.findall(r'"[^"]*[\u4e00-\u9fff][^"]*"', cleaned))
-        check("插件管理页全部走 i18n", raw == 0,
-              f"仍有 {raw} 处裸中文字面量" if raw else "")
+        if raw:
+            offenders.append(f"{f.name}({raw})")
+    check("activity 层 UI 文字全部走 i18n", not offenders,
+          "、".join(offenders[:3]) if offenders else "")
 
     sc = ROOT / "src" / "utils" / "scanner.cpp"
     if sc.exists():

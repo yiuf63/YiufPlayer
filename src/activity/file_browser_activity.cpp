@@ -296,7 +296,7 @@ CellMeta readVideoMeta(const MediaItem& item) {
         if (!meta->release_date.empty()) m.sub = meta->release_date.substr(0, 4);
         if (meta->runtime_minutes > 0) {
             if (!m.sub.empty()) m.sub += " · ";
-            m.sub += std::to_string(meta->runtime_minutes) + " 分钟";
+            m.sub += std::to_string(meta->runtime_minutes) + i18n::tr("lib.minutes", " 分钟");
         }
         if (!meta->genres.empty()) {
             if (!m.sub.empty()) m.sub += " · ";
@@ -310,12 +310,12 @@ CellMeta readVideoMeta(const MediaItem& item) {
     }
 
     if (m.sub.empty()) m.sub = MediaScanner::formatFileSize(item.size);
-    if (!item.matched_subtitles.empty()) m.sub += " · 含字幕";
+    if (!item.matched_subtitles.empty()) m.sub += i18n::tr("lib.has_sub", " · 含字幕");
 
     HistoryRecord rec;
     if (PlaybackHistory::getInstance().getRecord(item.path, rec)) {
         if (rec.completed) {
-            m.badge = "已看完";
+            m.badge = i18n::tr("lib.watched", "已看完");
             m.progress = 1.0f;
         } else if (rec.duration > 0) {
             m.progress = static_cast<float>(static_cast<double>(rec.position) /
@@ -329,11 +329,14 @@ CellMeta readVideoMeta(const MediaItem& item) {
             // 不够门槛的显示「最近打开」：承认看过，但不承诺跳转。
             if (canResume(rec)) {
                 char buf[32];
-                std::snprintf(buf, sizeof(buf), "已看 %d%%",
+                // snprintf 要 const char*，tr 返回 std::string，先取出
+                const std::string fmt =
+                    i18n::tr("lib.progress_pct", "已看 %d%%");
+                std::snprintf(buf, sizeof(buf), fmt.c_str(),
                               static_cast<int>(m.progress * 100.0f));
                 m.badge = buf;
             } else {
-                m.badge = "最近打开";
+                m.badge = i18n::tr("lib.recent", "最近打开");
                 // 进度条也一并藏掉：既然不会跳回去，画一条 26% 的进度
                 // 反而是在暗示「下次从这里继续」。
                 m.progress = -1.0f;
@@ -718,7 +721,7 @@ brls::View* FileBrowserActivity::createContentView() {
             brls::sync([this, alive, kind]() {
                 if (!alive->load()) return;
                 if (kind == "folder_options") {
-                    this->showFolderOptions("/tmp/demofolder", "演示文件夹");
+                    this->showFolderOptions("/tmp/demofolder", i18n::tr("lib.demo_folder", "演示文件夹"));
                 } else if (kind == "media_info") {
                     auto videos = MediaLibrary::getInstance().getVideos();
                     if (!videos.empty()) {
@@ -927,14 +930,14 @@ void FileBrowserActivity::renderSourcesContent() {
 
         // 手机扫码配置 / 局域网控制台入口
         auto* web_portal_cell = new MediaCell(
-            ui::Icon::Drive, "手机扫码配置 (局域网后台)",
-            "在手机上长按粘贴 M3U/网盘配置、遥控掌机或上传插件");
+            ui::Icon::Drive, i18n::tr("lib.qr_title", "手机扫码配置 (局域网后台)"),
+            i18n::tr("lib.qr_desc", "在手机上长按粘贴 M3U/网盘配置、遥控掌机或上传插件"));
         web_portal_cell->setChevron(true);
         web_portal_cell->registerClickAction([](brls::View*) {
             WebPortal::getInstance().start(8888);
             std::string url = WebPortal::getInstance().getPortalUrl();
-            QRCodeView::showDialog("手机扫码配置", url,
-                                   "手机连接同一 Wi-Fi 后扫码即可管理配置与插件\n" + url);
+            QRCodeView::showDialog(i18n::tr("lib.qr_short", "手机扫码配置"), url,
+                                   i18n::tr("lib.qr_hint", "手机连接同一 Wi-Fi 后扫码即可管理配置与插件\n") + url);
             return true;
         });
         list->addView(web_portal_cell);
@@ -980,7 +983,7 @@ void FileBrowserActivity::renderSourcesContent() {
                     HistoryRecord rec;
                     if (PlaybackHistory::getInstance().getRecord(item.path, rec)) {
                         if (rec.completed) {
-                            cell->setBadge(i18n::tr("common.played", "已看完"));
+                            cell->setBadge(i18n::tr("common.played", i18n::tr("lib.watched", "已看完")));
                             cell->setProgress(1.0f);
                         } else if (rec.duration > 0) {
                             const float ratio =
@@ -1824,10 +1827,10 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         const bool narrowing = opt.content != LibraryContent::All ||
                                opt.filter != LibraryFilter::All;
         library_list_->addView(narrowing
-            ? new EmptyState(ui::Icon::Filter, "当前筛选下没有条目",
-                             "换一个内容类型或筛选条件试试\n按 BACK 打开视图与排序")
-            : new EmptyState(ui::Icon::Video, "这些文件夹里还没有媒体文件",
-                             "支持的视频与音频会自动进库\n按 Y 可以重新扫描"));
+            ? new EmptyState(ui::Icon::Filter, i18n::tr("lib.filter_empty", "当前筛选下没有条目"),
+                             i18n::tr("lib.filter_empty_desc", "换一个内容类型或筛选条件试试\n按 BACK 打开视图与排序"))
+            : new EmptyState(ui::Icon::Video, i18n::tr("lib.no_media", "这些文件夹里还没有媒体文件"),
+                             i18n::tr("lib.no_media_desc", "支持的视频与音频会自动进库\n按 Y 可以重新扫描")));
         return;
     }
 
@@ -2195,9 +2198,9 @@ void FileBrowserActivity::renderLibraryFolder(const std::vector<MediaLibrary::Gr
             library_list_->addView(new SectionHeader(
                 i18n::tr("common.series", "剧集") + " · " + std::to_string(det.series.size())));
             for (const auto& s : det.series) {
-                std::string sub = "共 " + std::to_string(s.episodes.size()) + " 集";
+                std::string sub = i18n::tr("lib.ep_count_prefix", "共 ") + std::to_string(s.episodes.size()) + i18n::tr("lib.ep_count_suffix", " 集");
                 if (s.last_watched_idx >= 0) {
-                    sub += " · 看到第 " + std::to_string(s.last_watched_idx + 1) + " 集";
+                    sub += i18n::tr("lib.ep_watched_prefix", " · 看到第 ") + std::to_string(s.last_watched_idx + 1) + i18n::tr("lib.ep_count_suffix", " 集");
                     if (s.last_watched_pos > 0) {
                         sub += " (" + MediaScanner::formatDuration(s.last_watched_pos) + ")";
                     }
@@ -2212,7 +2215,7 @@ void FileBrowserActivity::renderLibraryFolder(const std::vector<MediaLibrary::Gr
                     std::snprintf(buf, sizeof(buf), "★ %.1f", s.rating);
                     cell->setBadge(buf);
                 } else {
-                    cell->setBadge(std::to_string(s.episodes.size()) + " 集");
+                    cell->setBadge(std::to_string(s.episodes.size()) + i18n::tr("lib.ep_count_suffix", " 集"));
                 }
                 if (s.last_watched_dur > 0 && s.last_watched_pos > 0) {
                     cell->setProgress(static_cast<float>((double)s.last_watched_pos / s.last_watched_dur));
@@ -2253,8 +2256,8 @@ void FileBrowserActivity::renderLibraryFolder(const std::vector<MediaLibrary::Gr
     // 5. 空状态
     if (subfolder_map.empty() && direct_videos.empty() && direct_audios.empty()) {
         library_list_->addView(new EmptyState(
-            ui::Icon::Folder, "这个文件夹里没有媒体文件",
-            "支持的视频与音频会自动进库\n按 Y 可以重新扫描"));
+            ui::Icon::Folder, i18n::tr("lib.folder_empty", "这个文件夹里没有媒体文件"),
+            i18n::tr("lib.no_media_desc", "支持的视频与音频会自动进库\n按 Y 可以重新扫描")));
     }
 }
 
@@ -2277,12 +2280,12 @@ void FileBrowserActivity::renderLibraryFlat(
     if (all.empty()) {
         if (!library_query_.empty()) {
             library_list_->addView(new EmptyState(
-                ui::Icon::Search, "没有找到「" + library_query_ + "」",
-                "换个关键词，或再点一次搜索框清空"));
+                ui::Icon::Search, i18n::tr("lib.search_no_match", "没有找到「") + library_query_ + "」",
+                i18n::tr("lib.search_try_other", "换个关键词，或再点一次搜索框清空")));
         } else {
             library_list_->addView(new EmptyState(
-                ui::Icon::Filter, "当前筛选下没有条目",
-                "换一个内容类型或筛选条件试试\n按 BACK 打开视图与排序"));
+                ui::Icon::Filter, i18n::tr("lib.filter_empty", "当前筛选下没有条目"),
+                i18n::tr("lib.filter_empty_desc", "换一个内容类型或筛选条件试试\n按 BACK 打开视图与排序")));
         }
         return;
     }
@@ -2337,9 +2340,9 @@ void FileBrowserActivity::renderLibraryFlat(
                     row->setHeight(MediaGridCard::HEIGHT);
                     library_list_->addView(row);
                 }
-                std::string sub = "共 " + std::to_string(s.episodes.size()) + " 集";
+                std::string sub = i18n::tr("lib.ep_count_prefix", "共 ") + std::to_string(s.episodes.size()) + i18n::tr("lib.ep_count_suffix", " 集");
                 if (s.last_watched_idx >= 0) {
-                    sub += " · 看到第 " + std::to_string(s.last_watched_idx + 1) + " 集";
+                    sub += i18n::tr("lib.ep_watched_prefix", " · 看到第 ") + std::to_string(s.last_watched_idx + 1) + i18n::tr("lib.ep_count_suffix", " 集");
                 } else if (!s.release_date.empty()) {
                     sub = s.release_date.substr(0, 4) + " · " + sub;
                 }
@@ -2352,7 +2355,7 @@ void FileBrowserActivity::renderLibraryFlat(
                     std::snprintf(buf, sizeof(buf), "★ %.1f", s.rating);
                     card->setBadge(buf);
                 } else {
-                    card->setBadge(std::to_string(s.episodes.size()) + " 集");
+                    card->setBadge(std::to_string(s.episodes.size()) + i18n::tr("lib.ep_count_suffix", " 集"));
                 }
                 card->setWidthPercentage(25.0f);   // 剧集列表固定 4 列（数量通常 >= 4）
                 card->registerClickAction([s](brls::View*) {
@@ -2512,7 +2515,7 @@ void FileBrowserActivity::renderSettingsContent() {
             i18n::tr("settings.font_scale", "界面字号") + "：" +
                 i18n::tr(opts[idx].label, opts[idx].label),
             i18n::tr("settings.font_scale_desc",
-                     "按观看距离选择：掌机握持、桌面、外接电视各不相同"));
+                     i18n::tr("set.font_scale_desc", "按观看距离选择：掌机握持、桌面、外接电视各不相同")));
         row->registerClickAction([this, row](brls::View*) {
             FontScale::cycle();
             const auto& o = FontScale::options();
@@ -2527,7 +2530,7 @@ void FileBrowserActivity::renderSettingsContent() {
             applyMuvikTheme();
             refresh();
             brls::Application::notify(i18n::tr("settings.font_scale_applied",
-                                               "字号已切换，界面正在重排"));
+                                               i18n::tr("set.font_scale_applied", "字号已切换，界面正在重排")));
             return true;
         });
         list->addView(row);
@@ -2563,7 +2566,7 @@ void FileBrowserActivity::renderSettingsContent() {
 
     {
         std::string cur_lang = i18n::getLanguage();
-        std::string display_lang = (cur_lang == "zh-Hans") ? "简体中文" : (cur_lang == "en-US" ? "English" : "跟随系统 / Auto");
+        std::string display_lang = (cur_lang == "zh-Hans") ? i18n::tr("set.lang_zh", "简体中文") : (cur_lang == "en-US" ? "English" : i18n::tr("set.lang_auto", "跟随系统 / Auto"));
         auto* lang_row = new MediaCell(
             ui::Icon::Subtitles,
             i18n::tr("settings.language", "界面语言 / Language") + "：" + display_lang,
@@ -2590,7 +2593,7 @@ void FileBrowserActivity::renderSettingsContent() {
             swap_row->setTitle(i18n::tr("settings.swap_ab", "手柄确认键") + "：" +
                                (now_swap ? i18n::tr("settings.layout_switch", "Switch 布局（右键确认 / 下键返回）") : i18n::tr("settings.layout_xbox", "Xbox 布局（下键确认 / 右键返回）")));
             brls::Application::notify(i18n::tr("settings.swap_ab", "手柄确认键") + "：" +
-                                      (now_swap ? "Switch (右键确认)" : "Xbox (下键确认)"));
+                                      (now_swap ? i18n::tr("set.layout_switch", "Switch (右键确认)") : i18n::tr("set.layout_xbox", "Xbox (下键确认)")));
             return true;
         });
         list->addView(swap_row);
@@ -2633,7 +2636,7 @@ void FileBrowserActivity::renderSettingsContent() {
         auto* row = new MediaCell(
             ui::Icon::Search, label,
             i18n::tr("settings.scraper_default_desc",
-                     "目录级设为「跟随默认」时使用；可在文件夹选项里按目录覆盖"));
+                     i18n::tr("set.scraper_default_desc", "目录级设为「跟随默认」时使用；可在文件夹选项里按目录覆盖")));
         row->setChevron(true);
         // 具体对话框在 cpp 后半部实现（依赖 SelectionOption，
         // 它定义在本函数之后）。
@@ -2704,7 +2707,7 @@ void FileBrowserActivity::renderSettingsContent() {
 
 void FileBrowserActivity::showExitDialog() {
     auto* dialog = new brls::Dialog(i18n::tr("dialog.exit_confirm", "确定要退出 Yiuf Player 吗？"));
-    dialog->addButton(i18n::tr("common.cancel", "取消"), []() {});
+    dialog->addButton(i18n::tr("common.cancel", i18n::tr("common.cancel", "取消")), []() {});
     dialog->addButton(i18n::tr("common.exit", "退出"), []() {
         brls::Application::quit();
     });
@@ -2836,7 +2839,7 @@ void showSelectionDialog(
     container->addView(scroller);
 
     // 底部添加单项返回按钮，按 B 键或点击均可正常退出
-    dialog->addButton(i18n::tr("common.cancel", "取消"), []() {});
+    dialog->addButton(i18n::tr("common.cancel", i18n::tr("common.cancel", "取消")), []() {});
 
     // 默认高亮选中当前正在生效的项目
     if (focused_view) {
@@ -2856,7 +2859,7 @@ void FileBrowserActivity::showLanguageDialog([[maybe_unused]] MediaCell* lang_ro
         SelectionOption item;
         item.id = opt.code;
         item.title = opt.name;
-        item.subtitle = (opt.code == "zh-Hans" ? "简体中文 (Simplified Chinese)" : "English (United States)");
+        item.subtitle = (opt.code == "zh-Hans" ? i18n::tr("set.lang_zh_full", "简体中文 (Simplified Chinese)") : "English (United States)");
         item.icon = ui::Icon::Subtitles;
         item.is_selected = (opt.code == cur_lang);
         options.push_back(item);
@@ -2890,7 +2893,7 @@ void FileBrowserActivity::showThemeDialog(MediaCell* theme_row) {
         opt.id = t.id;
         opt.title = t.name;
         if (!t.author.empty() && !t.is_builtin) {
-            opt.subtitle = "作者: " + t.author;
+            opt.subtitle = i18n::tr("lib.author_prefix", "作者: ") + t.author;
         } else if (t.id == "dark") {
             opt.subtitle = i18n::tr("theme.dark_desc", "标准深灰蓝影音底色");
         } else if (t.id == "oled") {
@@ -2899,8 +2902,8 @@ void FileBrowserActivity::showThemeDialog(MediaCell* theme_row) {
             opt.subtitle = i18n::tr("theme.light_desc", "暖白纸感明亮主题");
         }
         opt.icon = ui::Icon::Info;
-        if (t.is_workshop) opt.badge = "[创意工坊]";
-        else if (!t.is_builtin) opt.badge = "[自定义]";
+        if (t.is_workshop) opt.badge = i18n::tr("lib.tag_workshop", "[创意工坊]");
+        else if (!t.is_builtin) opt.badge = i18n::tr("lib.tag_custom", "[自定义]");
         opt.is_selected = (t.id == cur.id);
         options.push_back(opt);
     }
@@ -2940,7 +2943,7 @@ void FileBrowserActivity::showFpsLimitDialog(MediaCell* fps_row) {
     for (const auto& [fps, desc] : presets) {
         SelectionOption opt;
         opt.id = std::to_string(fps);
-        opt.title = (fps == 0 ? "自动 (VSync)" : std::to_string(fps) + " FPS");
+        opt.title = (fps == 0 ? i18n::tr("set.vsync_auto", "自动 (VSync)") : std::to_string(fps) + " FPS");
         opt.subtitle = desc;
         opt.icon = ui::Icon::Sliders;
         opt.is_selected = (fps == cur_fps);
@@ -2999,14 +3002,14 @@ void FileBrowserActivity::showKeymapDialog(MediaCell* keymap_row) {
 
 void FileBrowserActivity::showAddNetworkSourceDialog() {
     std::vector<SelectionOption> presets = {
-        {"alist", "AList 聚合网盘", "http://192.168.1.xxx:5244/dav (聚合挂载 115/夸克/本地存储)", ui::Icon::Drive, false, "推荐"},
-        {"synology", "群晖 Synology WebDAV", "http://192.168.1.xxx:5005 (DSM WebDAV Server 套件)", ui::Icon::Drive, false, ""},
-        {"qnap", "威联通 QNAP WebDAV", "http://192.168.1.xxx:5000/WebDAV (QTS WebDAV 共享)", ui::Icon::Drive, false, ""},
-        {"custom", "自定义 WebDAV 服务器", "输入任意标准的 HTTP / HTTPS WebDAV 地址", ui::Icon::Sliders, false, ""}
+        {"alist", i18n::tr("net.preset_alist", "AList 聚合网盘"), i18n::tr("net.preset_alist_url", "http://192.168.1.xxx:5244/dav (聚合挂载 115/夸克/本地存储)"), ui::Icon::Drive, false, i18n::tr("common.recommended", "推荐")},
+        {"synology", i18n::tr("net.preset_synology", "群晖 Synology WebDAV"), i18n::tr("net.preset_synology_url", "http://192.168.1.xxx:5005 (DSM WebDAV Server 套件)"), ui::Icon::Drive, false, ""},
+        {"qnap", i18n::tr("net.preset_qnap", "威联通 QNAP WebDAV"), i18n::tr("net.preset_qnap_url", "http://192.168.1.xxx:5000/WebDAV (QTS WebDAV 共享)"), ui::Icon::Drive, false, ""},
+        {"custom", i18n::tr("net.preset_custom", "自定义 WebDAV 服务器"), i18n::tr("net.preset_custom_desc", "输入任意标准的 HTTP / HTTPS WebDAV 地址"), ui::Icon::Sliders, false, ""}
     };
 
     showSelectionDialog(
-        "选择网络存储类型 / 预设",
+        i18n::tr("net.choose_preset", "选择网络存储类型 / 预设"),
         presets,
         [this](const std::string& preset_id) {
             auto source = std::make_shared<NetworkSource>();
@@ -3016,16 +3019,16 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             source->type = NetworkSourceType::WebDAV;
 
             if (preset_id == "alist") {
-                source->name = "AList 聚合网盘";
+                source->name = i18n::tr("net.preset_alist", "AList 聚合网盘");
                 source->url = "http://192.168.1.100:5244/dav";
             } else if (preset_id == "synology") {
-                source->name = "群晖 NAS";
+                source->name = i18n::tr("net.name_synology", "群晖 NAS");
                 source->url = "http://192.168.1.100:5005";
             } else if (preset_id == "qnap") {
-                source->name = "威联通 NAS";
+                source->name = i18n::tr("net.name_qnap", "威联通 NAS");
                 source->url = "http://192.168.1.100:5000/WebDAV";
             } else {
-                source->name = "我的 WebDAV";
+                source->name = i18n::tr("net.name_custom", "我的 WebDAV");
                 source->url = "http://192.168.1.100:8080";
             }
 
@@ -3037,9 +3040,9 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             box->setPaddingLeft(24.0f);
             box->setPaddingRight(24.0f);
 
-            box->addView(new SectionHeader("配置网络存储 (" + source->name + ")"));
+            box->addView(new SectionHeader(i18n::tr("net.config_prefix", "配置网络存储 (") + source->name + ")"));
 
-            auto* name_row = new MediaCell(ui::Icon::Sliders, "显示名称", source->name);
+            auto* name_row = new MediaCell(ui::Icon::Sliders, i18n::tr("net.display_name", "显示名称"), source->name);
             name_row->setChevron(true);
             name_row->registerClickAction([source, name_row](brls::View*) {
                 muvik::view::openForText([source, name_row](std::string text) {
@@ -3047,12 +3050,12 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
                         source->name = text;
                         name_row->setSubtitle(text);
                     }
-                }, "请输入网络存储显示名称", "例如：客厅 NAS / 追番网盘", 64, source->name);
+                }, i18n::tr("net.enter_display_name", "请输入网络存储显示名称"), i18n::tr("net.display_name_hint", "例如：客厅 NAS / 追番网盘"), 64, source->name);
                 return true;
             });
             box->addView(name_row);
 
-            auto* url_row = new MediaCell(ui::Icon::Sliders, "服务器地址 (URL)", source->url);
+            auto* url_row = new MediaCell(ui::Icon::Sliders, i18n::tr("net.server_url", "服务器地址 (URL)"), source->url);
             url_row->setChevron(true);
             url_row->registerClickAction([source, url_row](brls::View*) {
                 muvik::view::openForText([source, url_row](std::string text) {
@@ -3060,29 +3063,29 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
                         source->url = text;
                         url_row->setSubtitle(text);
                     }
-                }, "请输入 WebDAV 完整地址", "支持 http:// 或 https://，含端口与路径", 256, source->url);
+                }, i18n::tr("net.enter_full_url", "请输入 WebDAV 完整地址"), i18n::tr("net.url_hint", "支持 http:// 或 https://，含端口与路径"), 256, source->url);
                 return true;
             });
             box->addView(url_row);
 
-            auto* user_row = new MediaCell(ui::Icon::Sliders, "账号 (可留空)", source->username.empty() ? "(未填写)" : source->username);
+            auto* user_row = new MediaCell(ui::Icon::Sliders, i18n::tr("net.account_optional", "账号 (可留空)"), source->username.empty() ? i18n::tr("common.not_filled", "(未填写)") : source->username);
             user_row->setChevron(true);
             user_row->registerClickAction([source, user_row](brls::View*) {
                 muvik::view::openForText([source, user_row](std::string text) {
                     source->username = text;
-                    user_row->setSubtitle(text.empty() ? "(未填写)" : text);
-                }, "请输入用户名", "若无需账号认证可留空", 64, source->username);
+                    user_row->setSubtitle(text.empty() ? i18n::tr("common.not_filled", "(未填写)") : text);
+                }, i18n::tr("net.enter_username", "请输入用户名"), i18n::tr("net.no_auth_hint", "若无需账号认证可留空"), 64, source->username);
                 return true;
             });
             box->addView(user_row);
 
-            auto* pass_row = new MediaCell(ui::Icon::Lock, "密码 (可留空)", source->password.empty() ? "(未填写)" : "••••••••");
+            auto* pass_row = new MediaCell(ui::Icon::Lock, i18n::tr("net.password_optional", "密码 (可留空)"), source->password.empty() ? i18n::tr("common.not_filled", "(未填写)") : "••••••••");
             pass_row->setChevron(true);
             pass_row->registerClickAction([source, pass_row](brls::View*) {
                 muvik::view::openForText([source, pass_row](std::string text) {
                     source->password = text;
-                    pass_row->setSubtitle(text.empty() ? "(未填写)" : "••••••••");
-                }, "请输入密码", "若无需密码可留空", 64, source->password);
+                    pass_row->setSubtitle(text.empty() ? i18n::tr("common.not_filled", "(未填写)") : "••••••••");
+                }, i18n::tr("net.enter_password", "请输入密码"), i18n::tr("net.no_password_hint", "若无需密码可留空"), 64, source->password);
                 return true;
             });
             box->addView(pass_row);
@@ -3090,24 +3093,24 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             auto* dialog = new brls::Dialog(box);
             dialog->setCancelable(true);
 
-            dialog->addButton("取消", []() {});
-            dialog->addButton("测试并保存", [this, source, dialog]() {
-                brls::Application::notify("正在测试连接…");
+            dialog->addButton(i18n::tr("common.cancel", "取消"), []() {});
+            dialog->addButton(i18n::tr("net.test_and_save", "测试并保存"), [this, source, dialog]() {
+                brls::Application::notify(i18n::tr("net.testing", "正在测试连接…"));
                 std::thread([this, source, dialog]() {
                     std::string err;
                     bool ok = WebDAVClient::testConnection(*source, err);
                     brls::sync([this, source, dialog, ok, err]() {
                         if (ok) {
                             NetworkSourceStore::getInstance().addSource(*source);
-                            brls::Application::notify("网络存储添加成功：" + source->name);
+                            brls::Application::notify(i18n::tr("net.added", "网络存储添加成功：") + source->name);
                             dialog->close();
                             refresh();
                         } else {
-                            auto* err_dlg = new brls::Dialog("连接测试失败\n\n" + err + "\n\n是否仍然强制保存？");
-                            err_dlg->addButton("取消", []() {});
-                            err_dlg->addButton("仍然保存", [this, source, dialog]() {
+                            auto* err_dlg = new brls::Dialog(i18n::tr("net.test_failed", "连接测试失败\n\n") + err + i18n::tr("net.save_anyway_q", "\n\n是否仍然强制保存？"));
+                            err_dlg->addButton(i18n::tr("common.cancel", "取消"), []() {});
+                            err_dlg->addButton(i18n::tr("net.save_anyway", "仍然保存"), [this, source, dialog]() {
                                 NetworkSourceStore::getInstance().addSource(*source);
-                                brls::Application::notify("已保存网络存储：" + source->name);
+                                brls::Application::notify(i18n::tr("net.saved", "已保存网络存储：") + source->name);
                                 dialog->close();
                                 refresh();
                             });
@@ -3123,11 +3126,11 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
 }
 
 void FileBrowserActivity::showDeleteNetworkSourceDialog(const NetworkSource& source) {
-    auto* dlg = new brls::Dialog("网络存储操作\n\n名称：" + source.name + "\n地址：" + source.url);
-    dlg->addButton("取消", []() {});
-    dlg->addButton("删除该源", [this, source]() {
+    auto* dlg = new brls::Dialog(i18n::tr("net.manage_title", "网络存储操作\n\n名称：") + source.name + i18n::tr("net.address_prefix", "\n地址：") + source.url);
+    dlg->addButton(i18n::tr("common.cancel", "取消"), []() {});
+    dlg->addButton(i18n::tr("net.remove", "删除该源"), [this, source]() {
         NetworkSourceStore::getInstance().removeSource(source.id);
-        brls::Application::notify("已移除网络存储：" + source.name);
+        brls::Application::notify(i18n::tr("net.removed", "已移除网络存储：") + source.name);
         refresh();
     });
     dlg->open();
@@ -3251,7 +3254,7 @@ void FileBrowserActivity::showFolderScraperDialog(const std::string& path) {
 
 void FileBrowserActivity::showFolderOptions(const std::string& path, const std::string& name) {
     brls::Dialog* dialog = new brls::Dialog(i18n::tr("library.folder_options_title", "媒体文件夹：") + name + "\n" + path);
-    dialog->addButton(i18n::tr("common.cancel", "取消"), []() {});
+    dialog->addButton(i18n::tr("common.cancel", i18n::tr("common.cancel", "取消")), []() {});
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
     dialog->addButton(i18n::tr("library.scraper_setting", "刮削设置"), [this, path]() {
@@ -3343,7 +3346,7 @@ void FileBrowserActivity::renderRecentContent() {
 
         std::string badge;
         if (rec.completed) {
-            badge = i18n::tr("common.played", "已看完");
+            badge = i18n::tr("common.played", i18n::tr("lib.watched", "已看完"));
             cell->setProgress(1.0f);
         } else if (rec.duration > 0) {
             const float ratio = (float)((double)rec.position / rec.duration);
@@ -3505,7 +3508,7 @@ bool FileBrowserActivity::tryScrapeFromLocal(const std::string& path,
     brls::Dialog* d = new brls::Dialog(
         i18n::tr("scraper.local_found", "发现本地元数据：\n\n") + source +
         i18n::tr("scraper.local_confirm", "\n\n将从该文件读取片名、简介与海报。"));
-    d->addButton(i18n::tr("common.cancel", "取消"), []() {});
+    d->addButton(i18n::tr("common.cancel", i18n::tr("common.cancel", "取消")), []() {});
     d->addButton(i18n::tr("common.confirm", "使用本地元数据"),
                  [this, meta]() {
                      MetadataStore::getInstance().put(meta);
@@ -3532,9 +3535,9 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
     if (scraper_paths.empty()) {
         brls::Dialog* d = new brls::Dialog(
             i18n::tr("scraper.not_installed",
-                "尚未安装刮削器插件。\n\n"
-                "刮削器可为本地影片自动补齐封面、简介与评分。\n"
-                "请到【设置 → 插件管理】安装 .so / .dylib / .js 刮削插件。"));
+                i18n::tr("scraper.no_plugin", "尚未安装刮削器插件。\n\n") +
+                i18n::tr("scraper.no_plugin_desc", "刮削器可为本地影片自动补齐封面、简介与评分。\n") +
+                i18n::tr("scraper.install_hint", "请到【设置 → 插件管理】安装 .so / .dylib / .js 刮削插件。")));
         d->addButton(i18n::tr("common.understood", "知道了"), []() {});
         d->open();
         return;
@@ -3554,7 +3557,7 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
     if (!shouldScrape(binding, true)) {
         brls::Dialog* d = new brls::Dialog(
             i18n::tr("scraper.folder_disabled",
-                "该目录已关闭刮削。\n\n可在「文件夹选项 → 刮削设置」里重新开启。"));
+                i18n::tr("scraper.folder_off", "该目录已关闭刮削。\n\n可在「文件夹选项 → 刮削设置」里重新开启。")));
         d->addButton(i18n::tr("common.understood", "知道了"), []() {});
         d->open();
         return;
@@ -3693,7 +3696,7 @@ void FileBrowserActivity::showScrapePreview(const std::string& file_path,
     if (!meta->overview.empty()) body += "\n" + meta->overview;
 
     brls::Dialog* d = new brls::Dialog(body);
-    d->addButton(i18n::tr("common.cancel", "取消"), []() {
+    d->addButton(i18n::tr("common.cancel", i18n::tr("common.cancel", "取消")), []() {
         // 取消：什么都不写。已有元数据保持原样。
     });
     d->addButton(i18n::tr("common.confirm", "确认写入"), [this, meta]() {
@@ -3753,7 +3756,7 @@ void FileBrowserActivity::showDefaultScraperDialog() {
     auto_opt.id = "";            // 空 id = 清除默认，退回「第一个已装」
     auto_opt.title = i18n::tr("settings.scraper_default_auto", "自动（第一个已装）");
     auto_opt.subtitle = i18n::tr("settings.scraper_default_auto_desc",
-                                 "不指定，用加载顺序里的第一个刮削器");
+                                 i18n::tr("set.scraper_auto_desc", "不指定，用加载顺序里的第一个刮削器"));
     auto_opt.icon = ui::Icon::Sliders;
     auto_opt.is_selected = cur.empty();
     opts.push_back(std::move(auto_opt));

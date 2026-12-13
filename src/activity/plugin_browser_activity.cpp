@@ -60,7 +60,7 @@ void PluginBrowserActivity::onContentAvailable() {
         initial_path_.clear();
     }
 
-    this->registerAction(i18n::tr("common.back", "返回"), brls::ControllerButton::BUTTON_B, [this](brls::View*) {
+    this->registerAction(i18n::tr("common.back", i18n::tr("common.back", "返回")), brls::ControllerButton::BUTTON_B, [this](brls::View*) {
         if (is_searching_) {
             clearSearch();
             return true;
@@ -80,7 +80,7 @@ void PluginBrowserActivity::onContentAvailable() {
     });
 
     // 刷新当前目录
-    this->registerAction(i18n::tr("common.refresh", "刷新"), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
+    this->registerAction(i18n::tr("common.refresh", i18n::tr("common.refresh", "刷新")), brls::ControllerButton::BUTTON_Y, [this](brls::View*) {
         if (is_searching_) {
             performSearch(search_query_);
         } else {
@@ -94,7 +94,7 @@ void PluginBrowserActivity::onContentAvailable() {
 
 std::string PluginBrowserActivity::currentTitle() const {
     if (is_searching_) {
-        return plugin_name_ + " / 搜索: " + search_query_;
+        return plugin_name_ + i18n::tr("plugb.search_suffix", " / 搜索: ") + search_query_;
     }
     std::string base = plugin_name_;
     if (current_path_.empty() || current_path_ == "/") return base;
@@ -145,8 +145,8 @@ void PluginBrowserActivity::render() {
     loading_ = true;
 
     // 加载提示
-    list_->addView(new EmptyState(ui::Icon::Plugin, "正在从插件读取目录…",
-                                  "网络较慢时可能需要几秒"));
+    list_->addView(new EmptyState(ui::Icon::Plugin, i18n::tr("plugb.loading", "正在从插件读取目录…"),
+                                  i18n::tr("plugb.loading_desc", "网络较慢时可能需要几秒")));
 
     // 网络请求放到后台，避免阻塞 UI
     auto alive = std::make_shared<std::atomic<bool>>(true);
@@ -168,8 +168,8 @@ void PluginBrowserActivity::render() {
 
             if (!ok) {
                 list_->addView(new EmptyState(
-                    ui::Icon::Error, "无法读取该目录",
-                    "首次使用请先在「插件管理」里配置服务器地址\n也可以按 Y 重试"));
+                    ui::Icon::Error, i18n::tr("plugb.cannot_read", "无法读取该目录"),
+                    i18n::tr("plugb.first_use", "首次使用请先在「插件管理」里配置服务器地址\n也可以按 Y 重试")));
                 return;
             }
 
@@ -185,7 +185,7 @@ void PluginBrowserActivity::render() {
             }
 
             // 搜索条目（支持快速输入检索）
-            auto* search_bar = new MediaCell(ui::Icon::Search, "搜索此源的内容…", "按 X 键或点击输入关键词检索");
+            auto* search_bar = new MediaCell(ui::Icon::Search, i18n::tr("plugb.search_placeholder", "搜索此源的内容…"), i18n::tr("plugb.search_hint", "按 X 键或点击输入关键词检索"));
             search_bar->setChevron(true);
             search_bar->registerClickAction([this](brls::View*) {
                 promptSearch();
@@ -202,16 +202,16 @@ void PluginBrowserActivity::render() {
             }
 
             if (dirs.empty() && playable.empty()) {
-                list_->addView(new EmptyState(ui::Icon::Folder, "这个目录是空的",
-                                              "没有找到可播放的媒体"));
+                list_->addView(new EmptyState(ui::Icon::Folder, i18n::tr("plugb.empty_dir", "这个目录是空的"),
+                                              i18n::tr("plugb.no_media", "没有找到可播放的媒体")));
                 return;
             }
 
             if (!dirs.empty()) {
                 list_->addView(new SectionHeader(
-                    "文件夹 · " + std::to_string(dirs.size())));
+                    i18n::tr("common.folder_dot", "文件夹 · ") + std::to_string(dirs.size())));
                 for (const auto& d : dirs) {
-                    auto* cell = new MediaCell(ui::Icon::Folder, d.name, "文件夹");
+                    auto* cell = new MediaCell(ui::Icon::Folder, d.name, i18n::tr("common.folder", "文件夹"));
                     cell->setChevron(true);
                     std::string target = d.path;
                     std::string current_plugin = plugin;
@@ -247,13 +247,13 @@ void PluginBrowserActivity::render() {
 
             if (!playable.empty()) {
                 list_->addView(new SectionHeader(
-                    "媒体 · " + std::to_string(playable.size())));
+                    i18n::tr("common.media_dot", "媒体 · ") + std::to_string(playable.size())));
                 for (size_t i = 0; i < playable.size(); ++i) {
                     const bool is_video = playable[i].is_video();
                     auto* cell = new MediaCell(
                         is_video ? ui::Icon::Video : ui::Icon::Music,
                         playable[i].name,
-                        is_video ? "视频" : "音频");
+                        is_video ? i18n::tr("common.video", "视频") : i18n::tr("common.audio", "音频"));
                     size_t idx = i;
                     std::vector<MediaItem> playlist = playable;
                     std::string current_plugin = plugin;
@@ -269,7 +269,7 @@ void PluginBrowserActivity::render() {
                         }
 
                         // 2. 动态预签名直链解析 (PikPak / 移动云盘等网盘)
-                        brls::Application::notify("正在解析播放直链…");
+                        brls::Application::notify(i18n::tr("plugb.resolving", "正在解析播放直链…"));
                         std::thread([playlist, idx, current_plugin, target_item]() {
                             StreamSource resolved_source;
                             bool ok = PluginManager::getInstance().resolvePlayUrl(current_plugin, target_item.path, resolved_source);
@@ -335,8 +335,8 @@ void PluginBrowserActivity::promptSearch() {
                 performSearch(search_query_);
             }
         },
-        "搜索 - " + plugin_name_,
-        "输入关键词进行搜索，留空清除",
+        i18n::tr("plugb.search_title", "搜索 - ") + plugin_name_,
+        i18n::tr("plugb.search_prompt", "输入关键词进行搜索，留空清除"),
         64);
 }
 
@@ -349,19 +349,19 @@ void PluginBrowserActivity::clearSearch() {
 void PluginBrowserActivity::performSearch(const std::string& query) {
     if (!list_ || !frame_) return;
 
-    frame_->setTitle(plugin_name_ + " / 搜索: " + query);
+    frame_->setTitle(plugin_name_ + i18n::tr("plugb.search_suffix", " / 搜索: ") + query);
     list_->clearViews();
     loading_ = true;
 
-    auto* clear_cell = new MediaCell(ui::Icon::Back, "退出搜索结果 (" + query + ")", "点击或按 B 返回目录");
+    auto* clear_cell = new MediaCell(ui::Icon::Back, i18n::tr("plugb.exit_search", "退出搜索结果 (") + query + ")", i18n::tr("plugb.search_back_hint", "点击或按 B 返回目录"));
     clear_cell->registerClickAction([this](brls::View*) {
         clearSearch();
         return true;
     });
     list_->addView(clear_cell);
 
-    list_->addView(new EmptyState(ui::Icon::Search, "正在搜索 \"" + query + "\"…",
-                                  "正在查询匹配的内容"));
+    list_->addView(new EmptyState(ui::Icon::Search, i18n::tr("plugb.searching", "正在搜索") + " \"" + query + "\"…",
+                                  i18n::tr("plugb.searching_desc", "正在查询匹配的内容")));
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
@@ -405,7 +405,7 @@ void PluginBrowserActivity::performSearch(const std::string& query) {
 void PluginBrowserActivity::renderSearchResults(const std::string& query, bool ok, const std::vector<MediaItem>& results) {
     list_->clearViews();
 
-    auto* clear_cell = new MediaCell(ui::Icon::Back, "退出搜索结果 (" + query + ")", "点击或按 B 返回目录");
+    auto* clear_cell = new MediaCell(ui::Icon::Back, i18n::tr("plugb.exit_search", "退出搜索结果 (") + query + ")", i18n::tr("plugb.search_back_hint", "点击或按 B 返回目录"));
     clear_cell->registerClickAction([this](brls::View*) {
         clearSearch();
         return true;
@@ -413,13 +413,17 @@ void PluginBrowserActivity::renderSearchResults(const std::string& query, bool o
     list_->addView(clear_cell);
 
     if (!ok) {
-        list_->addView(new EmptyState(ui::Icon::Error, "搜索失败", "请检查网络或配置，按 Y 重新搜索"));
+        list_->addView(new EmptyState(ui::Icon::Error,
+                                         i18n::tr("plugb.search_failed", "搜索失败"),
+                                         i18n::tr("plugb.search_failed_desc", "请检查网络或配置，按 Y 重新搜索")));
         return;
     }
 
     if (results.empty()) {
-        list_->addView(new EmptyState(ui::Icon::Search, "未找到与 \"" + query + "\" 相关的结果",
-                                      "请尝试更换关键词，或点击上方退出搜索"));
+        list_->addView(new EmptyState(ui::Icon::Search,
+                                      i18n::tr("plugb.no_results", "未找到相关结果") +
+                                          " \"" + query + "\"",
+                                      i18n::tr("plugb.no_results_desc", "请尝试更换关键词，或点击上方退出搜索")));
         return;
     }
 
@@ -430,9 +434,9 @@ void PluginBrowserActivity::renderSearchResults(const std::string& query, bool o
     }
 
     if (!dirs.empty()) {
-        list_->addView(new SectionHeader("文件夹 · " + std::to_string(dirs.size())));
+        list_->addView(new SectionHeader(i18n::tr("common.folder_dot", "文件夹 · ") + std::to_string(dirs.size())));
         for (const auto& d : dirs) {
-            auto* cell = new MediaCell(ui::Icon::Folder, d.name, "文件夹");
+            auto* cell = new MediaCell(ui::Icon::Folder, d.name, i18n::tr("common.folder", "文件夹"));
             cell->setChevron(true);
             std::string target = d.path;
             std::string current_plugin = plugin_path_;
@@ -468,13 +472,13 @@ void PluginBrowserActivity::renderSearchResults(const std::string& query, bool o
     }
 
     if (!playable.empty()) {
-        list_->addView(new SectionHeader("搜索结果 · " + std::to_string(playable.size())));
+        list_->addView(new SectionHeader(i18n::tr("plugb.results_header", "搜索结果 · ") + std::to_string(playable.size())));
         for (size_t i = 0; i < playable.size(); ++i) {
             const bool is_video = playable[i].is_video();
             auto* cell = new MediaCell(
                 is_video ? ui::Icon::Video : ui::Icon::Music,
                 playable[i].name,
-                is_video ? "视频" : "音频");
+                is_video ? i18n::tr("common.video", "视频") : i18n::tr("common.audio", "音频"));
             size_t idx = i;
             std::vector<MediaItem> playlist = playable;
             std::string current_plugin = plugin_path_;
@@ -488,7 +492,7 @@ void PluginBrowserActivity::renderSearchResults(const std::string& query, bool o
                     return true;
                 }
 
-                brls::Application::notify("正在解析播放直链…");
+                brls::Application::notify(i18n::tr("plugb.resolving", "正在解析播放直链…"));
                 std::thread([playlist, idx, current_plugin, target_item]() {
                     StreamSource resolved_source;
                     bool ok = PluginManager::getInstance().resolvePlayUrl(current_plugin, target_item.path, resolved_source);

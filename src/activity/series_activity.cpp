@@ -81,7 +81,7 @@ brls::View* SeriesActivity::createContentView() {
         std::snprintf(buf, sizeof(buf), "★ %.1f · ", series_.rating);
         tag_text += buf;
     }
-    tag_text += "共 " + std::to_string(series_.episodes.size()) + " 集";
+    tag_text += i18n::tr("series.total_prefix", "共 ") + std::to_string(series_.episodes.size()) + i18n::tr("series.total_suffix", " 集");
 
     auto* tag_lbl = new brls::Label();
     tag_lbl->setText(tag_text);
@@ -112,12 +112,12 @@ brls::View* SeriesActivity::createContentView() {
         // 文件名里没有集号时（OP/ED、录屏）才退回下标。
         const int real_ep = series_.episodeOf(static_cast<size_t>(series_.last_watched_idx));
         const int shown_ep = (real_ep > 0) ? real_ep : (series_.last_watched_idx + 1);
-        play_label = "继续播放：第 " + std::to_string(shown_ep) + " 集";
+        play_label = i18n::tr("series.resume_ep", "继续播放：第 ") + std::to_string(shown_ep) + i18n::tr("series.total_suffix", " 集");
         if (series_.last_watched_pos > 0) {
             play_label += " (" + MediaScanner::formatDuration(series_.last_watched_pos) + ")";
         }
     } else {
-        play_label = "从第 1 集开始播放";
+        play_label = i18n::tr("series.from_ep1", "从第 1 集开始播放");
     }
 
     play_btn_ = new ToolButton(play_label, ui::Icon::Play, 14.0f);
@@ -217,8 +217,8 @@ void SeriesActivity::refreshEpisodeList() {
 
     if (series_.episodes.empty()) {
         episode_list_->addView(new EmptyState(
-            ui::Icon::Video, "暂无剧集分集",
-            "未能检索到可播放的媒体分集文件"));
+            ui::Icon::Video, i18n::tr("series.no_eps", "暂无剧集分集"),
+            i18n::tr("series.no_eps_desc", "未能检索到可播放的媒体分集文件")));
         return;
     }
 
@@ -229,7 +229,7 @@ void SeriesActivity::refreshEpisodeList() {
 
         std::string detail = MediaScanner::formatFileSize(item.size);
         if (!item.matched_subtitles.empty()) {
-            detail += " · 含字幕";
+            detail += i18n::tr("series.has_sub", " · 含字幕");
         }
 
         auto* cell = new MediaCell(ui::Icon::Video, item.name, detail);
@@ -243,9 +243,9 @@ void SeriesActivity::refreshEpisodeList() {
             } else if (rec.duration > 0 && rec.position > 10) {
                 float ratio = static_cast<float>((double)rec.position / rec.duration);
                 cell->setProgress(ratio);
-                std::string badge_str = "看到 " + MediaScanner::formatDuration(rec.position);
+                std::string badge_str = i18n::tr("series.watched_prefix", "看到 ") + MediaScanner::formatDuration(rec.position);
                 if (static_cast<int>(i) == series_.last_watched_idx) {
-                    badge_str += " · 续播";
+                    badge_str += i18n::tr("series.continue_suffix", " · 续播");
                 }
                 cell->setBadge(badge_str);
             }
@@ -267,7 +267,7 @@ void SeriesActivity::playEpisode(size_t index) {
     auto js_plug = PluginManager::getInstance().getJSPlugin(series_.folder_path);
     if (js_plug && js_plug->hasMediaStream()) {
         const auto& ep = series_.episodes[index];
-        brls::Application::notify("正在解析剧集播放直链…");
+        brls::Application::notify(i18n::tr("series.resolving", "正在解析剧集播放直链…"));
         std::string folder_path = series_.folder_path;
         auto episodes = series_.episodes;
         std::string ep_path = ep.path;

@@ -22,7 +22,14 @@ namespace {
 
 constexpr float kContentSafeMargin = 28.0f;
 
-const char* kDefaultTitle = "选择文件夹";
+// **不能做成全局变量。**
+//
+// i18n 的翻译表在首次 tr() 调用时才加载，而全局变量的初始化
+// 发生在 main() 之前 —— 那时拿到的还是空表，会固化成一个错误的值
+// （而且之后再也不会更新）。改成函数，每次按需取当前语言。
+std::string defaultTitle() {
+    return i18n::tr("fp.title_folder", "选择文件夹");
+}
 
 std::string lowerAscii(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
@@ -53,7 +60,7 @@ bool matchesPrefix(const std::string& filename, const std::string& prefix) {
 FilePickerActivity* FilePickerActivity::folders(OnPick on_pick) {
     auto* a = new FilePickerActivity();
     a->mode_ = Mode::Folder;
-    a->title_ = kDefaultTitle;
+    a->title_ = defaultTitle();
     a->on_pick_ = std::move(on_pick);
     return a;
 }
@@ -68,7 +75,7 @@ FilePickerActivity* FilePickerActivity::files(std::vector<std::string> extension
     a->extensions_ = std::move(extensions);
     for (auto& e : a->extensions_) e = lowerAscii(e);
     a->prefer_prefix_ = std::move(prefer_prefix);
-    a->title_ = title.empty() ? "选择文件" : std::move(title);
+    a->title_ = title.empty() ? i18n::tr("fp.title_file", "选择文件") : std::move(title);
     a->on_pick_ = std::move(on_pick);
 
     // 默认停在起始目录：同名字幕 90% 的情况已经在那里了，
@@ -118,7 +125,7 @@ void FilePickerActivity::onContentAvailable() {
 
 std::string FilePickerActivity::currentTitle() const {
     if (current_path_.empty()) {
-        return isFileMode() ? title_ : "选择存储位置";
+        return isFileMode() ? title_ : i18n::tr("fp.title_storage", "选择存储位置");
     }
     std::string name = fs::path(current_path_).filename().string();
     if (name.empty()) name = current_path_;
@@ -173,7 +180,7 @@ void FilePickerActivity::render() {
 }
 
 void FilePickerActivity::renderRoot() {
-    list_->addView(new SectionHeader(isFileMode() ? "从哪个存储位置找" : "选择要浏览的存储位置"));
+    list_->addView(new SectionHeader(isFileMode() ? i18n::tr("fp.which_storage", "从哪个存储位置找") : i18n::tr("fp.which_storage_desc", "选择要浏览的存储位置")));
 
     auto sources = MediaScanner::getInstance().getAvailableSources();
     for (const auto& src : sources) {
@@ -188,14 +195,14 @@ void FilePickerActivity::renderRoot() {
     }
 
     if (sources.empty()) {
-        list_->addView(new EmptyState(ui::Icon::Drive, "没有找到可用的存储设备",
-                                      "可以用下面的手动输入作为兜底"));
+        list_->addView(new EmptyState(ui::Icon::Drive, i18n::tr("fp.no_device", "没有找到可用的存储设备"),
+                                      i18n::tr("fp.no_device_desc", "可以用下面的手动输入作为兜底")));
     }
 
     // 兜底：手动输入。放在最后，不再是唯一入口。
     auto* manual = new MediaCell(
-        ui::Icon::Plus, isFileMode() ? "手动输入文件路径" : "手动输入路径",
-        "适用于网络挂载点或未自动探测的目录");
+        ui::Icon::Plus, isFileMode() ? i18n::tr("fp.manual_file", "手动输入文件路径") : i18n::tr("fp.manual_path", "手动输入路径"),
+        i18n::tr("fp.manual_desc", "适用于网络挂载点或未自动探测的目录"));
     manual->setChevron(true);
     manual->registerClickAction([this](brls::View*) {
         const bool file_mode = isFileMode();
@@ -214,9 +221,9 @@ void FilePickerActivity::renderRoot() {
                     });
                     return;
                 }
-                brls::Application::notify("路径不存在");
+                brls::Application::notify(i18n::tr("fp.path_missing", "路径不存在"));
             },
-            isFileMode() ? "输入文件绝对路径" : "输入文件夹绝对路径", "路径", 512);
+            isFileMode() ? i18n::tr("fp.input_file_abs", "输入文件绝对路径") : i18n::tr("fp.input_dir_abs", "输入文件夹绝对路径"), i18n::tr("fp.path", "路径"), 512);
         return true;
     });
     list_->addView(manual);
@@ -234,8 +241,8 @@ void FilePickerActivity::renderDirectory() {
 
     // Folder 模式才有「选择当前文件夹」
     if (!isFileMode()) {
-        auto* pick_here = new MediaCell(ui::Icon::Check, "添加当前文件夹",
-                                        "将整个 " + currentTitle() + " 加入媒体库");
+        auto* pick_here = new MediaCell(ui::Icon::Check, i18n::tr("fp.add_current", "添加当前文件夹"),
+                                        i18n::tr("fp.add_current_prefix", "将整个 ") + currentTitle() + i18n::tr("fp.add_current_suffix", " 加入媒体库"));
         std::string here = current_path_;
         pick_here->registerClickAction([this, here](brls::View*) {
             auto cb = on_pick_;
@@ -290,9 +297,9 @@ void FilePickerActivity::renderDirectory() {
 
     // 子目录
     if (!dirs.empty()) {
-        list_->addView(new SectionHeader("子文件夹"));
+        list_->addView(new SectionHeader(i18n::tr("fp.subfolder", "子文件夹")));
         for (const auto& d : dirs) {
-            auto* cell = new MediaCell(ui::Icon::Folder, fs::path(d).filename().string(), "文件夹");
+            auto* cell = new MediaCell(ui::Icon::Folder, fs::path(d).filename().string(), i18n::tr("common.folder", "文件夹"));
             cell->setChevron(true);
             cell->registerClickAction([this, d](brls::View*) {
                 navigateTo(d);
@@ -304,27 +311,27 @@ void FilePickerActivity::renderDirectory() {
 
     if (isFileMode()) {
         const std::string header = files.empty()
-            ? "字幕文件"
-            : "字幕文件 · " + std::to_string(files.size());
+            ? i18n::tr("fp.subtitle_file", "字幕文件")
+            : i18n::tr("fp.subtitle_dot", "字幕文件 · ") + std::to_string(files.size());
         list_->addView(new SectionHeader(header));
 
         if (files.empty()) {
-            std::string hint = "这个文件夹里没有可用的字幕文件";
+            std::string hint = i18n::tr("fp.no_sub_here", "这个文件夹里没有可用的字幕文件");
             if (!extensions_.empty()) {
-                hint += "\n支持 ";
+                hint += i18n::tr("fp.supported", "\n支持 ");
                 for (size_t i = 0; i < extensions_.size(); ++i) {
                     if (i) hint += " / ";
                     hint += extensions_[i];
                 }
             }
-            list_->addView(new EmptyState(ui::Icon::Subtitles, "没有找到字幕文件", hint));
+            list_->addView(new EmptyState(ui::Icon::Subtitles, i18n::tr("fp.no_sub", "没有找到字幕文件"), hint));
         } else {
             for (const auto& f : files) {
                 const std::string name = fs::path(f).filename().string();
                 const bool matched = matchesPrefix(name, prefer_prefix_);
                 auto* cell = new MediaCell(ui::Icon::Subtitles, name,
-                                           matched ? "与当前片名匹配" : "字幕文件");
-                if (matched) cell->setBadge("同名");
+                                           matched ? i18n::tr("fp.match_current", "与当前片名匹配") : i18n::tr("fp.subtitle_file", "字幕文件"));
+                if (matched) cell->setBadge(i18n::tr("fp.same_name", "同名"));
                 cell->registerClickAction([this, f](brls::View*) {
                     auto cb = on_pick_;
                     brls::Application::popActivity(brls::TransitionAnimation::FADE, [cb, f]() {
@@ -340,8 +347,8 @@ void FilePickerActivity::renderDirectory() {
 
     // Folder 模式：只有子目录
     if (dirs.empty()) {
-        list_->addView(new EmptyState(ui::Icon::Folder, "这里没有子文件夹",
-                                      "可以直接用上面的「添加当前文件夹」"));
+        list_->addView(new EmptyState(ui::Icon::Folder, i18n::tr("fp.no_subfolder", "这里没有子文件夹"),
+                                      i18n::tr("fp.no_subfolder_desc", "可以直接用上面的「添加当前文件夹」")));
     }
 }
 

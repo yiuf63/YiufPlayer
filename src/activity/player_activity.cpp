@@ -137,7 +137,10 @@ void PlayerActivity::showPlaylistDialog() {
                 const int mins = static_cast<int>(rec.position) / 60;
                 const int secs = static_cast<int>(rec.position) % 60;
                 char buf[32];
-                std::snprintf(buf, sizeof(buf), "上次看到 %d:%02d", mins, secs);
+                // snprintf 需要 const char*，先取出再传（tr 返回 std::string）
+                const std::string fmt =
+                    i18n::tr("player.last_watched", "上次看到 %d:%02d");
+                std::snprintf(buf, sizeof(buf), fmt.c_str(), mins, secs);
                 detail += detail.empty() ? buf : std::string(" · ") + buf;
             }
         }
@@ -188,8 +191,8 @@ void PlayerActivity::playCurrentIndex() {
     // 检查本地文件是否存在，避免静默黑屏
     if (item.path.find("://") == std::string::npos && !std::filesystem::exists(item.path)) {
         brls::Logger::error("PlayerActivity: 文件不存在 {}", item.path);
-        brls::Dialog* dialog = new brls::Dialog("播放失败\n\n视频文件不存在或已被移动：\n" + item.path);
-        dialog->addButton("返回", []() {
+        brls::Dialog* dialog = new brls::Dialog(i18n::tr("player.play_failed", "播放失败\n\n视频文件不存在或已被移动：\n") + item.path);
+        dialog->addButton(i18n::tr("common.back", "返回"), []() {
             brls::Application::popActivity();
         });
         dialog->open();
