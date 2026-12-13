@@ -376,5 +376,13 @@
   "nav": {
     "prev_tab": "上一页",
     "next_tab": "下一页"
+  },
+  "font_scale": {
+    "small": "紧凑",
+    "small_desc": "小屏 / 远距离，一屏多放几项",
+    "normal": "标准",
+    "normal_desc": "默认，按 40cm 握持距离设计",
+    "large": "大字",
+    "large_desc": "近距 / 视力不便，优先看清文字"
   }
 }

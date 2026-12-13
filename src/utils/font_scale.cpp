@@ -1,3 +1,4 @@
+#include "utils/i18n.hpp"
 #include "utils/font_scale.hpp"
 
 #include <algorithm>
@@ -25,10 +26,22 @@ const std::vector<FontScale::Option>& FontScale::options() {
     //   1.00 —— 标准，设计基准。
     //   1.20 —— 上限。再大则列表一行放不下两个中文词，卡片标题全部截断，
     //           扫描目录的完整路径也会被省略号吃掉。
+    // **label / desc 必须走 i18n。**
+    //
+    // 这两个字段直接显示在设置页的「界面字号」一行里
+    // （`界面字号：标准` + 副标题）。写死中文时，英文界面会变成
+    //     Interface text size: 标准
+    // —— 中英混排。本轮就是抓英文截图才发现的。
     static const std::vector<Option> opts = {
-        {0.85f, "small", "紧凑", "小屏 / 远距离，一屏多放几项"},
-        {1.00f, "normal", "标准", "默认，按 40cm 握持距离设计"},
-        {1.20f, "large", "大字", "近距 / 视力不便，优先看清文字"},
+        {0.85f, "small",
+         i18n::tr("font_scale.small", "紧凑"),
+         i18n::tr("font_scale.small_desc", "小屏 / 远距离，一屏多放几项")},
+        {1.00f, "normal",
+         i18n::tr("font_scale.normal", "标准"),
+         i18n::tr("font_scale.normal_desc", "默认，按 40cm 握持距离设计")},
+        {1.20f, "large",
+         i18n::tr("font_scale.large", "大字"),
+         i18n::tr("font_scale.large_desc", "近距 / 视力不便，优先看清文字")},
     };
     return opts;
 }

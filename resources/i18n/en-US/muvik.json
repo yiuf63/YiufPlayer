@@ -376,5 +376,13 @@
   "nav": {
     "prev_tab": "Previous",
     "next_tab": "Next"
+  },
+  "font_scale": {
+    "small": "Compact",
+    "small_desc": "Small screens / viewing from afar",
+    "normal": "Standard",
+    "normal_desc": "Default, tuned for handheld distance",
+    "large": "Large",
+    "large_desc": "Closer viewing or low vision"
   }
 }

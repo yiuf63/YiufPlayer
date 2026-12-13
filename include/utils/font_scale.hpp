@@ -25,8 +25,11 @@ public:
     struct Option {
         float scale;
         const char* key;    // 稳定标识，写进配置文件（不随界面语言变）
-        const char* label;  // 界面显示
-        const char* desc;   // 副标题
+        // 界面文字用 std::string：它们要经过 i18n::tr() 取当前语言，
+        // 而 tr() 返回 std::string。用 const char* 接会悬垂
+        // （tr() 的返回值是临时对象）。
+        std::string label;  // 界面显示
+        std::string desc;   // 副标题
     };
 
     // 可选档位。刻意只有三档：

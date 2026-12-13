@@ -372,6 +372,21 @@ def main():
     check("按键提示全部走 i18n", not hard,
           hard[0][:60] if hard else "")
 
+    # 设置项的中文标签也必须走 i18n。
+    #
+    # 本轮加完按键提示的检查后，抓英文截图又发现设置页写着
+    #   Interface text size: 标准
+    # —— `font_scale.cpp` 的三档 label/desc 是裸中文字面量。
+    # 这类「拼在别的文字后面」的短标签最容易漏，因为它不像
+    # registerAction 那样有固定形态。
+    fs = ROOT / "src" / "utils" / "font_scale.cpp"
+    if fs.exists():
+        src_fs = fs.read_text(encoding="utf-8", errors="ignore")
+        # labels 必须由 i18n::tr 产生
+        n_tr = len(_re.findall(r'i18n::tr\("font_scale\.', src_fs))
+        check("字号档位名称走 i18n", n_tr >= 6,
+              f"找到 {n_tr} 处 font_scale 的 i18n::tr，应为 6")
+
     # ── 支持语言与翻译完整性 ────────────────────────────────
     # Steam 商店页要填「支持的语言（界面/字幕）」。判断依据必须与代码
     # 实际支持的一致 —— 资源目录存在不代表语言可用。
