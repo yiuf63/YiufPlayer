@@ -197,7 +197,10 @@
     "sdcard_root": "MicroSD 存储卡 (/mnt/SDCARD)",
     "sdcard_videos": "MicroSD 视频目录 (/mnt/SDCARD/Videos)",
     "system_root": "系统根目录 (/)",
-    "udisk_root": "内置存储 (/mnt/UDISK)"
+    "udisk_root": "内置存储 (/mnt/UDISK)",
+    "downloads_dir": "下载目录 (Downloads)",
+    "home_dir": "个人主目录 (Home)",
+    "android_internal": "内部存储"
   },
   "history": {
     "title": "历史",

@@ -379,6 +379,19 @@ def main():
     # —— `font_scale.cpp` 的三档 label/desc 是裸中文字面量。
     # 这类「拼在别的文字后面」的短标签最容易漏，因为它不像
     # registerAction 那样有固定形态。
+    # 存储源名称也必须走 i18n。
+    #
+    # scanner.cpp 里 7 个 addSource 中，有 5 个用了 i18n::tr，
+    # 但 downloads / home 两个写死中文 —— 英文界面上是
+    # 「下载目录 (Downloads)」，中英拼在一起。
+    # 这种「同一段代码里大部分走了、少数漏了」最容易被忽略。
+    sc = ROOT / "src" / "utils" / "scanner.cpp"
+    if sc.exists():
+        src_sc = sc.read_text(encoding="utf-8", errors="ignore")
+        bad = _re.findall(r'addSource\(\s*"[a-z_]+",\s*"[^"]*[\u4e00-\u9fff][^"]*"', src_sc)
+        check("存储源名称全部走 i18n", not bad,
+              bad[0][:50] if bad else "")
+
     fs = ROOT / "src" / "utils" / "font_scale.cpp"
     if fs.exists():
         src_fs = fs.read_text(encoding="utf-8", errors="ignore")

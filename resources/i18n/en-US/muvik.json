@@ -197,7 +197,10 @@
     "sdcard_root": "MicroSD card (/mnt/SDCARD)",
     "sdcard_videos": "MicroSD videos (/mnt/SDCARD/Videos)",
     "system_root": "System root (/)",
-    "udisk_root": "Internal storage (/mnt/UDISK)"
+    "udisk_root": "Internal storage (/mnt/UDISK)",
+    "downloads_dir": "Downloads",
+    "home_dir": "Home folder",
+    "android_internal": "Internal storage"
   },
   "history": {
     "title": "History",

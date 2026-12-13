@@ -103,9 +103,13 @@ std::vector<StorageSource> MediaScanner::getAvailableSources() {
 #if defined(ANDROID)
     {
         // 内置存储：先按当前用户的 /sdcard（最通用，非 0 用户也能用）
-        addSource("android_internal", "内部存储", "/sdcard", "sd_card", false, true);
+        addSource("android_internal",
+                  i18n::tr("files.android_internal", "内部存储"),
+                  "/sdcard", "sd_card", false, true);
         // 兜底：部分 ROM 没有 /sdcard 软链
-        addSource("android_emulated_0", "内部存储", "/storage/emulated/0", "sd_card", false, true);
+        addSource("android_emulated_0",
+                  i18n::tr("files.android_internal", "内部存储"),
+                  "/storage/emulated/0", "sd_card", false, true);
 
         // 常用媒体目录（存在才列出，让用户少点两层）
         for (const char* sub : {"Movies", "Music", "Download", "DCIM"}) {
@@ -252,9 +256,14 @@ std::vector<StorageSource> MediaScanner::getAvailableSources() {
                   home_dir + "/Videos", "video_library", false, true);
         addSource("music", i18n::tr("files.music_dir", "音乐目录") + " (Music)",
                   home_dir + "/Music", "music_note", false, true);
-        addSource("downloads", "下载目录 (Downloads)",
+        // 这两个当初漏了 i18n::tr —— 同一段代码里上面三项都走了，
+        // 只有它们写死中文，英文界面上是「下载目录 (Downloads)」这样
+        // 中英拼在一起。抓英文截图才发现。
+        addSource("downloads",
+                  i18n::tr("files.downloads_dir", "下载目录 (Downloads)"),
                   home_dir + "/Downloads", "file_download", false, true);
-        addSource("home", "个人主目录 (Home)",
+        addSource("home",
+                  i18n::tr("files.home_dir", "个人主目录 (Home)"),
                   home_dir, "folder_home", false, true);
     }
 
