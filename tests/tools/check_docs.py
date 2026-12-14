@@ -395,6 +395,47 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_no_hardcoded_check_counts():
+    """文档里不得写死「N 项检查 / N 套测试」这类会过期的数字。
+
+    `docs/CI-AUDIT.md` 早就定过这条规矩：
+
+        早期文档里写「verify_ui（79 项）」「（109 项）」「release_check（31 项）」
+        后来检查一直在增加，这些数字全部过期了，而且没有任何机制会提醒
+        ……现在统一改成「见 verify_ui.py --list」这类可执行的引用。
+
+    但 `RELEASE-BLOCKERS.md` 仍写着「8 套单测 + … + 47 项文档一致性 +
+    30 项发布检查 + 16 项目标覆盖」—— 实测分别是 29 / 225 / 38 / 18，
+    **四个数字全是错的**。
+
+    判据：扫描当前状态类文档，出现「N 项 + 检查类名词」即报错
+    （历史记录文档如 CI-AUDIT / HANDOVER 除外）。
+    """
+    targets = [
+        ROOT / "RELEASE-BLOCKERS.md",
+        ROOT / "README.md",
+        ROOT / "README_zh.md",
+        ROOT / "docs" / "UI-DESIGN.md",
+    ]
+    # 历史记录类文档说的是「当时」的状态，允许保留旧数字
+    bad = []
+    pat = re.compile(
+        r"(\d+)\s*(?:套单测|套单元测试|项文档一致性|项发布检查|"
+        r"项目标覆盖|项自动检查|组独立单元测试|unit test suites)")
+    for f in targets:
+        if not f.exists():
+            continue
+        for i, ln in enumerate(f.read_text(encoding="utf-8",
+                                          errors="ignore").splitlines(), 1):
+            for m in pat.finditer(ln):
+                # 「各项数以脚本输出为准」这类说明不算
+                if "为准" in ln or "脚本" in ln:
+                    continue
+                bad.append(f"{f.name}:{i} ({m.group(0)})")
+    check("文档没有写死会过期的检查项数", not bad,
+          f"写死了：{bad[:4]}" if bad else "无写死项数")
+
+
 def check_content_survey_sections():
     """内容调查问卷的三部分必须在文档里都有交代。
 
@@ -517,12 +558,22 @@ def check_readme_test_count():
     # 第一版只数 TESTS 数组，得到 28，与实测 29 对不上。
     if "test_plugin_installer.cpp" in txt:
         n_tests += 1
+    # **README 现在不写套件数了（按 CI-AUDIT 的规矩改成「见输出」）。**
+    #
+    # 第 163 轮改成不写数字后，这段检查因为 `if not m2: continue`
+    # 静默消失 —— 总项数从 225 掉到 224，且没人知道少了一项。
+    #
+    # 所以这里分两种情况都显式记录：
+    #   - 写了数字 → 核对它
+    #   - 没写数字 → 记一条「已改为可执行引用」（通过）
     for readme in (ROOT / "README.md", ROOT / "README_zh.md"):
         if not readme.exists():
             continue
         rtxt = readme.read_text(encoding="utf-8", errors="ignore")
         m2 = re.search(r"(\d+)\s*(?:unit test suites|组独立单元测试)", rtxt)
         if not m2:
+            check(f"{readme.name} 未写死测试套件数", True,
+                  f"实际 {n_tests} 组，引用脚本输出")
             continue
         claimed = int(m2.group(1))
         check(f"{readme.name} 的测试套件数与实际一致", claimed == n_tests,
@@ -668,6 +719,7 @@ def main():
     check_store_check_count()
     check_review_timing_claims()
     check_content_survey_sections()
+    check_no_hardcoded_check_counts()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

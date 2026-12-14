@@ -186,7 +186,7 @@ docker run --rm -v "$PWD:/src" -w /src yiufplayer-linux bash scripts/build-linux
 Yiuf Player 包含完善的质量验证套件，覆盖业务逻辑、内存安全与界面渲染：
 
 ```bash
-# 运行 29 组独立单元测试
+# 运行全部独立单元测试（项数见最后一行输出）
 ./tests/run_tests.sh
 
 # 运行端到端 UI 与无头 GL 帧缓冲冒烟测试

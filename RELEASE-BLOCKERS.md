@@ -27,7 +27,7 @@
 | 类别 | 状态 | 阻断发布 |
 | :--- | :--- | :---: |
 | 功能实现 | 全部完成并有实测证据 | — |
-| 自动化测试 | 8 套单测 + 端到端 + 47 项文档一致性 + 30 项发布检查 + 16 项目标覆盖（各项数以脚本输出为准） | — |
+| 自动化测试 | 单测 + 端到端 + 文档一致性 + 发布检查 + 目标覆盖（**各项数以脚本自身输出为准**，见下「发布前最后一遍检查」） | — |
 | **源码可获取（GPL-3.0 §6）** | **未公开**（当前是私有仓库） | **是** |
 | **Flatpak 构建** | **未执行**（需 flatpak-builder + 网络） | **是** |
 | **Steam Deck 实机** | **未验证** | **是** |
@@ -249,7 +249,7 @@ python3 tests/tools/verify_ui.py
 
 ```bash
 # 全部五套（各项数以脚本自身输出为准；下面只写组名）
-./tests/run_tests.sh                    # 8 套单元测试
+./tests/run_tests.sh                    # 单元测试
 python3 tests/tools/verify_ui.py        # 端到端（渲染/播放/字幕/手势/插件…）
 python3 tests/tools/check_docs.py       # 文档与实现一致性
 python3 tests/tools/release_check.py    # 发布前清单（发布模式）
