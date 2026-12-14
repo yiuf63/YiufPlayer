@@ -23,7 +23,7 @@ On gaming handhelds like **Steam Deck**, **ROG Ally**, **Legion Go**, or on livi
 
 * **Instant Startup**: Native C++17 binary (~7.6 MB), first frame in **well under a second** (measured 350–420 ms end-to-end on Apple Silicon including window creation and GL init).
 * **Handheld & Controller First**: Built entirely for D-Pad, thumbsticks, triggers, and full touch gestures.
-* **SteamOS Native**: Integrates seamlessly with Steam Deck — auto-detects MicroSD cards, invokes the native Steam virtual keyboard, and provides Steam grid art assets.
+* **SteamOS Native**: Integrates seamlessly with Steam Deck — auto-detects MicroSD cards, ships a built-in gamepad virtual keyboard, and provides Steam grid art assets.
 * **Pure & Free**: 100% open source under GNU GPL-3.0, zero tracking, zero mandatory cloud accounts.
 * **QuickJS Sandboxed Extensibility**: Write lightweight JavaScript plugins for custom online video sources and metadata scrapers without compiling C++.
 

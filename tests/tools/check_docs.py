@@ -447,7 +447,19 @@ def check_readme_ime_claim():
         flattened = " ".join(txt.splitlines())
         bad_sents = []
         for sent in re.split(r"(?<=[。！？.!?])\s+", flattened):
-            if "steam://open/keyboard" not in sent:
+            # **两种说法都要管**：
+            #   a) 直接写 `steam://open/keyboard` 这个 URL
+            #   b) 只写「invokes the native Steam virtual keyboard」之类
+            #      —— 上一轮我修完 Features 里的 URL 说法后，Intro 里那句
+            #      「invokes the native Steam virtual keyboard」**漏了**
+            #      （它不含 URL，原判据抓不到）。
+            mentions_url = "steam://open/keyboard" in sent
+            mentions_native = bool(re.search(
+                r"native Steam (?:virtual )?keyboard|"
+                r"SteamOS 原生(?:软)?键盘|SteamDeck 官方原生屏幕键盘|"
+                r"Steam 原生(?:软)?键盘|Steam OSK",
+                sent))
+            if not (mentions_url or mentions_native):
                 continue
             if not any(w in sent for w in negations):
                 bad_sents.append(sent.strip()[:80])
