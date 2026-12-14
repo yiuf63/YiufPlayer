@@ -567,6 +567,35 @@ def main():
         check("选定的商店分类在官方允许范围内", in_list,
               "" if in_list else f"{chosen} 不在官方列表里")
 
+    # ── 改写源码的检查工具必须还原 mtime ────────────────────────
+    #
+    # 实测（第 142 轮）：`release_check.py` 的 `install_to()` 会临时把
+    # CMakeLists 的 `if (UNIX AND NOT APPLE)` 改成 `OR APPLE` 以便验证
+    # 安装规则，`finally` 里还原了**内容**却留下了新的 mtime。
+    #
+    # 后果：跑一次 `check-all.sh`，两个发布包立刻被判「过期 6 分钟」，
+    # 整体变红。此前三轮都以为是「包真的过期」，重新打包了三次 ——
+    # 实际是检查工具自己改坏了源码时间戳。
+    #
+    # 判据：凡是在代码里 `write_text` 改写 CMakeLists 的地方，
+    # 必须同时出现 `os.utime` 还原时间戳。
+    print("\n── 检查工具不污染源码 ──")
+    rc = ROOT / "tests" / "tools" / "release_check.py"
+    if rc.exists():
+        rtxt2 = rc.read_text(encoding="utf-8", errors="ignore")
+        rewrites_cmake = bool(_re.search(
+            r"cm\.write_text\(", rtxt2)) if False else ("cm.write_text(" in rtxt2)
+        # **只看非注释行。** 第一版用 `"os.utime" in rtxt2`，
+        # 删掉真正的调用后仍被注释里的同一词命中，反向验证没抓到。
+        _code_lines = [ln for ln in rtxt2.splitlines()
+                       if not ln.strip().startswith("#")]
+        restores_mtime = any("os.utime(" in ln for ln in _code_lines)
+        check("release_check 改写 CMakeLists 后还原 mtime",
+              (not rewrites_cmake) or restores_mtime,
+              "" if (not rewrites_cmake or restores_mtime)
+              else "release_check 会改写 CMakeLists 却没有 os.utime —— "
+                   "每跑一次 check-all 都会让发布包变成「过期」")
+
     # ── 生成产物不得被 git 跟踪 ────────────────────────────────
     #
     # 实测（第 141 轮）：`steampipe/content/`（prepare-steampipe.py 每次

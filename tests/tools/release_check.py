@@ -98,6 +98,16 @@ def install_to(prefix):
     """
     cm = ROOT / "CMakeLists.txt"
     backup = cm.read_text(encoding="utf-8")
+    # **必须连 mtime 一起还原。**
+    #
+    # 实测（第 142 轮）：`check-all.sh` 两次跑完，`CMakeLists.txt` 的
+    # mtime 被推到当前时间 —— 内容一模一样（`finally` 还原了），
+    # 但 `package_check` 的新鲜度判据只比 mtime，于是两个发布包
+    # 立刻变成「过期 6 分钟」，`check-all` 变红。
+    #
+    # 这已经是第三次出现「包莫名过期」，前两次没查清原因，这次定位到：
+    # 就是这个函数在改写后只还原了内容。用 os.utime 连时间戳一起还原。
+    _cm_stat = cm.stat()
     try:
         patched = backup.replace("if (UNIX AND NOT APPLE)",
                                  "if (UNIX OR APPLE)  # release_check 临时")
@@ -148,6 +158,11 @@ def install_to(prefix):
         return r.returncode == 0, r.stdout + r.stderr
     finally:
         cm.write_text(backup, encoding="utf-8")
+        # 还原时间戳：先写内容（会刷新 atime/mtime），再改回去
+        try:
+            os.utime(str(cm), (_cm_stat.st_atime, _cm_stat.st_mtime))
+        except OSError:
+            pass
         # **不要在这里删构建目录。**
         #
         # 第一版在这里 rmtree，结果 main() 后面才跑的许可证审计
