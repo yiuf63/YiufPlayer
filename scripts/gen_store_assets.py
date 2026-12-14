@@ -153,6 +153,37 @@ def make_wide(w, h, out, title="Yiuf Player", sub=""):
     return out
 
 
+def make_library_hero(out, w=3840, h=1240):
+    """库主视觉：**不含任何文字**，关键内容在居中 860×380 安全区内。
+
+    Valve 规范原文："This image cannot include any text."
+    安全区会随客户端窗口缩放而不被裁掉，超出部分可能被 crop。
+    """
+    img = Image.new("RGB", (w, h), BG_DARK)
+    bg_gradient(img, BG_DARK, (14, 24, 38))
+    # 图标放在正中央：尺寸小于 380px 安全区高度，保证不被裁
+    draw_logo(img, w * 0.5, h * 0.5, int(380 * 0.8))
+    img.save(out, "PNG")
+    return out
+
+
+def make_library_logo(out, w=1280, h=720):
+    """库徽标：只含标志文字与图标，**透明背景**。
+
+    Valve 规范：仅含徽标文字（可加图案），透明背景 PNG，
+    宽度 1280 和/或高度 720。
+    """
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    # 左侧文字
+    d = ImageDraw.Draw(img)
+    f = font(int(h * 0.17), bold=True)
+    d.text((w * 0.07, h * 0.40), "Yiuf", font=f, fill=INK + (255,))
+    # 右侧图标（draw_logo 直接画在 RGBA 上，背景保持透明）
+    draw_logo(img, w * 0.78, h * 0.5, int(h * 0.42))
+    img.save(out, "PNG")
+    return out
+
+
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else "docs/store-assets/capsules"
     os.makedirs(out_dir, exist_ok=True)
@@ -175,14 +206,33 @@ def main():
                              "Yiuf Player", 17, int(87 * 0.42)))
     made.append(make_capsule(374, 448, f"{out_dir}/vertical-capsule.png",
                              "Yiuf\nPlayer", int(448 * 0.105), int(448 * 0.40)))
+    # **不得添加营销标语。**
+    #
+    # Valve 图形素材规则（[Graphical Asset Rules]）原文：
+    #   「Content on base graphical asset capsules on Steam is limited to
+    #    game artwork, the game name, and any official subtitle.」
+    #
+    # "Play your own library on a handheld" 是营销标语，不是官方副标题 ——
+    # 归入「no other miscellaneous text」。而且实测字号下它会在
+    # 810 高的图里与右侧 logo 重叠（截图上明显被图标压住一截）。
     made.append(make_wide(1438, 810, f"{out_dir}/page-background.png",
-                          "Yiuf Player",
-                          "Play your own library on a handheld"))
-    made.append(make_wide(3840, 1240, f"{out_dir}/library-hero.png",
-                          "Yiuf Player",
-                          "Play your own library on a handheld"))
-    made.append(make_wide(1280, 720, f"{out_dir}/library-logo.png",
-                          "Yiuf", ""))
+                          "Yiuf Player"))
+    # **库主视觉不得含任何文字。**
+    #
+    # Valve 官方原文（[库资产]）：
+    #   "This image cannot include any text. At the center of the template
+    #    is a 'safe area' of 860px x 380px. This area will remain uncropped
+    #    across scaling and resizing of the Steam client window."
+    #
+    # 原来这里传了 "Yiuf Player" —— 违规。改成纯图形，关键内容
+    # （播放器图标）落在居中 860×380 安全区内。
+    made.append(make_library_hero(f"{out_dir}/library-hero.png"))
+    # **库徽标必须输出透明背景（RGBA）。**
+    #
+    # Valve 库资产文档：「PNG 图片应具有透明背景」—— 它会被叠加在
+    # 库主页图片之上。原来走 make_wide 生成的是不透明深色底，
+    # 上传后会显示成一块突兀的深色方块。
+    made.append(make_library_logo(f"{out_dir}/library-logo.png"))
     # 600×900 竖版库图
     made.append(make_capsule(600, 900, f"{out_dir}/library-capsule.png",
                              "Yiuf\nPlayer", int(900 * 0.075), int(900 * 0.34)))

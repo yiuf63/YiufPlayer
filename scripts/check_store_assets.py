@@ -35,8 +35,19 @@ CAPSULE_SPEC = {
 }
 
 # 必须含产品名的图（小图单独出现，没有上下文）
+# **必须有产品名的图。**
+#
+# 注意 `library-hero.png` **不在这里** —— 恰恰相反，Valve 规定
+# 库主视觉不得含任何文字：
+#   "This image cannot include any text."（[库资产] 文档原文）
+# 它原来被错误地列进 NEEDS_NAME，于是「hero 上有产品名」这个
+# **违规**状态被检查当成了合格。
 NEEDS_NAME = {"header-capsule.png", "small-capsule.png", "main-capsule.png",
-              "vertical-capsule.png", "library-capsule.png", "library-hero.png"}
+              "vertical-capsule.png", "library-capsule.png"}
+
+# 反过来：**不得含文字**的图。
+# 判据与 NEEDS_NAME 相反 —— 亮像素横向跨度必须很小（只有图形，无文字行）。
+NO_TEXT = {"library-hero.png"}
 # 库标志按规范只放标志
 LOGO_ONLY = {"library-logo.png"}
 
@@ -160,6 +171,14 @@ def main():
             if idx.size:
                 max_span = max(max_span, int(idx[-1] - idx[0]))
         span_ratio = max_span / float(w_)
+
+        if name in NO_TEXT:
+            # 文字行的特征是「横向跨度大」；纯图形集中在中间。
+            if span_ratio >= 0.28:
+                print(f" ✗ {name:24s} 疑似含文字"
+                      f"（横向跨度占图宽 {span_ratio:.0%}），"
+                      f"Valve 规定库主视觉不得含任何文字")
+                ok = False
 
         if name in NEEDS_NAME:
             if span_ratio < 0.28:
