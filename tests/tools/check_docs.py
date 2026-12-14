@@ -395,6 +395,46 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_code_line_refs():
+    """文档里的 `xxx.cpp:行号` 引用必须仍指向预期的内容。
+
+    实测（第 166 轮）：Steam 要求文档的 Overlay 一节写
+    `glfw_video.cpp:244` / `:245`，实际在 246 / 257 —— 前面插入注释后
+    行号就漂了。这类引用**无声过期**：读者照着跳过去，看到的是别的东西。
+
+    判据：每条 `file.ext:N` 引用，从 src/ 或 external/ 找到该文件，
+    读第 N 行，必须是非空行，且（若能取到）与文档描述的关键词相关。
+    这里只查「行号在文件行数内且非空」——足够抓住漂移。
+    """
+    doc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if not doc.exists():
+        return
+    txt = doc.read_text(encoding="utf-8", errors="ignore")
+    refs = re.findall(r"([a-z_][a-z0-9_]*\.(?:cpp|hpp)):(\d+)", txt)
+    bad = []
+    checked = 0
+    for fname, nstr in refs:
+        n = int(nstr)
+        hit = None
+        for base in (ROOT / "src", ROOT / "include", ROOT / "external"):
+            for f in base.rglob(fname):
+                hit = f
+                break
+            if hit:
+                break
+        if not hit:
+            bad.append(f"{fname}:{n}（找不到文件）")
+            continue
+        lines = hit.read_text(encoding="utf-8", errors="ignore").splitlines()
+        checked += 1
+        if n < 1 or n > len(lines):
+            bad.append(f"{fname}:{n}（文件仅 {len(lines)} 行）")
+        elif not lines[n - 1].strip():
+            bad.append(f"{fname}:{n}（该行为空）")
+    check("文档里的代码行号引用有效", not bad,
+          f"失效：{bad[:4]}" if bad else f"{checked} 处均有效")
+
+
 def check_font_size_claims():
     """文档不得把「字幕字号按屏高 5.5%」写成「界面字号」。
 
@@ -750,6 +790,7 @@ def main():
     check_content_survey_sections()
     check_no_hardcoded_check_counts()
     check_font_size_claims()
+    check_code_line_refs()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

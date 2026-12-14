@@ -623,12 +623,15 @@ SteamOS 是不可变系统，`/usr` 每次更新会重置。因此：
 
 Overlay 是 Steam 在进程内注入绘图层，对窗口模式敏感。三项配置逐个查过：
 
-**① `GLFW_AUTO_ICONIFY = 0`**（`glfw_video.cpp:244`）
+**① `GLFW_AUTO_ICONIFY = 0`**（`glfw_video.cpp:246`）
 
 Overlay 弹出会让窗口失去焦点。默认行为是自动最小化 —— 那样播放器
 会整个消失、视频中断。设为 0 后失焦时不最小化，符合 Overlay 要求。
 
-**② `GLFW_SOFT_FULLSCREEN = 1`**（`glfw_video.cpp:245`）
+**② `GLFW_SOFT_FULLSCREEN = 1`**（`glfw_video.cpp:257`，**可运行时关闭**）
+
+> 行号此前写成 244/245，实际是 246/257（第 166 轮核对）。
+> 且当时漏了一个关键事实：**这个开关有环境变量**，见下。
 
 borealis 的定制 GLFW 分支实现了这个 hint。X11 下的效果
 （`x11_window.c:368`）：
@@ -660,6 +663,16 @@ Steam 启动选项里加的 `-something` 或 `%command%` 残留不会让程序�
 
 **无法在本机验证**：macOS 走 cocoa 分支，X11 那条代码路径根本不执行。
 只能在 Deck 上按 Steam 键看是否弹出。
+
+**好在不用重新编译、也不用改代码** —— 已实现运行时开关
+（`glfw_video.cpp:255`）：
+
+    MUVIK_NO_SOFT_FULLSCREEN=1
+
+在 Steam 启动选项里填 `MUVIK_NO_SOFT_FULLSCREEN=1 %command%`，
+若 Overlay 仍不弹再考虑其它原因；弹了则说明是 direct scanout 所致。
+（此前这里写「把 `softFullscreen` 关掉即可（改成值 1）」，暗示要改代码 ——
+实际有现成开关，第 166 轮更正。）
 
 | OLED 型号 | 无设备 |
 
