@@ -393,6 +393,17 @@ jobs:
     #
     # 同样，将来若误加 push 触发（目前只有 tag），这里也不该发版。
     # 判据：确实有 tag（ref_type == tag）或显式给了 tag_name。
+    #
+    # **注意一个观测到的平台问题（第 146 轮）：**
+    # macOS arm64 runner 排队 15 分钟后会被自动取消：
+    #   X The job was not acquired by Runner of type hosted even after
+    #     multiple attempts
+    #   - Due to capacity constraints, jobs targeting macOS arm64 runners
+    #     may experience longer queue times.
+    # 这不是配置错误。此时另外 3 个 job 都成功，但 `needs:` 里含
+    # build-macos，所以发布会被 skip —— 对「发版」而言这是对的
+    #（缺 macOS 产物不该发版）。但手动 dispatch 只验证构建时，
+    # 会看到整个 run 是红的，容易被误判成「流水线坏了」。
     if: >-
       github.ref_type == 'tag' ||
       (github.event_name == 'workflow_dispatch' &&
