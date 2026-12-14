@@ -908,6 +908,64 @@ def check_playlist(tmpdir, media):
            else f"只有 {n_paths} 条（连播时后续集可能覆盖了前面的记录）")
 
 
+def check_biglibrary(tmpdir, media):
+    """大量（损坏）文件不卡界面、不刷错误日志。
+
+    为什么值得单列：掌机用户常把整个 SD 卡加进媒体库，几千个文件里
+    夹着各种非视频文件。若缩略图对每个失败文件都重试，
+    会出现「界面卡死 + CPU 占满」（AGENTS.md 陷阱 22 记过这个循环）。
+
+    实测（第 138 轮）：300 个 0 字节 .mp4，扫描约 0.4 秒、
+    界面正常渲染（亮像素 3.29%）、日志零错误。
+
+    这里断言「界面确实画出来了」而不是「扫描快」——
+    性能随机器差异大，卡死才是真问题。
+    """
+    import time as _t3
+    section("大媒体库")
+    bdir = Path(tmpdir) / "big_media"
+    bdir.mkdir(parents=True, exist_ok=True)
+    # 200 个空文件足够暴露「逐个重试」的退化；再多会让本检查变慢
+    for i in range(200):
+        f = bdir / f"clip_{i:03d}.mp4"
+        if not f.exists():
+            f.write_bytes(b"")
+    cfg = Path(tmpdir) / "cfg_big"
+    app_cfg = cfg / "yiufplayer"
+    app_cfg.mkdir(parents=True, exist_ok=True)
+    (app_cfg / "libraries.dat").write_text(
+        f"{bdir}|大库|1|1700000000\n", encoding="utf-8")
+
+    t0 = _t3.time()
+    rc, log = run_player(
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "big.ppm"),
+         "MUVIK_FRAMEGRAB_AT_MS": 7000},
+        timeout=60)
+    elapsed = _t3.time() - t0
+    ppm = Path(tmpdir) / "big.ppm"
+    if not ppm.exists():
+        record("大库", "界面仍能渲染", False, "抓帧失败")
+        return
+    import numpy as np
+    a = load_ppm(str(ppm))
+    g = a.mean(axis=2) if a.ndim == 3 else a
+    bright = float((g > 60).mean() * 100)
+    record("大库", "200 个损坏文件下界面仍能渲染", bright > 1.0,
+           f"亮像素 {bright:.2f}%")
+    # **不能用「失败日志条数」当判据。**
+    #
+    # 第一版查 `log.count("抽帧失败")`，而缩略图失败路径**根本不打日志** ——
+    # 反向验证时把 `g_failed` 守卫改成 `if (false)`，检查照样通过。
+    # 但耗时从 7.4 秒涨到 11.1 秒，说明卡顿是真的，只是判据选错了。
+    #
+    # 改用耗时：固定等待 7 秒，正常约 7~9 秒；
+    # 逐一重试失败缩略图时明显超出。
+    record("大库", "没有逐个重试失败缩略图（耗时正常）", elapsed < 10.0,
+           f"{elapsed:.1f} 秒（固定等待 7 秒，正常 7~9 秒）")
+
+
 def check_screens(tmpdir, media):
     """多种窗口尺寸下的布局一致性（不假定屏幕尺寸）。"""
     section("屏幕适配")
@@ -3097,6 +3155,7 @@ CHECKS = {
     "gestures": check_gestures,
     "playlist": check_playlist,
     "screens": check_screens,
+    "biglibrary": check_biglibrary,
     "aspect": check_aspect,
     "perf": check_perf,
     "sid": check_track_memory,
