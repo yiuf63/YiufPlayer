@@ -567,6 +567,59 @@ def main():
         check("选定的商店分类在官方允许范围内", in_list,
               "" if in_list else f"{chosen} 不在官方列表里")
 
+    # ── workflow 的 `run: |` 块里不得有第 0 列内容 ──────────────
+    #
+    # 实测（第 145 轮）：`release.yml` 首次被 push 触发时直接报
+    # 「This run likely failed because of a workflow file issue」，
+    # 没有任何 job 日志 —— 因为我在 `run: |` 里写的 heredoc 内容
+    # **顶格写到了第 0 列**（`cat > README.txt << 'EOF'` 的正文），
+    # 破坏了 YAML 块标量，整个 workflow 文件解析失败。
+    #
+    # 这类错误**本地 grep 看不出来**（文本看着都在），只有 CI 报一句
+    # 含义不明的「workflow file issue」。所以这里做结构检查：
+    # 除顶层键（name/on/concurrency/permissions/jobs/env/defaults）
+    # 与注释外，不得有第 0 列的非空行。
+    print("\n── workflow YAML 结构 ──")
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        lines = wf.read_text(encoding="utf-8", errors="ignore").splitlines()
+        stray = []
+        for i, l in enumerate(lines, 1):
+            if not l.strip():
+                continue
+            if l[0] == " ":
+                continue
+            if l.startswith("#"):
+                continue
+            if re.match(r"^[a-zA-Z_][a-zA-Z0-9_-]*:", l):
+                continue      # 顶层键
+            stray.append((i, l[:40]))
+        check(f"{wf.name} 没有顶格的块内容", not stray,
+              f"第 {[x[0] for x in stray[:3]]} 行" if stray
+              else f"{len(lines)} 行结构正常")
+
+        # **真正的判据：YAML 必须能被解析。**
+        #
+        # 上面那条「顶格行」只是间接指标 —— 缩进错一层、引号没闭合、
+        # heredoc 写错列，都可能不触发它。第 145 轮那次就是：
+        # 顶格 heredoc 正文被检出，但如果换成「少缩进两个空格」，
+        # 间接指标未必报。
+        #
+        # 用 pyyaml 直接解析：成功了才说明 GitHub 能读。
+        # 没装 pyyaml 时明确跳过（不假装通过）。
+        try:
+            import yaml as _yaml3
+            try:
+                _d3 = _yaml3.safe_load(wf.read_text(encoding="utf-8"))
+                _jobs3 = list((_d3 or {}).get("jobs", {}))
+                check(f"{wf.name} 可被 YAML 解析", bool(_jobs3),
+                      f"{len(_jobs3)} 个 job" if _jobs3
+                      else "解析结果没有 jobs")
+            except Exception as _ye:       # noqa: BLE001
+                check(f"{wf.name} 可被 YAML 解析", False, str(_ye)[:120])
+        except ImportError:
+            check(f"{wf.name} 可被 YAML 解析", True,
+                  "未安装 pyyaml，跳过（pip install pyyaml 可启用）")
+
     # ── CI 打的 TrimUI 包也必须带许可证 ────────────────────────
     #
     # 实测（第 144 轮）：CI 的 TrimUI 打包（release.yml 内联）只产出了

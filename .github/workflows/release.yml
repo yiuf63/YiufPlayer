@@ -347,17 +347,17 @@ jobs:
           # 本地脚本里是 `cat >> "$STAGE/README.txt"` 追加这段，
           # 内容如下（已验证本地包里的 README 就是这一段）。
           cat > package/YiufPlayer/README.txt << 'READMEEOF'
-
-## 许可证与源码
-
-本程序以 GNU General Public License v3.0 分发，全文见随包的 `LICENSE`。
-第三方组件（libmpv / FFmpeg / borealis / curl / QuickJS 等）的许可证
-见 `licenses/` 目录与 `THIRD-PARTY-NOTICES.md`。
-
-**完整源码**（GPL-3.0 §6 要求能取得对应源码）：
-
-    https://github.com/yiuf63/YiufPlayer
-READMEEOF
+          
+          ## 许可证与源码
+          
+          本程序以 GNU General Public License v3.0 分发，全文见随包的 `LICENSE`。
+          第三方组件（libmpv / FFmpeg / borealis / curl / QuickJS 等）的许可证
+          见 `licenses/` 目录与 `THIRD-PARTY-NOTICES.md`。
+          
+          **完整源码**（GPL-3.0 §6 要求能取得对应源码）：
+          
+              https://github.com/yiuf63/YiufPlayer
+          READMEEOF
 
           cd package && tar -czf ../yiufplayer-tg5040-aarch64.tar.gz YiufPlayer
       - name: 上传 TrimUI 产物
