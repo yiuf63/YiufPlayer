@@ -619,8 +619,21 @@ def main():
             continue
         for ln_no, ln in enumerate(lines, 1):
             s = ln.strip()
-            # 只看「带 // 反向验证」这种留痕注释，或代码里出现该词
-            if "反向验证" in s and not s.endswith("。"):
+            # **只看代码行，不看注释。**
+            #
+            # 第 156 轮：我在新写的注释里提到「反向验证时把 4K 判断禁用」，
+            # 结果这条检查误报了 —— 它原本就是要抓「代码里残留
+            # `// 反向验证` 这种调试改动」，注释里的正常说明不该算。
+            # 判据：剥掉 `//` 及其后的注释内容，再看代码部分是否含该词。
+            # 两种形态都要抓：
+            #   1. 代码里出现「反向验证」字样（非注释）
+            #   2. **行尾注释** `... ;   // 反向验证` —— 这正是第 148 轮
+            #      那个遗留调试值的真实形态（`setWidth(1150); // 反向验证`）。
+            #      第一版把注释整体排除了，于是这种**最典型的形态**反而漏掉。
+            code_part = s.split("//", 1)[0]
+            tail_comment = s.split("//", 1)[1].strip() if "//" in s else ""
+            is_debug_tail = tail_comment.startswith("反向验证")
+            if "反向验证" in code_part or is_debug_tail:
                 stray_hits.append(f"{fb2.name}:{ln_no}")
     check("源码里没有「反向验证」调试残留", not stray_hits,
           f"发现：{stray_hits[:3]}" if stray_hits

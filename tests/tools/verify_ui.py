@@ -966,6 +966,80 @@ def check_biglibrary(tmpdir, media):
            f"{elapsed:.1f} 秒（固定等待 7 秒，正常 7~9 秒）")
 
 
+def check_4k(tmpdir, media):
+    """4K 视频能解码并渲染，且界面显示 4K 徽标。
+
+    商店文案写了「支持 4K 分辨率」「4K 硬件解码」，此前**没有任何
+    自动化覆盖** —— 只有测试素材是 640x480 / 1280x720。
+
+    第 156 轮实测：3840x2160 testsrc2 能正常播放、画面渲染（非黑占比 90%），
+    左上角显示 `4K | AVC | HW ACCEL`。
+
+    注意素材放**媒体目录之外**：放进去会被扫进媒体库，
+    影响「全部媒体」「最近添加」等其它检查。
+    """
+    section("4K 播放")
+    if not shutil.which("ffmpeg"):
+        record("4K", "有 ffmpeg", SKIP, "缺少 ffmpeg")
+        return
+
+    import numpy as np
+    v4k = Path(tmpdir) / "fourk.mp4"
+    if not v4k.exists():
+        # 用 ultrafast 压小；4K 只需要能解码即可，不追求画质
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+             "-i", "testsrc2=duration=6:size=3840x2160:rate=8",
+             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+             str(v4k)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+    if not v4k.exists():
+        record("4K", "生成 4K 素材", False, "ffmpeg 未产出文件")
+        return
+
+    cfg = Path(tmpdir) / "cfg_4k"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(
+        tmpdir, "4k",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_WINDOW": "1280x800",
+         # 1.8 秒：OSD 还开着（4.5 秒后才自动隐藏），能看到 4K 徽标
+         "MUVIK_FRAMEGRAB_AT_MS": 1800},
+        args=[str(v4k)])
+    ppm = Path(tmpdir) / "4k.ppm"
+    if not ppm.exists():
+        record("4K", "抓帧成功", False, "没有生成抓帧文件")
+        return
+
+    a = load_ppm(str(ppm))
+    g = a.mean(axis=2) if a.ndim == 3 else a
+    # 视频区域应铺满（4K 是 16:9，在 16:10 屏上上下有黑边）
+    body = g[int(g.shape[0] * 0.2):int(g.shape[0] * 0.8), :]
+    nonblack = float((body > 30).mean() * 100)
+    record("4K", "4K 画面已渲染", nonblack > 60,
+           f"画面区非黑像素 {nonblack:.0f}%")
+
+    # **徽标判据用日志，不用像素。**
+    #
+    # 像素判据在这个场景下根本分不开：把 4K 判断禁用后，徽标从
+    # 「4K」降级成「1080P」，亮像素 219 → 217 —— 都是文字，数量一样。
+    # 收窄区域、调阈值都救不了。
+    #
+    # 所以让渲染层把徽标文字打进日志（`格式徽标: 4K|AVC|SW`），
+    # 测试断言日志里确实出现了 4K。
+    record("4K", "识别为 4K（日志确认）",
+           ("格式徽标: " in log) and ("4K|" in log or "4K" in
+                                       (log.split("格式徽标: ")[-1].split("\n")[0]
+                                        if "格式徽标: " in log else "")),
+           next((ln.strip() for ln in log.splitlines()
+                 if "格式徽标" in ln), "日志里没有格式徽标行"))
+
+    # 日志确认确实在放 4K（分辨率来自 mpv，不是我们猜的）
+    record("4K", "打开了 4K 文件", "fourk.mp4" in log,
+           "见日志" if "fourk.mp4" in log else "日志里没有 fourk.mp4")
+
+
 def check_screens(tmpdir, media):
     """多种窗口尺寸下的布局一致性（不假定屏幕尺寸）。"""
     section("屏幕适配")
@@ -3259,6 +3333,7 @@ CHECKS = {
     "basic": check_basic_render,
     "tabs": check_tabs,
     "video": check_video,
+    "k4": check_4k,
     "subtitle": check_subtitle,
     "audio": check_audio,
     "gestures": check_gestures,

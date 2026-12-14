@@ -2833,6 +2833,24 @@ void MPVPlayerView::updateFormatBadges() {
     } else {
         format_badges_.push_back({"SW", false});
     }
+
+    // **把徽标文字打进日志。**
+    //
+    // 为什么要一行日志：徽标是纯绘制（nanoVG），自动化测试只能靠抓帧
+    // 比对像素。但「4K」和「1080P」都是文字，亮像素数几乎相同
+    //（实测 219 vs 217）—— 反向验证时把 4K 判断禁用、徽标降级成
+    // 1080P，像素判据照样通过。
+    //
+    // 有了这行日志，测试就能断言「4K 视频的徽标里确实有 4K」，
+    // 而不是只看「左上角有文字」。
+    {
+        std::string joined;
+        for (const auto& b : format_badges_) {
+            if (!joined.empty()) joined += "|";
+            joined += b.text;
+        }
+        brls::Logger::info("格式徽标: {}", joined);
+    }
 }
 
 void MPVPlayerView::checkMPVEvents() {
