@@ -67,6 +67,15 @@ def find_install_dir():
 
     here = os.path.dirname(os.path.abspath(__file__))
     candidates = [
+        # **发布包里脚本和可执行文件在同一目录。**
+        #
+        # 这里原来漏了 `here` 本身，只查它的上一级 —— 于是从解压出来的
+        # 发布包运行（`./add_to_steam.py`）会找到上层目录，报
+        # 「可执行文件不在预期位置」，而 `yiufplayer` 明明就在旁边。
+        #
+        # 实测（第 120 轮）：包里 `add_to_steam.py` 与 `yiufplayer`
+        # 同在根目录，脚本却把安装目录推断成上两级。
+        here,
         os.path.dirname(here),                      # 源码树根（scripts/ 的上一级）
         os.path.expanduser("~/yiufplayer"),
         os.path.expanduser("~/muvik"),

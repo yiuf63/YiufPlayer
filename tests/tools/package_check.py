@@ -122,6 +122,46 @@ def main():
             continue
         record(f"{stem} 不旧于源码", True, f"旧 {stale_days * 24:.1f} 小时")
 
+        # **包内的 add_to_steam.py 必须能找到同目录的可执行文件。**
+        #
+        # 实测缺陷（第 120 轮）：脚本的候选目录列表里漏了「脚本自身所在
+        # 目录」，只查上一级。而发布包的布局是脚本与 yiufplayer 同在根目录，
+        # 于是用户直接跑 ./add_to_steam.py 会报
+        # 「可执行文件不在预期位置」，明明就在旁边。
+        #
+        # 判据：解包后在包目录里直接运行该脚本，输出的安装目录必须是包目录本身。
+        import subprocess as _sp
+        import tarfile as _tf2
+        import tempfile as _temp
+        try:
+            with _temp.TemporaryDirectory() as td:
+                with _tf2.open(tgz) as _t2:
+                    _t2.extractall(td)
+                roots = [d for d in Path(td).iterdir() if d.is_dir()]
+                if roots:
+                    pkg = roots[0]
+                    script = pkg / "add_to_steam.py"
+                    if script.exists():
+                        r = _sp.run([sys.executable, str(script), "--help"],
+                                    cwd=str(pkg), timeout=60,
+                                    stdout=_sp.PIPE, stderr=_sp.STDOUT,
+                                    text=True, stdin=_sp.DEVNULL)
+                        out = r.stdout or ""
+                        # 输出里的「安装目录」必须是包目录
+                        m_dir = _re.search(r"安装目录: (.+)", out)
+                        same = bool(m_dir) and \
+                            Path(m_dir.group(1).strip()).resolve() == \
+                            pkg.resolve()
+                        record(f"{stem} add_to_steam 能找到自身目录", same,
+                               "" if same
+                               else f"推断成 {m_dir.group(1).strip() if m_dir else '?'}")
+                        exe_ok = "(存在)" in out
+                        record(f"{stem} add_to_steam 启动目标存在", exe_ok,
+                               "" if exe_ok else "启动目标被标为不存在")
+        except Exception as exc:              # noqa: BLE001
+            record(f"{stem} add_to_steam 能找到自身目录", False,
+                   f"检查失败：{exc}")
+
         # 解包后的大小必须与系统需求文档里写的一致。
         # 文档说「压缩包 102 MB + 解包后 237 MB」，用户据此判断存储需求；
         # 数字对不上会让「最低配置」看起来不可信（审核也会看）。
