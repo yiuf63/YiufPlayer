@@ -162,6 +162,40 @@ def main():
         except Exception as exc:              # noqa: BLE001
             record(f"{stem} run.sh 让包内库优先", False, f"检查失败：{exc}")
 
+        # **包内 README 的验证状态不能与审核文档矛盾。**
+        #
+        # 实测（第 125 轮）：README 里写「**未在 Steam Deck 实机验证过**」，
+        # 而审核文档第 354 行有 2026-12-13 的完整实机验证记录
+        #（Steam 侧日志 + AppID 佐证）。同一件事在两个文件里说法相反 ——
+        # 用户看到 README 会以为这包根本没法用。
+        #
+        # 判据：审核文档说有验证记录时，README 不能声称「未验证」。
+        import tarfile as _tf7
+        import tempfile as _temp7
+        try:
+            steamdoc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+            doc_has_record = False
+            if steamdoc.exists():
+                dtxt = steamdoc.read_text(encoding="utf-8", errors="ignore")
+                doc_has_record = "Deck 实机验证记录" in dtxt
+            with _temp7.TemporaryDirectory() as td7:
+                with _tf7.open(tgz) as _t7:
+                    _t7.extractall(td7)
+                roots7 = [d for d in Path(td7).iterdir() if d.is_dir()]
+                if roots7 and doc_has_record:
+                    rd7 = roots7[0] / "README.txt"
+                    if rd7.exists():
+                        r7 = rd7.read_text(encoding="utf-8", errors="ignore")
+                        contradictory = "未在 Steam Deck 实机验证" in r7
+                        record(f"{stem} README 未与实机记录矛盾",
+                               not contradictory,
+                               "" if not contradictory
+                               else "README 说「未验证」，但审核文档有"
+                                    " 2026-12-13 的实机验证记录")
+        except Exception as exc:              # noqa: BLE001
+            record(f"{stem} README 未与实机记录矛盾", False,
+                   f"检查失败：{exc}")
+
         # **README 里的段落不能重复。**
         #
         # 实测缺陷（第 124 轮）：TrimUI 打包脚本用 `cat >> $STAGE/README.txt`
