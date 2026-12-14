@@ -458,6 +458,31 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── CI 发布流程必须产出自包含包 ────────────────────────────
+    #
+    # 实测（第 132 轮）：`release.yml` 的 Linux 打包步骤是
+    # 「裸二进制 + resources」，**不含 lib/、没有 run.sh**。
+    # 那种包依赖用户系统已装 mpv/FFmpeg —— 而 SteamOS 是不可变系统，
+    # 用户装不了、系统更新还会重置 /usr。**这种包在 Deck 上根本不能用。**
+    #
+    # 本地的 `package-steamos.sh` 是对的（含 lib/ + run.sh），
+    # 但 CI 另起了一套。判据：release.yml 必须调用同一个打包脚本，
+    # 且不能出现「只 cp 二进制」的旧写法。
+    print("\n── CI 发布流程 ──")
+    rel = ROOT / ".github" / "workflows" / "release.yml"
+    if rel.exists():
+        rtxt = rel.read_text(encoding="utf-8", errors="ignore")
+        uses_script = "scripts/package-steamos.sh" in rtxt
+        check("CI 发布调用统一打包脚本", uses_script,
+              "" if uses_script
+              else "release.yml 里没有调用 scripts/package-steamos.sh")
+        # 旧写法特征：直接 cp 二进制进 pkg 目录
+        legacy = bool(re.search(
+            r"cp build-linux/yiufplayer pkg/yiufplayer-linux", rtxt))
+        check("CI 发布没有用「裸二进制」旧写法", not legacy,
+              "" if not legacy
+              else "release.yml 仍在直接 cp 二进制，缺 lib/ 与 run.sh")
+
     # ── 文档写的 glibc 下限必须覆盖主程序二进制 ────────────────
     #
     # 实测（第 131 轮）：文档原脚本只扫 `dist/*/lib/*.so*`，得出「2.36」。
@@ -480,8 +505,8 @@ def main():
         # `| 操作系统 | … | 实际要求 glibc 2.38，见下 |`，于是即使正文
         # 声明改成别的值，检查读到的还是表格里那个数字 —— 反向验证时
         # 改成 2.31 仍然报 2.38，才发现判据取错了位置。
-        m_glibc = (re.search(r"\*\*实际要求 glibc (\d+\.\d+)\*\*", srt)
-                   or re.search(r"实际要求 glibc (\d+\.\d+)", srt))
+        m_glibc = (re.search(r"\*\*(?:实际要求 |发布包要求 )glibc (\d+\.\d+)\*\*", srt)
+                   or re.search(r"(?:实际要求|发布包要求) glibc (\d+\.\d+)", srt))
         declared = m_glibc.group(1) if m_glibc else None
         # 扫 dist/ 里最新包内所有 ELF 的 GLIBC 符号版本
         import tarfile as _tfg
@@ -1603,7 +1628,7 @@ def main():
         # 允许两种写法：`**glibc 2.36**` 或 `**实际要求 glibc 2.38**`。
         # 第 131 轮把措辞改成了后者（因为发现实际要求更高），
         # 判据要跟着放宽，否则会误报「未标明下限」。
-        m = re.search(r"\*\*(?:实际要求 )?glibc (2\.\d+)\*\*", rt)
+        m = re.search(r"\*\*(?:实际要求 |发布包要求 )?glibc (2\.\d+)\*\*", rt)
         if not m:
             check("系统需求标明 glibc 下限", False,
                   "未找到 **glibc X.Y** 形式的明确下限")
