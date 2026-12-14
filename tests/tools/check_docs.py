@@ -705,6 +705,59 @@ def main():
             check(f"{wf.name} 可被 YAML 解析", True,
                   "未安装 pyyaml，跳过（pip install pyyaml 可启用）")
 
+    # ── 底部提示栏不得出现两条同名提示 ──────────────────────────
+    #
+    # 实测（第 151 轮，从商店截图 05 的提示栏发现）：`ViewSheet` 把
+    # B 和 BACK 都注册成「关闭」，提示栏于是显示
+    # `(B) 关闭 … (BACK) 关闭` —— 两个一模一样的词。
+    # 用户看不出两者有什么区别，而其中一个纯属视觉噪音。
+    #
+    # 判据：源码里同一个「动作文字」不得注册到两个不同的按键上
+    #（同一按键重复注册不在此列）。
+    print("\n── 提示栏重复 ──")
+    dup_hints = []
+    for fb3 in sorted((ROOT / "src").rglob("*.cpp")):
+        try:
+            lines3 = fb3.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        # 收集相邻的 registerAction("文字", BUTTON_X) 对
+        pairs = []
+        for ln in lines3:
+            s = ln.strip()
+            if "registerAction(" not in s:
+                continue
+            # 写法是 `registerAction(i18n::tr("key", "默认文字"), BUTTON_X, ...)`
+            # —— 有两个字符串，要取**第二个**（显示文字），不是 key。
+            # 第一版只取到第一个，切出来的全是 `, `，误报 8 处。
+            mm = re.search(
+                r'registerAction\(\s*i18n::tr\(\s*"[^"]*"\s*,\s*"([^"]+)"',
+                s)
+            if not mm:
+                # 也兼容直接写字符串的 registerAction("文字", BUTTON_X)
+                mm = re.search(r'registerAction\(\s*"([^"]+)"', s)
+            mb = re.search(r'brls::ControllerButton::BUTTON_([A-Z_0-9]+)', s)
+            if mm and mb:
+                pairs.append((mm.group(1), mb.group(1)))
+        by_text = {}
+        for txt, btn in pairs:
+            by_text.setdefault(txt, set()).add(btn)
+        for txt, btns in by_text.items():
+            if len(btns) > 1:
+                dup_hints.append(f"{fb3.name}: 「{txt}」→ {sorted(btns)}")
+    # **只查「关闭/返回」这类会成对出现的提示。**
+    #
+    # 第一版对全部文字查重，误报了 `快退`→LB/LEFT、`快进`→RB/RIGHT ——
+    # 那是**有意为之**：方向键与肩键都能快进，两个提示并存是对的。
+    # 真正的问题是「同一件事在同一行里出现两次一模一样的字」，
+    # 典型就是 `(B) 关闭 … (BACK) 关闭`。
+    _close_words = ("关闭", "返回", "退出", "close", "back")
+    real_dups = [h for h in dup_hints
+                 if any(w in h for w in _close_words)]
+    check("没有同名提示注册到多个按键", not real_dups,
+          f"{real_dups[:2]}" if real_dups
+          else "关闭/返回类提示均唯一")
+
     # ── 界面上显示的路径必须缩短 ────────────────────────────────
     #
     # 实测（第 150 轮，从商店截图 04 发现）：设置页的媒体库条目直接显示

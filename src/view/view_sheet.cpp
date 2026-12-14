@@ -75,7 +75,17 @@ ViewSheet::ViewSheet(std::function<void()> on_change, std::function<void()> on_c
                              this->hide();
                              return true;
                          });
-    this->registerAction(i18n::tr("common.close", "关闭"), brls::ControllerButton::BUTTON_BACK,
+    // **BACK 的提示写「返回」，不要也叫「关闭」。**
+    //
+    // 实测（第 151 轮，从商店截图 05 的底部提示栏发现）：
+    // B 与 BACK 都注册了「关闭」，提示栏就出现 **两个一模一样的「关闭」**
+    // —— 用户看不出它们有什么区别，其中一个还是多余的视觉噪音。
+    // 注释里说的「START 也不单独注册，否则出现两个一模一样的关闭」
+    // 正是这个问题，但 B/BACK 这一对本身就还留着。
+    //
+    // 改法：BACK 用「返回」（`hints/back` 已有翻译），语义上它是
+    // 「退出这个浮层」，与 B 的「关闭」在掌机上本来就是同一件事的两种叫法。
+    this->registerAction(i18n::tr("hints/back", "返回"), brls::ControllerButton::BUTTON_BACK,
                          [this](brls::View*) {
                              this->hide();
                              return true;
