@@ -395,6 +395,49 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_steam_launch_evidence_distinction():
+    """「Steam 启动」的实测证据必须区分「快捷方式」与「真实 depot」。
+
+    实测（第 169 轮）：`STEAM-RELEASE-REQUIREMENTS.md` 的
+    「Deck 实机验证记录」引用的 Steam 日志里 AppID 是 `3314141806`，
+    而真实 AppID 是 `3290940`（`src/plugin/plugin_manager.cpp`）。
+
+    `3314141806` 最高位为 1（非 Steam 快捷方式的 crc32 特征），
+    那是 `add_to_steam.py` 算出来的 ID —— 证明的是
+    「通过 Steam 快捷方式能启动」，**不是**「用 depot 安装后能跑」。
+    混为一谈会让人以为阻塞项已经过了。
+
+    判据：文档里出现非真实 AppID（如 3314141806）时，
+    同一文件里必须写明「非 Steam 快捷方式 / 快捷方式 ID」这类限定语。
+    """
+    doc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if not doc.exists():
+        return
+    txt = doc.read_text(encoding="utf-8", errors="ignore")
+    # 真实 AppID 从源码取
+    src_appid = ""
+    pm = ROOT / "src" / "plugin" / "plugin_manager.cpp"
+    if pm.exists():
+        m = re.search(r'return "(\d{6,})";', pm.read_text(encoding="utf-8",
+                                                      errors="ignore"))
+        if m:
+            src_appid = m.group(1)
+    # 文档里出现的、非真实 AppID 的 10 位大数（事件日志里的）
+    big_ids = set(re.findall(r"AppID (\d{9,})", txt))
+    big_ids.discard(src_appid)
+    if not big_ids:
+        check("Steam 启动证据区分了快捷方式与 depot", True,
+              "未引用非真实 AppID 日志")
+        return
+    clarified = ("非 Steam 快捷方式" in txt or "快捷方式 ID" in txt
+                 or "shortcut" in txt.lower())
+    check("Steam 启动证据区分了快捷方式与 depot", clarified,
+          "引用了非真实 AppID 日志（%s）但未说明它是快捷方式"
+          % ",".join(sorted(big_ids)[:2])
+          if not clarified else
+          f"真实 AppID {src_appid or '(未知)'}，日志 ID 已注明为快捷方式")
+
+
 def check_code_line_refs():
     """文档里的 `xxx.cpp:行号` 引用必须仍指向预期的内容。
 
@@ -791,6 +834,7 @@ def main():
     check_no_hardcoded_check_counts()
     check_font_size_claims()
     check_code_line_refs()
+    check_steam_launch_evidence_distinction()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
