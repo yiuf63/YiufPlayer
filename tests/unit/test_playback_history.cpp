@@ -4,6 +4,7 @@
 #include "utils/playback_history.hpp"
 #include "test_framework.hpp"
 #include <cstdlib>
+#include <fstream>
 
 using namespace muvik;
 
@@ -13,6 +14,48 @@ int main() {
     std::system("rm -rf /tmp/muvik_test_history");
 
     auto& h = PlaybackHistory::getInstance();
+
+    TEST_BEGIN("播放历史 / 文件名含竖线");
+    {
+        // **回归保护：`|` 是字段分隔符，而文件名里可能有它。**
+        //
+        // 实测缺陷（第 103 轮）：`playback_history.cpp` 用
+        // `getline(iss, path, '|')` 解析，文件名含竖线时 path 被截断，
+        // 该条记录读不回来 —— 续播点丢失且无任何提示。
+        //
+        // 这里验证数据层往返：写入 → 重新从磁盘加载 → 记录仍在。
+        const std::string tricky = "/m/电影|竖线 (2024).mp4";
+        h.updateProgress(tricky, 42, 3600, 1, 1);
+
+        // **直接检查落盘格式**，而不是只看「能不能读回」。
+        //
+        // 第一版只验 getRecord，结果去掉转义后测试仍然 PASS ——
+        // 因为 `splitFields` 里有旧数据兼容（列数 > 7 时把前几段拼回
+        // path），把未转义的行也能读回来。于是测试测的是兼容逻辑，
+        // 不是转义本身（反向验证时才发现）。
+        //
+        // 正确判据：磁盘上的那一行必须含 `\|`（转义形式），
+        // 且不能出现裸的 `|` 夹在路径中间。
+        h.load();   // 触发一次落盘
+        // getHistoryFilePath() 是私有的，用测试已知的固定路径
+        std::ifstream inf("/tmp/muvik_test_history/yiufplayer/history.dat");
+        std::string line, pipe_line;
+        while (std::getline(inf, line)) {
+            if (line.find("竖线") != std::string::npos) { pipe_line = line; break; }
+        }
+        CHECK_TRUE(!pipe_line.empty(), "磁盘上找到了该条记录");
+        CHECK_TRUE(pipe_line.find("\\|") != std::string::npos,
+                   "路径里的竖线已转义为 \\|");
+        CHECK_TRUE(pipe_line.find("/m/电影\\|竖线") != std::string::npos,
+                   "转义位置正确（在文件名内部，不是字段分隔处）");
+
+        // 从磁盘重新加载后数据仍完整
+        h.load();
+        HistoryRecord rr;
+        CHECK_TRUE(h.getRecord(tricky, rr), "含竖线的路径能读回记录");
+        CHECK_EQ(rr.position, (int64_t)42, "位置未丢失");
+        CHECK_EQ(rr.duration, (int64_t)3600, "时长未丢失");
+    }
 
     TEST_BEGIN("播放历史 / 基础读写");
     h.updateProgress("/m/a.mkv", 120, 3600, /*sid*/2, /*aid*/3);

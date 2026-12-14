@@ -41,6 +41,38 @@ int main() {
 
     auto& lib = MediaLibrary::getInstance();
 
+    TEST_BEGIN("媒体库 / 文件夹路径含竖线");
+    {
+        // **`|` 是 libraries.dat 的字段分隔符，而文件夹路径里可能有它。**
+        //
+        // 实测缺陷（第 102 轮）：不转义时该行的列数变多，
+        // 读回时字段整体错位 —— 媒体库名字变成路径的一部分、
+        // 类型变成别的值，最终该库的条目全部消失。
+        //
+        // 这里验证写入 → 读出 的往返：路径原样保留。
+        const std::string dir = "/tmp/muvik_test_media/有|竖线 的目录";
+        std::filesystem::create_directories(dir);
+        {
+            std::ofstream f("/tmp/muvik_test_media/libraries_pipe.dat");
+            f << "# Yiuf Player media libraries v1\n";
+        }
+        auto& libp = MediaLibrary::getInstance();
+        libp.addFolder(dir, "竖线库");
+        libp.save();
+        libp.load();
+        bool found = false;
+        for (const auto& f : libp.getFolders()) {
+            if (f.path == dir) { found = true; break; }
+        }
+        CHECK_TRUE(found, "含竖线的媒体库路径能原样读回");
+
+        // **清理，避免污染后续用例。**
+        // MediaLibrary 是单例，addFolder 会留在内存里，
+        // 不清理会让后面的「文件夹数量」断言多出 2 个。
+        libp.removeFolder(dir);
+        libp.save();
+    }
+
     TEST_BEGIN("媒体库 / 文件夹管理");
     CHECK_TRUE(lib.addFolder(root + "/media", "影视"), "添加 media 文件夹");
     CHECK_TRUE(lib.addFolder(root + "/music", "音乐"), "添加 music 文件夹");
