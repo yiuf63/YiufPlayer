@@ -705,6 +705,27 @@ def main():
             check(f"{wf.name} 可被 YAML 解析", True,
                   "未安装 pyyaml，跳过（pip install pyyaml 可启用）")
 
+    # ── 界面上显示的路径必须缩短 ────────────────────────────────
+    #
+    # 实测（第 150 轮，从商店截图 04 发现）：设置页的媒体库条目直接显示
+    # `f.path` 完整路径 —— 截图里是
+    # `/var/folders/7b/n7j41htd.../T/yiufplayer_store_shots/ShowBreaker`，
+    # 一条就占满整行。
+    #
+    # 插件管理页早就用了 `AppPaths::shortenForDisplay()`（~ 缩写 + 末尾两段），
+    # 设置页漏了。判据：设置页渲染媒体库路径时必须走 shortenForDisplay。
+    print("\n── 路径显示 ──")
+    fb_paths = ROOT / "src" / "activity" / "file_browser_activity.cpp"
+    if fb_paths.exists():
+        ftxt_p = fb_paths.read_text(encoding="utf-8", errors="ignore")
+        # 定位 `for (const auto& f : lib.getFolders())` 之后的 MediaCell 构造
+        idx_p = ftxt_p.find("for (const auto& f : lib.getFolders())")
+        seg_p = ftxt_p[idx_p:idx_p + 600] if idx_p > 0 else ""
+        uses_short = "shortenForDisplay(f.path)" in seg_p
+        check("设置页的媒体库路径做了缩写", uses_short,
+              "" if uses_short
+              else "设置页直接显示 f.path 完整路径（长路径会占满整行）")
+
     # ── macOS 系统卷不得被当成「外接卷」 ────────────────────────
     #
     # 实测（第 149 轮，从商店截图 02 发现）：列表里出现

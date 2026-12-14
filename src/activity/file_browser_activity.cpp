@@ -2472,7 +2472,15 @@ void FileBrowserActivity::renderSettingsContent() {
     list->addView(add_folder);
 
     for (const auto& f : lib.getFolders()) {
-        auto* cell = new MediaCell(ui::Icon::Folder, f.display_name, f.path);
+        // **路径做 ~ 缩写。**
+        //
+        // 实测（第 150 轮，从商店截图 04 发现）：这一行直接显示
+        // `f.path` 的完整路径，而 `abbreviateHome()` 只对主目录内的路径
+        // 生效 —— 所以用户看到的是 /var/folders/... 或
+        // /Users/<name>/... 这样的长串，既占宽度又暴露用户名。
+        // 插件管理页早就用了 `shortenForDisplay()`，这里漏了。
+        auto* cell = new MediaCell(ui::Icon::Folder, f.display_name,
+                                   AppPaths::shortenForDisplay(f.path));
         cell->setChevron(true);
         std::string path = f.path;
         std::string name = f.display_name;
