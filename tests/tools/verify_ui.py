@@ -1246,6 +1246,42 @@ def check_filenames(tmpdir, media):
            else f"首次 {len(_data(first_cache))} 条 → "
                 f"第二次 {len(_data(second_cache))} 条")
 
+    # **播放历史（history.dat）同样用 `|` 分隔，也必须能处理竖线。**
+    #
+    # 与媒体库缓存是同源缺陷、但两份独立代码：`playback_history.cpp`
+    # 原来用 `getline(iss, path, '|')`，文件名含竖线时 path 被截断，
+    # 该条记录读不回来 —— 续播点丢失。
+    #
+    # **判据要落在「能读回来」上，不是「能续播」。**
+    # 续播还要求 position > 15 且走媒体库点击路径，链条太长；
+    # 这里只验数据层的往返：写一条含竖线路径的记录 → 再启动一次 →
+    # 记录被正确合并（position 被更新而不是新增一条重复项）。
+    hist_cfg = Path(tmpdir) / "cfg_fname_hist"
+    (hist_cfg / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    target = lib / NAMES[1]
+    (hist_cfg / "yiufplayer" / "history.dat").write_text(
+        "# Yiuf Player Playback History\n" + str(target) +
+        "|12|20|1797207497|1|1|0\n", encoding="utf-8")
+    run_player({"XDG_CONFIG_HOME": str(hist_cfg),
+                "MUVIK_WINDOW": "1280x720",
+                "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "fnamehist.ppm"),
+                "MUVIK_FRAMEGRAB_AT_MS": 8000},
+               timeout=60, args=[str(target)])
+    hf2 = hist_cfg / "yiufplayer" / "history.dat"
+    rows2 = []
+    if hf2.exists():
+        rows2 = [ln for ln in hf2.read_text(encoding="utf-8",
+                                            errors="replace").splitlines()
+                 if ln and not ln.startswith("#")]
+    # 只应有一条该文件的记录（读不回来会导致"旧记录留着 + 新写一条"）
+    same_file = [r for r in rows2 if "emoji" in r]
+    record("文件名", "含竖线的历史记录只存一条", len(same_file) == 1,
+           f"存了 {len(same_file)} 条（>1 说明旧记录读不回来）")
+    # 路径必须被转义写回（`\|`），否则下次读又会错
+    escaped_ok = any("\\|" in r for r in same_file)
+    record("文件名", "历史记录里的竖线已转义", escaped_ok,
+           "" if escaped_ok else "写回时没有转义")
+
     # 直接播放其中一个，确认 mpv 层也吃这些路径
     rc, log = run_player(
         {"XDG_CONFIG_HOME": str(Path(tmpdir) / "cfg_fname_play"),

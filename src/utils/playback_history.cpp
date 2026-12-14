@@ -5,6 +5,61 @@
 #include <string>
 #include <vector>
 #include "utils/playback_history.hpp"
+
+namespace {
+
+// 历史记录用 `|` 分隔字段，而**文件名里可能有竖线**。
+//
+// 实测缺陷：`/tmp/hp/media/电影|竖线.mp4` 写入后是
+//     /tmp/hp/media/电影|竖线.mp4|8|60|...
+// 读回时第一个 `getline(iss, path, '|')` 只拿到 `/tmp/hp/media/电影`，
+// 整条记录的 path 是错的 —— 续播点永远匹配不上，用户看到的
+// 是「上次看到一半，这次从头开始」。
+//
+// 与 media_library.cpp 用同一套转义（`\\` → `\\\\`，`|` → `\\|`），
+// 保持两个持久化文件的行为一致。
+std::string escapeField(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    for (char c : in) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '|') out += "\\|";
+        else out += c;
+    }
+    return out;
+}
+
+// 按未转义的竖线切分；返回空 vector 表示格式不合法。
+std::vector<std::string> splitFields(const std::string& line) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == '\\' && i + 1 < line.size()) {
+            cur += line[i];
+            cur += line[i + 1];
+            ++i;
+        } else if (line[i] == '|') {
+            out.push_back(cur);
+            cur.clear();
+        } else {
+            cur += line[i];
+        }
+    }
+    out.push_back(cur);
+    return out;
+}
+
+std::string unescapeField(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (in[i] == '\\' && i + 1 < in.size()) out += in[++i];
+        else out += in[i];
+    }
+    return out;
+}
+
+}  // namespace
 #include "utils/app_paths.hpp"
 #include <filesystem>
 #include <fstream>
@@ -41,20 +96,43 @@ void PlaybackHistory::load() {
     std::string line;
     while (std::getline(infile, line)) {
         if (line.empty() || line[0] == '#') continue;
-        std::istringstream iss(line);
-        std::string path;
+        // 格式: path|position|duration|timestamp|sid|aid|completed
+        // path 可能含转义过的竖线，用统一的分词器切分。
+        auto f = splitFields(line);
+        // **兼容旧数据。**
+        //
+        // 转义是后加的：加之前含竖线的文件名会让这一行变成 8+ 列
+        // （`/tmp/x/电影|竖线.mp4|8|60|...` → ["/tmp/x/电影", "竖线.mp4", ...]）。
+        // 如果直接 `if (f.size() != 7) continue;`，老用户的这类记录
+        // 会被静默丢弃，续播点消失。
+        //
+        // 处理：列数 > 7 时，把前 (n-6) 段用竖线拼回 path。
+        // 这正是旧格式的原始语义（path 里的竖线没转义，被当成了分隔符）。
+        if (f.size() > 7) {
+            const size_t extra = f.size() - 7;
+            std::string joined = f[0];
+            for (size_t k = 1; k <= extra; ++k) {
+                joined += "|";
+                joined += f[k];
+            }
+            f.erase(f.begin(), f.begin() + static_cast<long>(extra) + 1);
+            f.insert(f.begin(), joined);
+        }
+        if (f.size() != 7) continue;
+        const std::string path = unescapeField(f[0]);
         int64_t pos = 0, dur = 0, ts = 0;
         int sid = 1, aid = 1, comp = 0;
-
-        // 格式: path|position|duration|timestamp|sid|aid|completed
-        if (std::getline(iss, path, '|') &&
-            (iss >> pos) && (iss.ignore(1, '|')) &&
-            (iss >> dur) && (iss.ignore(1, '|')) &&
-            (iss >> ts) && (iss.ignore(1, '|')) &&
-            (iss >> sid) && (iss.ignore(1, '|')) &&
-            (iss >> aid) && (iss.ignore(1, '|')) &&
-            (iss >> comp)) {
-            
+        try {
+            pos = std::stoll(f[1]);
+            dur = std::stoll(f[2]);
+            ts = std::stoll(f[3]);
+            sid = std::stoi(f[4]);
+            aid = std::stoi(f[5]);
+            comp = std::stoi(f[6]);
+        } catch (...) {
+            continue;
+        }
+        {
             HistoryRecord rec;
             rec.path = path;
             rec.position = pos;
@@ -80,7 +158,7 @@ void PlaybackHistory::save() {
 
     outfile << "# Yiuf Player Playback History\n";
     for (const auto& [path, rec] : records_) {
-        outfile << rec.path << "|"
+        outfile << escapeField(rec.path) << "|"
                 << rec.position << "|"
                 << rec.duration << "|"
                 << rec.timestamp << "|"
