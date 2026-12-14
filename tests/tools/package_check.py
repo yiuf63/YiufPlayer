@@ -122,6 +122,46 @@ def main():
             continue
         record(f"{stem} 不旧于源码", True, f"旧 {stale_days * 24:.1f} 小时")
 
+        # **run.sh 必须把包内 lib/ 放到 LD_LIBRARY_PATH 最前。**
+        #
+        # SteamOS 是不可变系统，每次系统更新都重置 /usr。包内自带
+        # libmpv + FFmpeg 整套依赖，靠 run.sh 导出 LD_LIBRARY_PATH 生效。
+        #
+        # 原有检查只验「lib/ 里有没有 libmpv.so.2」——**「文件存在」不等于
+        # 「运行时真的用到它」**。如果 run.sh 忘了导出、或把包内路径放在
+        # 系统路径之后，用户系统上恰好装过的旧 mpv 会抢先命中，
+        # 症状是符号版本不匹配、启动即崩。
+        #
+        # 这里解包后静态核对 run.sh 的两件事：
+        #   ① 导出了 LD_LIBRARY_PATH，且 "$PWD/lib" 在 ${LD_LIBRARY_PATH}
+        #      之前（即包内优先）
+        #   ② 脚本里确实 exec 了二进制
+        import tarfile as _tf3
+        import tempfile as _temp3
+        try:
+            with _temp3.TemporaryDirectory() as td3:
+                with _tf3.open(tgz) as _t3:
+                    _t3.extractall(td3)
+                roots3 = [d for d in Path(td3).iterdir() if d.is_dir()]
+                if roots3:
+                    runsh = roots3[0] / "run.sh"
+                    if runsh.exists():
+                        rs = runsh.read_text(encoding="utf-8",
+                                             errors="ignore")
+                        # 包内路径必须在系统路径之前
+                        pref_ok = bool(_re.search(
+                            r'LD_LIBRARY_PATH="\$PWD/lib\$\{LD_LIBRARY_PATH',
+                            rs))
+                        record(f"{stem} run.sh 让包内库优先", pref_ok,
+                               "" if pref_ok
+                               else "run.sh 没有把 $PWD/lib 放在 "
+                                    "LD_LIBRARY_PATH 最前")
+                        exec_ok = "exec ./yiufplayer" in rs
+                        record(f"{stem} run.sh 会启动二进制", exec_ok,
+                               "" if exec_ok else "run.sh 里没有 exec 调用")
+        except Exception as exc:              # noqa: BLE001
+            record(f"{stem} run.sh 让包内库优先", False, f"检查失败：{exc}")
+
         # **包内的 add_to_steam.py 必须能找到同目录的可执行文件。**
         #
         # 实测缺陷（第 120 轮）：脚本的候选目录列表里漏了「脚本自身所在
