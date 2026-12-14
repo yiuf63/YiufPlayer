@@ -45,6 +45,15 @@ fi
 echo "  ✓ 架构校验通过（ARM aarch64）"
 
 echo "=== 2/3 组装 ==="
+# **必须清空旧的组装目录，否则脚本不是幂等的。**
+#
+# 实测缺陷（第 124 轮）：下面用 `cat >> "$STAGE/README.txt"` 追加
+# 许可证段落。目录若残留自上一次打包，README 就会一遍遍追加 ——
+# 实测连续打包 12 次后，包内 README 的「许可证与源码」段落重复了 12 次。
+#
+# 用户打开包第一眼看到的就是这份 README，重复 12 遍显得极不专业；
+# 而且它只在「本机重复打包」时出现，CI 干净环境永远复现不了。
+rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp "$BUILD_DIR/yiufplayer" "$STAGE/"
 ln -sf yiufplayer "$STAGE/muvik"

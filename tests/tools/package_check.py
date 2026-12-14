@@ -162,6 +162,35 @@ def main():
         except Exception as exc:              # noqa: BLE001
             record(f"{stem} run.sh 让包内库优先", False, f"检查失败：{exc}")
 
+        # **README 里的段落不能重复。**
+        #
+        # 实测缺陷（第 124 轮）：TrimUI 打包脚本用 `cat >> $STAGE/README.txt`
+        # 追加许可证段落，但组装目录 `mkdir -p` 不清空。本机连续打包时
+        # README 一遍遍追加 —— 实测连打 12 次后该段落重复 12 遍。
+        #
+        # 它只在「同一台机器反复打包」时出现，CI 干净环境永远复现不了。
+        # 判据：同一个二级标题在 README 里只能出现一次。
+        import tarfile as _tf6
+        import tempfile as _temp6
+        try:
+            with _temp6.TemporaryDirectory() as td6:
+                with _tf6.open(tgz) as _t6:
+                    _t6.extractall(td6)
+                roots6 = [d for d in Path(td6).iterdir() if d.is_dir()]
+                if roots6:
+                    rd = roots6[0] / "README.txt"
+                    if rd.exists():
+                        rtxt = rd.read_text(encoding="utf-8",
+                                            errors="ignore")
+                        heads = _re.findall(r"^## (.+)$", rtxt, _re.M)
+                        dup = [h for h in set(heads)
+                               if heads.count(h) > 1]
+                        record(f"{stem} README 段落没有重复", not dup,
+                               f"重复：{dup[:2]}" if dup else
+                               f"{len(heads)} 个段落均唯一")
+        except Exception as exc:              # noqa: BLE001
+            record(f"{stem} README 段落没有重复", False, f"检查失败：{exc}")
+
         # **config.json 里引用的文件必须真的在包里。**
         #
         # 打包脚本复制图标时写的是 `cp ... || true` —— 源文件缺失时
