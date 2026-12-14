@@ -395,6 +395,49 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_review_timing_claims():
+    """审核时长的数字必须有出处，不能凭印象写。
+
+    实测（第 163 轮）对照 Valve 官方
+    [Review Process](https://partner.steamgames.com/doc/store/review_process)：
+
+    原文只有一句：
+      "we recommend submitting your store page at least **7 business days**
+       before you want it live, so there's time to make any changes we ask for."
+
+    而文档的标题写着「两类审核，各要 **3-5 个工作日**」、正文又写
+    「最长 **12 个工作日**」—— 这两个数字**都查不到出处**。
+
+    判据：审核这一节里，除「7 个工作日」（有官方原文）外，
+    不得出现其它以「工作日」为单位的时长数字。
+    """
+    doc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if not doc.exists():
+        return
+    txt = doc.read_text(encoding="utf-8", errors="ignore")
+    # **标题也要算进来。**
+    #
+    # 第一版正则 `## 一、[^\n]*\n(.*?)\n---` 从标题**之后**开始取，
+    # 于是「各要 3-5 个工作日」那个错误的标题本身被排除在外 ——
+    # 反向验证时把标题改回去，检查没反应，才发现取了空。
+    m = re.search(r"(## 一、[^\n]*\n.*?)\n---", txt, re.S)
+    if not m:
+        return
+    seg = m.group(1)
+    # **先把「更正说明」的括注去掉再看。**
+    #
+    # 我在文档里留了一句「（此处曾写『最长 12 个工作日』，查无出处，已删）」——
+    # 这是说明，不是新的声明。第一版直接扫全段，把 12 也抓出来了。
+    seg_clean = re.sub(r"（[^（）]*曾写[^（）]*）", "", seg)
+    seg_clean = re.sub(r"\([^()]*曾写[^()]*\)", "", seg_clean)
+    nums = re.findall(r"(\d+)\s*个?工作日", seg_clean)
+    # 官方只支持 7 天
+    stray = [n for n in nums if n != "7"]
+    check("审核时长数字有官方出处", not stray,
+          f"出现无出处的时长：{stray}" if stray
+          else "仅 7 个工作日（官方原文）")
+
+
 def check_store_check_count():
     """文档写的「check_store_assets 校验 N 项」必须与实际一致。
 
@@ -603,6 +646,7 @@ def main():
     check_readme_ime_claim()
     check_readme_test_count()
     check_store_check_count()
+    check_review_timing_claims()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
