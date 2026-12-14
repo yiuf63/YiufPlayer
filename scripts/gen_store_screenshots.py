@@ -359,15 +359,25 @@ def make_sample_media(d):
         check=True, stdin=subprocess.DEVNULL)
 
     (d / "sample1.srt").write_text(
+        # **字幕内容不能是营销标语。**
+        #
+        # 原来三行是「Yiuf Player」「Built for handhelds」
+        # 「Plays your own library」—— 截图里的字幕被当成了产品宣传语。
+        # Valve 图形素材规则限制「除产品名与官方副标题外不得有其它文字」，
+        # 商店截图虽不完全等同胶囊图，但展示营销文案同样不妥；
+        # 更实际的问题是：**看起来不像真实使用场景**，审核会怀疑是摆拍。
+        #
+        # 改成一段中性的演示对白（虚构剧集台词），
+        # 既体现字幕功能，又不构成宣传。
         "1\n"
         "00:00:00,000 --> 00:00:04,000\n"
-        "Yiuf Player\n\n"
+        "Let's watch this one tonight.\n\n"
         "2\n"
         "00:00:04,000 --> 00:00:08,000\n"
-        "Built for handhelds\n\n"
+        "Sure, let me turn off the lights.\n\n"
         "3\n"
         "00:00:08,000 --> 00:00:12,000\n"
-        "Plays your own library\n",
+        "Wait, let me adjust the subtitles.\n",
         encoding="utf-8")
 
     # **剧集素材**：同一目录下 3 集，SeriesDetector 会自动聚合成一部剧。

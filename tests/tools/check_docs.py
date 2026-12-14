@@ -946,6 +946,39 @@ def main():
               else f"{docs_with_claim[0]} 说「只监听本机」，"
                    f"但代码绑的是 INADDR_ANY")
 
+    # ── 商店素材生成脚本里不得出现营销标语 ──────────────────────
+    #
+    # 实测踩到（第 112~113 轮）：宣传图上画着
+    #   "Play your own library on a handheld"
+    # 而 Valve 图形素材规则只允许「游戏美术 + 产品名 + 官方副标题」；
+    # 同一句话还被写进了截图素材的**字幕文件**里 ——
+    # 商店截图里出现营销文案，看起来就不像真实使用场景。
+    #
+    # 判据：生成脚本里不得出现已知的营销句式。
+    print("\n── 素材文案 ──")
+    SLGANS = [
+        "your own library",
+        "Built for handhelds",
+        "Play your own",
+    ]
+    gen_scripts = [ROOT / "scripts" / "gen_store_assets.py",
+                   ROOT / "scripts" / "gen_store_screenshots.py"]
+    hits = []
+    for gs in gen_scripts:
+        if not gs.exists():
+            continue
+        gt2 = gs.read_text(encoding="utf-8", errors="ignore")
+        # 只查代码行，跳过注释（注释里会引用这些句子说明为什么不用）
+        for ln in gt2.splitlines():
+            stripped = ln.strip()
+            if stripped.startswith("#"):
+                continue
+            for sl in SLGANS:
+                if sl in ln:
+                    hits.append(f"{gs.name}: {sl}")
+    check("商店素材脚本里没有营销标语", not hits,
+          f"发现：{hits[:2]}" if hits else "")
+
     # ── 审核清单的 ❌ 项不能是「素材早就准备好了」 ──────────────
     #
     # 实测踩到：清单里写着「至少 5 张宽屏截图 ❌ 未做」，

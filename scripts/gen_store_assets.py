@@ -20,7 +20,7 @@
 import os
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ── 品牌参数（与 resources/icon/logo.svg、src/ui/design.cpp 一致）──
 BG_DARK = (9, 15, 27)          # palette.bg
@@ -158,11 +158,44 @@ def make_library_hero(out, w=3840, h=1240):
 
     Valve 规范原文："This image cannot include any text."
     安全区会随客户端窗口缩放而不被裁掉，超出部分可能被 crop。
+
+    视觉处理：
+    第一版只画了「渐变 + 居中图标」，实测亮度均值 18.7、范围 15~22，
+    整张图接近纯色 —— 合规但作为商店首图太空洞。
+    这里加两种**不含文字**的层次：
+      · 居中径向光晕（把视线引到图标）
+      · 细横线纹理（暗示播放进度条，与产品气质一致）
+    两者都保持低对比，不喧宾夺主。
     """
     img = Image.new("RGB", (w, h), BG_DARK)
     bg_gradient(img, BG_DARK, (14, 24, 38))
-    # 图标放在正中央：尺寸小于 380px 安全区高度，保证不被裁
+
+    # ① 径向光晕：中心亮、向外衰减
+    halo = Image.new("L", (w, h), 0)
+    hd = ImageDraw.Draw(halo)
+    cx, cy = w // 2, h // 2
+    max_r = int(h * 0.95)
+    steps = 60
+    for i in range(steps, 0, -1):
+        r = int(max_r * i / steps)
+        # 越靠中心越亮；上限 46 避免过曝
+        v = int(46 * (1.0 - i / steps) ** 1.6)
+        hd.ellipse([cx - r, cy - int(r * 0.62),
+                    cx + r, cy + int(r * 0.62)], fill=v)
+    halo = halo.filter(ImageFilter.GaussianBlur(radius=h * 0.05))
+    glow = Image.new("RGB", (w, h), (70, 130, 180))
+    img = Image.composite(glow, img, halo.point(lambda v: v))
+
+    # ② 细横线纹理（等距，低对比）
+    d = ImageDraw.Draw(img)
+    line_color = (26, 38, 54)
+    step = max(8, h // 46)
+    for y in range(step, h, step):
+        d.line([(0, y), (w, y)], fill=line_color, width=1)
+
+    # ③ 图标：小于安全区高度，居中
     draw_logo(img, w * 0.5, h * 0.5, int(380 * 0.8))
+
     img.save(out, "PNG")
     return out
 
