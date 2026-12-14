@@ -705,6 +705,38 @@ def main():
             check(f"{wf.name} 可被 YAML 解析", True,
                   "未安装 pyyaml，跳过（pip install pyyaml 可启用）")
 
+    # ── 截图清单的描述必须与实际画面相符 ────────────────────────
+    #
+    # 实测（第 152 轮）：`docs/store-assets/README.md` 写
+    # `12-playlist.png` 展示「播放列表（进度、断点记录）」，
+    # 而实际截图里是 A-B 循环 / 睡眠定时 / 字幕样式三个功能行 + 播放列表,
+    # **根本没有进度与断点记录**。
+    #
+    # 这张是 5 张 gameplay 之一，Valve 会按描述核对截图内容；
+    # 描述与画面不符属于「素材说明不实」。
+    #
+    # 判据：描述里提到的关键词必须在截图对应界面里真的存在。
+    # 这里静态检查已知的两处：播放列表页的实际功能项。
+    print("\n── 截图描述 ──")
+    ssa = ROOT / "docs" / "store-assets" / "README.md"
+    if ssa.exists():
+        stxt = ssa.read_text(encoding="utf-8", errors="ignore")
+        # 12-playlist 的描述不得声称有「进度/断点记录」
+        m12 = re.search(r"`?12-playlist\.png`?[^\n]*", stxt)
+        line12 = m12.group(0) if m12 else ""
+        bad_claim = ("断点" in line12) or ("进度" in line12)
+        check("12-playlist 的描述与实际画面相符", not bad_claim,
+              "" if not bad_claim
+              else f"描述含『进度/断点』，但截图里是功能菜单行：{line12[:60]}")
+        # 截图清单必须列出全部 12 张
+        listed = re.findall(r"(\d{2}-[a-z-]+)\.png", stxt)
+        on_disk = sorted(p.stem for p in
+                         (ROOT / "docs" / "store-assets"
+                          / "screenshots").glob("*.png"))
+        miss = [x for x in on_disk if x not in listed]
+        check("截图清单覆盖全部 12 张", not miss,
+              f"清单未列出：{miss[:3]}" if miss else "")
+
     # ── 底部提示栏不得出现两条同名提示 ──────────────────────────
     #
     # 实测（第 151 轮，从商店截图 05 的提示栏发现）：`ViewSheet` 把

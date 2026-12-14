@@ -36,7 +36,7 @@ Valve 要求：
 | `09-playback-progress.png` | 播放中的进度与时间轴 |
 | `10-audio-tracks.png` | 音轨选择（双音轨，「使用中」标记） |
 | `11-subtitle-settings.png` | 字幕延时与外挂字幕入口 |
-| `12-playlist.png` | 播放列表（进度、断点记录） |
+| `12-playlist.png` | 播放列表与剧集快捷操作（A-B 循环、睡眠定时、字幕样式） |
 
 其余 7 张按 `Menu` / `UI` 归类即可。
 
