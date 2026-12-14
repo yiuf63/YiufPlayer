@@ -234,8 +234,23 @@ std::vector<StorageSource> MediaScanner::getAvailableSources() {
                 std::error_code e_v;
                 if (v_it->is_directory(e_v)) {
                     std::string vol_name = v_it->path().filename().string();
-                    // 过滤系统内置主分区和只读镜像
-                    if (vol_name != "Macintosh HD" && vol_name.find("com.apple") == std::string::npos && vol_name[0] != '.') {
+                    // 过滤系统内置主分区和只读镜像。
+                    //
+                    // **必须与 file_browser_activity.cpp 的过滤一致。**
+                    // 实测（第 149 轮，从商店截图 02 发现）：那边排除了
+                    // Macintosh HD / Recovery / Preboot，而这里只排除了
+                    // Macintosh HD 和 com.apple —— 于是 macOS 的
+                    // `/Volumes/Recovery`（只读系统恢复卷）被当成
+                    // 「外接卷 (Recovery)」列了出来：
+                    //   · 用户点进去选媒体会白等（里面没有任何视频）
+                    //   · 商店截图还把开发机的真实卷名暴露了出去
+                    // 两处各写一遍过滤 = 必然走样，这里补齐同样的三项。
+                    const bool is_system_vol =
+                        (vol_name == "Macintosh HD" || vol_name == "Recovery" ||
+                         vol_name == "Preboot");
+                    if (!is_system_vol &&
+                        vol_name.find("com.apple") == std::string::npos &&
+                        vol_name[0] != '.') {
                         addSource("mac_vol_" + vol_name,
                                   i18n::tr("files.external_volume", "外接卷") + " (" + vol_name + ")",
                                   v_it->path().string(), "sd_card", true, true);

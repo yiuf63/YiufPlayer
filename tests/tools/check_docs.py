@@ -705,6 +705,33 @@ def main():
             check(f"{wf.name} 可被 YAML 解析", True,
                   "未安装 pyyaml，跳过（pip install pyyaml 可启用）")
 
+    # ── macOS 系统卷不得被当成「外接卷」 ────────────────────────
+    #
+    # 实测（第 149 轮，从商店截图 02 发现）：列表里出现
+    # 「外接卷 (Recovery)」—— macOS 的只读恢复卷。
+    #
+    # 两处过滤各写一遍、规则还不一样：
+    #   file_browser_activity.cpp：排除 Macintosh HD / Recovery / Preboot
+    #   scanner.cpp：只排除 Macintosh HD 和 com.apple
+    # 从扫描结果来的那条路径漏了，于是 Recovery 进了文件浏览器。
+    #
+    # 判据：两处都必须排除这三个系统卷。
+    print("\n── 系统卷过滤 ──")
+    SYS_VOLS = ("Macintosh HD", "Recovery", "Preboot")
+    for rel_p in ("src/utils/scanner.cpp",
+                  "src/activity/file_browser_activity.cpp"):
+        fp = ROOT / rel_p
+        if not fp.exists():
+            continue
+        ftxt = fp.read_text(encoding="utf-8", errors="ignore")
+        # 只看非注释行
+        code = "\n".join(ln for ln in ftxt.splitlines()
+                          if not ln.strip().startswith("//"))
+        missing = [v for v in SYS_VOLS if v not in code]
+        check(f"{fp.name} 排除了 macOS 系统卷", not missing,
+              f"缺：{missing}" if missing
+              else "Macintosh HD / Recovery / Preboot 均已排除")
+
     # ── CI 打的 TrimUI 包也必须带许可证 ────────────────────────
     #
     # 实测（第 144 轮）：CI 的 TrimUI 打包（release.yml 内联）只产出了
