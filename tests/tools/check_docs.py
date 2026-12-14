@@ -567,6 +567,55 @@ def main():
         check("选定的商店分类在官方允许范围内", in_list,
               "" if in_list else f"{chosen} 不在官方列表里")
 
+    # ── release.yml 调打包脚本前必须清掉 build-linux ───────────
+    #
+    # 实测（第 146 轮，release.yml 首次真实运行）：
+    #   CMake Error: The current CMakeCache.txt directory
+    #   /src/build-linux/CMakeCache.txt is different than the directory
+    #   /home/runner/work/YiufPlayer/YiufPlayer/build-linux
+    #
+    # 前面的步骤在**宿主**上配置/编译了 build-linux/（缓存记着宿主路径），
+    # `package-steamos.sh` 又在**容器**的 /src 复用同名目录 → 路径不匹配。
+    #
+    # 判据：调用 `package-steamos.sh` 之前，必须出现 `rm -rf build-linux`。
+    print("\n── CI 构建目录隔离 ──")
+    rel_i = ROOT / ".github" / "workflows" / "release.yml"
+    if rel_i.exists():
+        rtxt_i = rel_i.read_text(encoding="utf-8", errors="ignore")
+        pos_call = rtxt_i.find("bash scripts/package-steamos.sh")
+        pos_clean = rtxt_i.find("rm -rf build-linux")
+        ok_i = pos_clean > 0 and (pos_call < 0 or pos_clean < pos_call)
+        check("CI 调打包脚本前清掉宿主 build-linux", ok_i,
+              "" if ok_i
+              else "没有在 package-steamos.sh 之前 rm -rf build-linux —— "
+                   "宿主的 CMakeCache 会被容器复用，CMake 报路径不匹配")
+
+    # ── publish-release 必须有条件守卫 ─────────────────────────
+    #
+    # 实测（第 146 轮）：`workflow_dispatch` 的 `tag_name` 是
+    # `required: false`。不填时 `github.event.inputs.tag_name || github.ref_name`
+    # 退到 `main` —— action-gh-release 会建一个名叫 `main` 的 Release。
+    #
+    # 判据：publish-release job 必须带 `if:`，且条件里提到 ref_type 或 tag_name。
+    print("\n── 发布守卫 ──")
+    rel_g = ROOT / ".github" / "workflows" / "release.yml"
+    if rel_g.exists():
+        try:
+            import yaml as _yg
+            _dg = _yg.safe_load(rel_g.read_text(encoding="utf-8"))
+            _pub = (_dg or {}).get("jobs", {}).get("publish-release", {})
+            _cond = str(_pub.get("if", ""))
+            has_guard = bool(_cond.strip())
+            check("publish-release 有条件守卫", has_guard,
+                  "" if has_guard
+                  else "没有 if: —— 手动触发且未填 tag 时会用 main 当 tag 发版")
+            if has_guard:
+                mentions = ("ref_type" in _cond) or ("tag_name" in _cond)
+                check("发布守卫检查的是 tag 而非分支", mentions,
+                      "" if mentions else f"条件里没提到 tag：{_cond[:60]}")
+        except ImportError:
+            check("publish-release 有条件守卫", True, "未装 pyyaml，跳过")
+
     # ── workflow 的 `run: |` 块里不得有第 0 列内容 ──────────────
     #
     # 实测（第 145 轮）：`release.yml` 首次被 push 触发时直接报

@@ -94,6 +94,19 @@ jobs:
         #
         # 注意：容器内构建要求 runner 支持 Docker（ubuntu-24.04 自带）。
         run: |
+          # **先清掉宿主上那份 build-linux/。**
+          #
+          # 实测（第 146 轮，首次真实跑 release.yml）：
+          #   CMake Error: The current CMakeCache.txt directory
+          #   /src/build-linux/CMakeCache.txt is different than the directory
+          #   /home/runner/work/YiufPlayer/YiufPlayer/build-linux
+          #
+          # 前面的步骤在**宿主**上把 build-linux/ 配置编译过了（缓存里记着
+          # 宿主路径）；`package-steamos.sh` 又在**容器**里的 /src 复用同名
+          # 目录 → 路径不匹配，CMake 直接报错。
+          #
+          # 这个坑与 `release_check.py` 里记过的那个一模一样。
+          rm -rf build-linux
           bash scripts/package-steamos.sh x86_64
           ls -lh dist/*.tar.gz
           # 校验：包内必须有自带库与启动脚本
