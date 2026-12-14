@@ -4,6 +4,7 @@
 #include "utils/playback_history.hpp"
 #include "test_framework.hpp"
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 
 using namespace muvik;
@@ -55,6 +56,35 @@ int main() {
         CHECK_TRUE(h.getRecord(tricky, rr), "含竖线的路径能读回记录");
         CHECK_EQ(rr.position, (int64_t)42, "位置未丢失");
         CHECK_EQ(rr.duration, (int64_t)3600, "时长未丢失");
+    }
+
+    TEST_BEGIN("播放历史 / 旧格式兼容不能误吞损坏行");
+    {
+        // 修复前的数据里，含竖线的路径是**未转义**的，整行会变成 8 列。
+        // 兼容逻辑会把多出来的段拼回 path —— 但这条规则有个陷阱：
+        // 如果文件本身损坏（数据列错乱成 `/m/a.mp4|1|2|3|...`），
+        // 盲目拼回去会把数字拼进路径，**静默造出一条错误记录**
+        // （path="/m/a.mp4|1|2"、position=3），比跳过更糟。
+        //
+        // 这里直接构造两种行，验证：
+        //   · 正常旧格式（多出的段不是纯数字）→ 能读回
+        //   · 损坏行（多出的段是纯数字）→ 跳过
+        const std::string hf = "/tmp/muvik_test_history/yiufplayer/history.dat";
+        std::filesystem::create_directories(
+            "/tmp/muvik_test_history/yiufplayer");
+        {
+            std::ofstream f(hf);
+            f << "# Yiuf Player Playback History\n";
+            f << "/m/旧|竖线.mp4|12|20|100|1|1|0\n";   // 8 列，正常旧格式
+            f << "/m/a.mp4|1|2|3|4|5|6|7|8\n";        // 9 列，数据错乱
+        }
+        h.load();
+        HistoryRecord rr;
+        CHECK_TRUE(h.getRecord("/m/旧|竖线.mp4", rr),
+                   "正常旧格式（含竖线）能读回");
+        CHECK_EQ(rr.position, (int64_t)12, "旧格式位置正确");
+        CHECK_FALSE(h.getRecord("/m/a.mp4|1|2", rr),
+                    "损坏行不会被拼成假路径");
     }
 
     TEST_BEGIN("播放历史 / 基础读写");

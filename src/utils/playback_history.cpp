@@ -110,13 +110,39 @@ void PlaybackHistory::load() {
         // 这正是旧格式的原始语义（path 里的竖线没转义，被当成了分隔符）。
         if (f.size() > 7) {
             const size_t extra = f.size() - 7;
-            std::string joined = f[0];
+            // **只有「多出来的那几段确实是路径的一部分」才能拼回去。**
+            //
+            // 兼容逻辑的前提是：旧格式里 path 内的竖线没转义，
+            // 所以多出来的段落在 path 位置。但如果文件本身损坏
+            //（比如数据列错乱成 `/m/a.mp4|1|2|3|...`），
+            // 盲目拼回去会把数字拼进路径，**静默造出一条错误记录**
+            //（path=`/m/a.mp4|1|2`、position=3）—— 比跳过更糟。
+            //
+            // 加两道校验：
+            //   1. 拼回去之后的 path 不能以数字片段开头（数字不可能是
+            //      路径里竖线的前半段，除非文件名以数字结尾 ——
+            //      所以只要求「拼接结果里不含连续的 `|<纯数字>|`」）
+            //   2. 后 6 列必须是纯数字
+            bool plausible = true;
             for (size_t k = 1; k <= extra; ++k) {
-                joined += "|";
-                joined += f[k];
+                const std::string& seg = f[k];
+                if (seg.empty()) continue;
+                // 纯数字段出现在 path 位置 → 更像是数据列错乱
+                if (seg.find_first_not_of("0123456789") == std::string::npos
+                        && seg.size() > 0) {
+                    plausible = false;
+                    break;
+                }
             }
-            f.erase(f.begin(), f.begin() + static_cast<long>(extra) + 1);
-            f.insert(f.begin(), joined);
+            if (plausible) {
+                std::string joined = f[0];
+                for (size_t k = 1; k <= extra; ++k) {
+                    joined += "|";
+                    joined += f[k];
+                }
+                f.erase(f.begin(), f.begin() + static_cast<long>(extra) + 1);
+                f.insert(f.begin(), joined);
+            }
         }
         if (f.size() != 7) continue;
         const std::string path = unescapeField(f[0]);
