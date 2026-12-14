@@ -2344,7 +2344,23 @@ void MPVPlayerView::cyclePlaybackSpeed() {
 void MPVPlayerView::setPlaybackSpeed(double speed) {
     playback_speed_ = speed;
     if (!mpv_) return;
+    // **倍速必须同时开启音调校正。**
+    //
+    // 只设 `speed` 时是否变声取决于 mpv 的默认值 —— 那是**版本相关的
+    // 隐式契约**：mpv 默认 `audio-pitch-correction=yes`，但用户配置
+    //（~/.config/mpv/mpv.conf）或未来的默认值变化都可能把它关掉，
+    // 一旦关掉，2 倍速就是「花栗鼠音」。
+    //
+    // 显式设置，行为才确定。
+    mpv_set_property_string(mpv_, "audio-pitch-correction", "yes");
     mpv_set_property(mpv_, "speed", MPV_FORMAT_DOUBLE, &playback_speed_);
+
+    // 可观测：把实际生效的值打出来，供自动化检查断言。
+    char* pitch = mpv_get_property_string(mpv_, "audio-pitch-correction");
+    brls::Logger::info("[SPEED] speed={:.2f} audio-pitch-correction={}",
+                       playback_speed_, pitch ? pitch : "(null)");
+    if (pitch) mpv_free(pitch);
+
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(2) << playback_speed_ << i18n::tr("player.speed_suffix", "x 倍速");
     showHUD("speed", oss.str());

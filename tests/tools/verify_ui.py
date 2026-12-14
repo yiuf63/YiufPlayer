@@ -2263,6 +2263,61 @@ def check_plugin(tmpdir, media):
         record("插件", "插件管理页有内容", False, "抓帧失败")
 
 
+def check_speed_audio(tmpdir, media):
+    """倍速播放必须开音调校正（否则 2 倍速变花栗鼠音）。
+
+    这是用户直接能听出来的问题，但自动化很难「听」。
+    做法：让冒烟测试触发一次 R3（倍速切换），从日志里读 mpv 实际生效的
+    `audio-pitch-correction` 值。
+
+    为什么值得单测：原实现只设了 `speed`，音调校正依赖 mpv 的**默认值** ——
+    那是版本相关的隐式契约，用户 ~/.config/mpv/mpv.conf 也能把它关掉。
+    """
+    import re as _re
+    import subprocess as sp
+    section("倍速音调")
+    cfg = Path(tmpdir) / "cfg_speed"
+    app_cfg = cfg / "yiufplayer"
+    app_cfg.mkdir(parents=True, exist_ok=True)
+    lib = Path(tmpdir) / "speed_media"
+    lib.mkdir(parents=True, exist_ok=True)
+    src = media.get("color") if media else None
+    if not src:
+        record("倍速", "有测试素材", SKIP, "缺少视频素材")
+        return
+    import shutil as _sh
+    tgt = lib / "clip.mp4"
+    if not tgt.exists():
+        _sh.copy(str(src), str(tgt))
+    (app_cfg / "libraries.dat").write_text(
+        f"{lib}|测速|1|1700000000\n", encoding="utf-8")
+
+    env = os.environ.copy()
+    env["XDG_CONFIG_HOME"] = str(cfg)
+    env["MUVIK_WINDOW"] = "1280x720"
+    env["MUVIK_SMOKE"] = "1"       # 冒烟测试会按 R3
+    env.pop("MUVIK_FRAMEGRAB", None)
+    try:
+        p2 = sp.run([str(BIN)], cwd=str(BIN.parent), env=env, timeout=90,
+                    stdin=sp.DEVNULL, stdout=sp.PIPE,
+                    stderr=sp.STDOUT, text=True)
+        log = p2.stdout or ""
+    except sp.TimeoutExpired as e:
+        log = e.stdout or ""
+        if isinstance(log, bytes):
+            log = log.decode("utf-8", "replace")
+
+    hits = _re.findall(r"\[SPEED\] speed=([0-9.]+) "
+                       r"audio-pitch-correction=(\w+)", log)
+    record("倍速", "切换倍速时记录了音调设置", bool(hits),
+           f"{len(hits)} 条" if hits else "日志里没有 [SPEED] 行")
+    if hits:
+        bad = [h for h in hits if h[1] != "yes"]
+        record("倍速", "倍速播放开启音调校正", not bad,
+               f"{len(hits)} 次切换全部 yes" if not bad
+               else f"有 {len(bad)} 次不是 yes：{bad[:2]}")
+
+
 def check_player_extras(tmpdir, media):
     """A-B 循环 / 睡眠定时 / 字幕样式 / 字号持久化。
 
@@ -2852,6 +2907,7 @@ CHECKS = {
     "dialog": check_dialog,
     "plugin": check_plugin,
     "player_extras": check_player_extras,
+    "speed_audio": check_speed_audio,
     "scrape": check_scrape_display,
     "steam": check_steam_paths,
 }
