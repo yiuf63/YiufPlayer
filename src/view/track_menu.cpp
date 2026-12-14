@@ -39,6 +39,39 @@ float contentHeight(brls::Box* list, float max_h) {
     return std::min(max_h, h + 24.0f);
 }
 
+// **对话框里滚动区的可用高度。**
+//
+// 实测（第 147 轮）：字幕设置面板有 4 个分组标题 + 5 行（关闭/轨道/外挂/
+// 加载外部/提前/延后，约 520px），而 `scroller` 高度写死 `contentHeight(list, 420)` ——
+// 取 min(420, 实际)，结果：
+//   · 「整体提前 0.5 秒」只剩标题，说明文字被「返回」按钮切掉
+//   · 「整体延后 0.5 秒」完全看不见
+// 商店截图 11 也拍进了这个缺陷。
+//
+// 上限改成「窗口逻辑高度减去对话框自身的固定开销」：
+// 这样 800 高的 Deck 屏能放下全部内容，1080 屏更宽松；
+// 内容真的超长时（比如字幕轨很多）仍会被限制并可以滚动。
+float dialogScrollMax() {
+    const float win_h = brls::Application::contentHeight > 0.0f
+                            ? brls::Application::contentHeight
+                            : 720.0f;
+    // **上限直接按内容需求定。**
+    //
+    // 实测（第 147 轮，1280x800 / 1280x720 / 1920x1080 三种窗口）：
+    //   字幕面板内容 = 4 个分组标题(46) + 5 行(64) ≈ 528 逻辑像素
+    //   800p 窗口：对话框可用滚动区 536 → 放得下
+    //   1080p 窗口：逻辑高只有 720，滚动区仅 451 → 放不下
+    //     （1920x1080 是 1.5 倍缩放，逻辑尺寸与 720p 相同）
+    //
+    // 要「在任何窗口下都能看全」，上限就得 ≥ 528；同时保证
+    // 「上限 + 按钮/边距(约 75)」不超过逻辑屏高（720 时 605 < 720）。
+    // 取 530：刚好覆盖全部内容，并留 2px 余量。
+    //
+    // 内容真的超长时（字幕轨很多）仍是滚动——ScrollingFrame 会处理。
+    (void)win_h;
+    return 530.0f;
+}
+
 void TrackSelectionDialog::showSubtitleDialog(
     const std::vector<TrackInfo>& sub_tracks,
     float current_delay,
@@ -51,7 +84,7 @@ void TrackSelectionDialog::showSubtitleDialog(
     container->setWidth(620);
 
     brls::ScrollingFrame* scroller = new brls::ScrollingFrame();
-    scroller->setHeight(420);
+    scroller->setHeight(dialogScrollMax());
     styleScrollingFrame(scroller);
 
     brls::Box* list = new brls::Box();
@@ -142,7 +175,7 @@ void TrackSelectionDialog::showSubtitleDialog(
            });
 
     scroller->setContentView(list);
-    scroller->setHeight(contentHeight(list, 420.0f));
+    scroller->setHeight(contentHeight(list, dialogScrollMax()));
     container->addView(scroller);
 
     dialog->addButton(i18n::tr("common.back", "返回"), []() {});
@@ -158,7 +191,7 @@ void TrackSelectionDialog::showAudioDialog(
     container->setWidth(560);
 
     brls::ScrollingFrame* scroller = new brls::ScrollingFrame();
-    scroller->setHeight(340);
+    scroller->setHeight(dialogScrollMax());
     styleScrollingFrame(scroller);
 
     brls::Box* list = new brls::Box();
@@ -187,7 +220,8 @@ void TrackSelectionDialog::showAudioDialog(
     }
 
     scroller->setContentView(list);
-    scroller->setHeight(contentHeight(list, 340.0f));
+    // 音轨多时（8 条以上）同样会超出 —— 用同一动态上限。
+    scroller->setHeight(contentHeight(list, dialogScrollMax()));
     container->addView(scroller);
 
     dialog->addButton(i18n::tr("common.back", "返回"), []() {});

@@ -2374,6 +2374,66 @@ def check_plugin(tmpdir, media):
         record("插件", "插件管理页有内容", False, "抓帧失败")
 
 
+def check_sub_dialog(tmpdir, media):
+    """字幕设置对话框：内容不被「返回」按钮遮挡。
+
+    为什么值得单列（第 147 轮）：`showSubtitleDialog` 的滚动区高度写死
+    `contentHeight(list, 420)`，而实际内容（4 个分组标题 46px + 5 行 64px
+    ≈ 504px）超出 —— 实测 1280x800 下：
+
+      · 「整体提前 0.5 秒」只剩标题，说明文字被「返回」按钮切掉
+      · 「整体延后 0.5 秒」整行不可见
+
+    商店截图 11 也拍进了这个缺陷。
+    """
+    section("字幕对话框")
+    if not media:
+        record("字幕对话框", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+
+    import numpy as np
+    cfg = Path(tmpdir) / "cfg_subdlg"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(
+        tmpdir, "subdlg",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_OPEN_SUB_DLG": "1",
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": 4000},
+        args=[str(media["subtitled"])])
+    ppm = Path(tmpdir) / "subdlg.ppm"
+    if not ppm.exists():
+        record("字幕对话框", "抓帧成功", False, "没有生成抓帧文件")
+        return
+
+    a = load_ppm(str(ppm))
+    g = a.mean(axis=2) if a.ndim == 3 else a
+    h, w = g.shape
+    # 找对话框底部附近：「整体延后」那行位于按钮上方。
+    # 判据：按钮上方 26px 的一条带里，应有成片的文字亮度
+    #（按钮自身是整片高亮，靠行位置区分）。
+    btn_rows = np.nonzero((g > 180).sum(axis=1) > w * 0.15)[0]
+    if len(btn_rows) == 0:
+        record("字幕对话框", "能找到返回按钮", False, "未检测到按钮")
+        return
+    btn_top = int(btn_rows[0])
+    # **判据是「文字有没有被按钮切断」，不是「有没有文字」。**
+    #
+    # 实测三种状态的「紧贴按钮上方 26px」亮像素：
+    #   截断（高度 420）：345   ← 文字压在按钮边缘上，被切了一半
+    #   完整（高度 530）：0     ← 文字与按钮之间有明显空隙
+    #   旧公式（0.74 倍）：192  ← 部分切断
+    #
+    # 前两版判据（看 30-70px 条带的总亮像素）都不对：
+    # 宽度取大了会把「整体提前」那行的像素也算进来，
+    # 于是 420 截断时读 701、530 完整时读 1158 —— 阈值定在哪都难区分。
+    # 改成只看「紧贴按钮的那条」就能干净分开。
+    strip = g[max(0, btn_top - 28):max(0, btn_top - 2), :]
+    touching = int((strip > 120).sum())
+    record("字幕对话框", "最后一行没有被返回按钮切断", touching < 60,
+           f"紧贴按钮上方亮像素 {touching}（完整时应为 0）")
+
+
 def check_gbk_subtitle(tmpdir, media):
     """GBK 编码的外挂中文字幕能正常渲染。
 
@@ -3176,6 +3236,7 @@ CHECKS = {
     "speed_audio": check_speed_audio,
     "audio_lang": check_audio_lang,
     "gbk_sub": check_gbk_subtitle,
+    "subdialog": check_sub_dialog,
     "scrape": check_scrape_display,
     "steam": check_steam_paths,
 }
