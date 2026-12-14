@@ -312,22 +312,19 @@ jobs:
             "description": "手柄优先的媒体播放器 (libmpv + Borealis)"
           }
           EOF
-          cat > package/YiufPlayer/launch.sh << 'EOF'
-          #!/bin/sh
-          BIN_PATH=$(dirname "$0")
-          cd "$BIN_PATH"
-          export PATH="/mnt/SDCARD/System/bin:/usr/trimui/bin:$PATH"
-          export LD_LIBRARY_PATH="$BIN_PATH/lib:/usr/lib64:/lib64:/mnt/SDCARD/System/lib:/usr/trimui/lib:$LD_LIBRARY_PATH"
-          export XDG_CONFIG_HOME="$BIN_PATH/config"
-          export MUVIK_RESOURCES="$BIN_PATH/resources"
-          mkdir -p "$BIN_PATH/config"
-          if [ -f "./yiufplayer" ] && [ -x "./yiufplayer" ]; then
-              ./yiufplayer >> log.txt 2>&1
-          else
-              ./muvik >> log.txt 2>&1
-          fi
-          sync
-          EOF
+          # **必须用仓库里那份 launch.sh，不要在这里内联一份。**
+          #
+          # 原来这里内联了整套启动脚本，与 `scripts/trimui-launch.sh`
+          # 各写一遍。第 122 轮修过「BIN_PATH 用相对路径、靠 cd 兜住是巧合」
+          # 那个缺陷，但**只改了 scripts/ 里那份** ——
+          # CI 内联的仍是旧写法：
+          #   BIN_PATH=$(dirname "$0")     ← 相对路径缺陷
+          # 而且缺 `export LANG="${LANG:-C.UTF-8}"`（SD 卡 locale 常是 C，
+          # 缺了这句中文文件名会乱码）。
+          #
+          # 两条路径各写一遍必然走样 —— 与上一轮 release.yml 打包 Linux
+          # 包时犯的是同一个错误。
+          cp scripts/trimui-launch.sh package/YiufPlayer/launch.sh
           chmod +x package/YiufPlayer/launch.sh package/YiufPlayer/yiufplayer package/YiufPlayer/muvik
           cd package && tar -czf ../yiufplayer-tg5040-aarch64.tar.gz YiufPlayer
       - name: 上传 TrimUI 产物

@@ -567,6 +567,35 @@ def main():
         check("选定的商店分类在官方允许范围内", in_list,
               "" if in_list else f"{chosen} 不在官方列表里")
 
+    # ── CI 不得内联重复的启动脚本 ──────────────────────────────
+    #
+    # 实测（第 140 轮）：`release.yml` 的 TrimUI 打包里**内联了一整套
+    # launch.sh**，与 `scripts/trimui-launch.sh` 各写一遍。
+    # 第 122 轮修过「BIN_PATH 用相对路径」的缺陷，但**只改了 scripts/ 那份** ——
+    # CI 内联的仍是旧写法，且缺 `export LANG`（SD 卡 locale=C 时
+    # 中文文件名乱码）。
+    #
+    # 判据：发布流程必须引用 `scripts/trimui-launch.sh`，
+    # 且不得出现内联的 `BIN_PATH=$(dirname "$0")`。
+    print("\n── CI 脚本复用 ──")
+    rel2 = ROOT / ".github" / "workflows" / "release.yml"
+    if rel2.exists():
+        r2 = rel2.read_text(encoding="utf-8", errors="ignore")
+        uses_shared = "scripts/trimui-launch.sh" in r2
+        # 排除注释行后，看是否还有内联旧写法
+        inline_old = []
+        for i, ln in enumerate(r2.splitlines(), 1):
+            s = ln.strip()
+            if s.startswith("#"):
+                continue
+            if 'BIN_PATH=$(dirname "$0")' in s:
+                inline_old.append(i)
+        check("CI 复用仓库里的 launch.sh", uses_shared,
+              "" if uses_shared
+              else "release.yml 没有引用 scripts/trimui-launch.sh")
+        check("CI 没有内联旧的 launch.sh", not inline_old,
+              f"第 {inline_old} 行" if inline_old else "")
+
     # ── CI 发布流程必须产出自包含包 ────────────────────────────
     #
     # 实测（第 132 轮）：`release.yml` 的 Linux 打包步骤是
