@@ -362,10 +362,3 @@ jobs:
           files: dist/*
           generate_release_notes: true
           tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
-
-      - name: 发布 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
-          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}

@@ -567,6 +567,38 @@ def main():
         check("选定的商店分类在官方允许范围内", in_list,
               "" if in_list else f"{chosen} 不在官方列表里")
 
+    # ── workflow 里不得有重复的 step ────────────────────────────
+    #
+    # 实测（第 143 轮）：`release.yml` 的 `publish-release` 里
+    # 「发布 Release」这个 step **原样写了两遍**（同样的 action、
+    # 同样的参数）。每次发版会让 softprops/action-gh-release 跑两次 ——
+    # 要么重复上传附件，要么第二次直接报错。
+    #
+    # 判据：同一个 job 内，`- name:` 后面紧跟 `uses:`/`run:` 的步骤名
+    # 不得重复。
+    print("\n── workflow 步骤唯一性 ──")
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        txt = wf.read_text(encoding="utf-8", errors="ignore")
+        # **按 job 分组再看重复。** 不同 job 里有同名步骤是正常的
+        #（build.yml 的 Linux job 与 Android job 都要「准备 romfs 资源」）。
+        # 第一版不分 job 直接比，误报了 5 处。
+        _cur_job, _jobs = None, {}
+        for ln in txt.splitlines():
+            mj = re.match(r"^  ([a-zA-Z0-9_-]+):\s*$", ln)
+            if mj:
+                _cur_job = mj.group(1)
+                _jobs.setdefault(_cur_job, [])
+            ms = re.match(r"^      - name: (.+)$", ln)
+            if ms and _cur_job:
+                _jobs[_cur_job].append(ms.group(1))
+        dup = []
+        for j, names in _jobs.items():
+            d = sorted({x for x in names if names.count(x) > 1})
+            dup += [f"{j}/{x}" for x in d]
+        check(f"{wf.name} 没有重复的 step", not dup,
+              f"重复：{dup[:3]}" if dup else
+              f"{sum(len(v) for v in _jobs.values())} 个 step 均唯一")
+
     # ── 改写源码的检查工具必须还原 mtime ────────────────────────
     #
     # 实测（第 142 轮）：`release_check.py` 的 `install_to()` 会临时把
