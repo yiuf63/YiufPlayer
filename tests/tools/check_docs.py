@@ -727,6 +727,58 @@ def main():
     # 顺带：原文写「≤ 300 字符」，但 Valve 官方文档只说
     # "limited to a few hundred characters"，**没有确切数字**。
     # 把「300」当成硬标准写进文案是过度声称，已改为引用原文。
+    # ── 中英文商店文案必须都在，且短描述字数自洽 ────────────────
+    #
+    # 实测（第 159 轮）：产品界面声明「支持简体中文、English」
+    #（见 system-requirements.md 的支持语言一节），
+    # 但商店页文案**只有中文版** —— 英文用户看到的是空白的商店页。
+    #
+    # 已补 `store-description-en.md`。判据：两份都在；
+    # 英文短描述字符数与标注一致、且不超过 300。
+    print("\n── 英文商店文案 ──")
+    en_sd = ROOT / "docs" / "store-assets" / "store-description-en.md"
+    zh_sd = ROOT / "docs" / "store-assets" / "store-description.md"
+    check("英文商店文案存在", en_sd.exists(),
+          "" if en_sd.exists() else "缺少 store-description-en.md")
+    if en_sd.exists() and zh_sd.exists():
+        ent = en_sd.read_text(encoding="utf-8", errors="ignore")
+        zht = zh_sd.read_text(encoding="utf-8", errors="ignore")
+        # 英文短描述：引用块拼接（按空格，英文词间本来有空格）
+        lines_e = ent.splitlines()
+        try:
+            i0 = next(k for k, l in enumerate(lines_e)
+                      if l.startswith("> A local video"))
+            blk = []
+            while i0 < len(lines_e) and lines_e[i0].startswith(">"):
+                blk.append(lines_e[i0][1:].lstrip())
+                i0 += 1
+            # **英文换行处要补空格**，不能像中文那样直接拼。
+            # 第一版用 `"".join(blk)` 得到 253（`handhelds.Full` 粘在一起），
+            # 与标注的 256 差 3 —— 差的就是 3 个换行处的空格。
+            body_e = " ".join(blk)
+            m_ce = re.search(r"Characters: (\d+)", ent)
+            claimed_e = int(m_ce.group(1)) if m_ce else -1
+            real_e = len(body_e)
+            check("英文短描述字数标注准确", claimed_e == real_e,
+                  f"标注 {claimed_e} / 实际 {real_e}"
+                  if claimed_e != real_e else f"{real_e} 字符")
+            check("英文短描述不超过 300 字符", real_e <= 300,
+                  f"{real_e} 字符")
+        except StopIteration:
+            check("英文短描述字数标注准确", False, "找不到英文短描述引用块")
+        # 两份都必须有「需要避免的写法」这一节
+        check("中文文案含避险写法表", "需要避免的写法" in zht, "")
+        check("英文文案含避险写法表", "Wording to avoid" in ent, "")
+        # 系统需求里声明的支持语言必须与商店文案语言对应
+        sr_lang = (ROOT / "docs" / "store-assets"
+                   / "system-requirements.md")
+        if sr_lang.exists():
+            slt = sr_lang.read_text(encoding="utf-8", errors="ignore")
+            has_en = "English" in slt
+            check("声明支持 English 就有英文文案", (not has_en) or en_sd.exists(),
+                  "" if (not has_en) or en_sd.exists()
+                  else "支持语言写了 English，但商店文案只有中文")
+
     # ── 两份文档的存储空间声明必须一致 ──────────────────────────
     #
     # 实测（第 155 轮）：`system-requirements.md` 写「存储空间 400 MB」，

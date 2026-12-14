@@ -117,6 +117,17 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 
 > 说明应详细并条理清晰…请勿在此栏位放上连往其它网站的链接
 
+**本项目文案已备好中英两份**：
+
+| 文件 | 语言 | 短描述 |
+| :--- | :--- | :--- |
+| [`store-assets/store-description.md`](store-assets/store-description.md) | 简体中文 | 93 字符 |
+| [`store-assets/store-description-en.md`](store-assets/store-description-en.md) | English | 256 字符 |
+
+界面支持简体中文 + English（见
+[`system-requirements.md`](store-assets/system-requirements.md) 支持语言一节），
+商店页文案因此也准备了两份 —— 只写中文版的话英文用户看到空白。
+
 ---
 
 ## 四、内容政策：本项目需要特别注意的两点

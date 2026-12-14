@@ -146,3 +146,20 @@ logo 的几何定义在 `resources/icon/logo.svg` 里只有 6 个图元，用 PI
 1. **至少标记 4 张为「适合所有年龄段」** —— 我们的截图不含暴力/色情内容，全部可标记
 2. **不要在这些截图里加营销文案或奖项** —— Valve 明确禁止，文案放商店页描述区
 3. 若要本地化截图，文件名加语言后缀（如 `01-media-library_zh.jpg`），上传时拖到对应缩略图上
+
+---
+
+## 商店页文案（中 / 英）
+
+| 文件 | 语言 | 短描述字符数 |
+| :--- | :--- | :--- |
+| [`store-description.md`](store-description.md) | 简体中文 | 93 |
+| [`store-description-en.md`](store-description-en.md) | English | 256 |
+
+产品界面支持**简体中文与 English** 两种语言（见
+[`system-requirements.md`](system-requirements.md) 的「支持的语言」一节），
+所以商店页文案也准备了两份 —— 只写中文版的话，英文用户看到的是空白。
+
+两份都包含：短描述、关于此软件、系统需求、需要避免的写法。
+**改一份时另一份要同步改**（`check_docs.py` 会核对英文字符数与
+「支持 English 就必须有英文文案」）。
