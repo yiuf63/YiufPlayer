@@ -705,6 +705,31 @@ def main():
             check(f"{wf.name} 可被 YAML 解析", True,
                   "未安装 pyyaml，跳过（pip install pyyaml 可启用）")
 
+    # ── 短描述的字符数必须与标注一致 ────────────────────────────
+    #
+    # 实测（第 153 轮）：文案里写「字符数：93」，但若把 Markdown 引用
+    # 标记 `> ` 也算进去会数出 99。真正要复制到 Steamworks 的是去掉
+    # 标记后的正文 —— 93 才对。
+    #
+    # 顺带：原文写「≤ 300 字符」，但 Valve 官方文档只说
+    # "limited to a few hundred characters"，**没有确切数字**。
+    # 把「300」当成硬标准写进文案是过度声称，已改为引用原文。
+    # ── 短描述不得把 300 说成 Valve 的硬性上限 ──────────────────
+    #
+    # 第 153 轮查 Valve 官方文档（Store Page Written Description）：
+    # 原文只说 "limited to a few hundred characters"，**没有确切数字**。
+    # 文档里把「≤ 300 字符」「上限 300」当硬标准写，属于过度声称。
+    # （字符数本身已有两条检查覆盖：见前面的「商店短描述不超过 300 字符」
+    #   与「短描述的字数声明准确」，这里不重复。）
+    print("\n── 短描述口径 ──")
+    sd2 = ROOT / "docs" / "store-assets" / "store-description.md"
+    if sd2.exists():
+        sdt2 = sd2.read_text(encoding="utf-8", errors="ignore")
+        wrong = ("上限 300" in sdt2) or ("≤ 300 字符" in sdt2)
+        check("短描述没有把 300 说成 Valve 硬性上限", not wrong,
+              "" if not wrong
+              else "Valve 只说 a few hundred characters，没有确切数字")
+
     # ── 截图清单的描述必须与实际画面相符 ────────────────────────
     #
     # 实测（第 152 轮）：`docs/store-assets/README.md` 写

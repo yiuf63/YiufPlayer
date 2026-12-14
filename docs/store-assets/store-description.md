@@ -5,13 +5,15 @@
 
 ---
 
-## 短描述（Short Description，≤ 300 字符）
+## 短描述（Short Description）
 
 > 面向 Steam Deck 与掌机的本地音视频播放器。手柄全流程可用，
 > 支持 4K 硬件解码、内嵌与外挂字幕、多音轨、自动连播、
 > A-B 循环与睡眠定时。不内置任何内容源，播放你自己的文件。
 
-字符数：93（上限 300，留出本地化余量）
+字符数：93。
+
+Valve 对短描述的说明是「limited to a few hundred characters」（[Store Page Written Description](https://partner.steamgames.com/doc/store/page/description)），**没有给出确切数字**。93 字符远低于任何合理的「几百」，留出的余量足够。
 
 ---
 
