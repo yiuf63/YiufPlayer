@@ -123,6 +123,19 @@ def run_player(env_extra, timeout=60, args=None):
     """
     env = os.environ.copy()
     env.setdefault("MUVIK_FULLSCREEN", "0")
+    # **兜底：调用方没给配置目录时，用一个临时目录。**
+    #
+    # 实测（第 136 轮）：连播检查从来没设 XDG_CONFIG_HOME，
+    # 读写的是用户真实的 `~/.config/yiufplayer/` —— 既污染用户数据，
+    # 又让「每集独立记录进度」这类断言读到往年的 875 条残留记录，
+    # 判据形同虚设。
+    #
+    # 在这里统一兜底，比逐个提醒调用方可靠。
+    if "XDG_CONFIG_HOME" not in env_extra:
+        _fallback = Path(tempfile.gettempdir()) / \
+            f"yiuf_verify_{os.getpid()}_default"
+        _fallback.mkdir(parents=True, exist_ok=True)
+        env["XDG_CONFIG_HOME"] = str(_fallback)
     env.update({k: str(v) for k, v in env_extra.items()})
     cmd = _stdbuf_prefix() + [str(BIN)] + (args or [])
     try:

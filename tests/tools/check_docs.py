@@ -458,6 +458,46 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 测试不得写用户真实配置目录 ──────────────────────────────
+    #
+    # 实测（第 136 轮）：连播检查从来没设 `XDG_CONFIG_HOME`，
+    # 读写的是用户真实的 `~/.config/yiufplayer/history.dat`。
+    # 后果有两层：① 污染用户数据（实测堆积了 870 条测试残留）；
+    # ② 让断言失去判别力 —— 「每集独立记录进度」读到的是往年旧记录，
+    # 永远成立，等于没检查。
+    #
+    # 判据：测试工具里凡是启动被测程序的地方，必须显式设
+    # XDG_CONFIG_HOME，或经过带兜底的公共函数。
+    print("\n── 测试隔离 ──")
+    vt = ROOT / "tests" / "tools" / "verify_ui.py"
+    if vt.exists():
+        vtxt = vt.read_text(encoding="utf-8", errors="ignore")
+        # 公共函数里必须有兜底
+        # **判据要落在「真的有兜底赋值」上。**
+        #
+        # 第一版只查 `XDG_CONFIG_HOME" not in env_extra` 这个条件字符串，
+        # 把 `if False:` 前置后检查照样通过 —— 条件还在、代码却成了死分支。
+        # 反向验证时发现的。
+        has_fallback = ("XDG_CONFIG_HOME\"] = str(_fallback)" in vtxt
+                        and "not in env_extra" in vtxt)
+        check("run_player 有配置目录兜底", has_fallback,
+              "" if has_fallback
+              else "run_player 没有兜底，未设 XDG_CONFIG_HOME 的调用方"
+                   "会写用户真实配置")
+        # 直接 Popen 的地方（绕过 run_player）必须自己设
+        bare = re.findall(
+            r"subprocess\.Popen\([^)]*?\)", vtxt, re.S)
+        risky = []
+        for blk in bare:
+            if "XDG_CONFIG_HOME" not in blk and "env=env" in blk:
+                # env 变量本身可能已设了 XDG —— 看它前面 400 字符
+                idx = vtxt.find(blk)
+                ctx = vtxt[max(0, idx - 600):idx]
+                if "XDG_CONFIG_HOME" not in ctx:
+                    risky.append(blk[:40].replace("\n", " "))
+        check("没有绕过兜底直接启动程序的测试", not risky,
+              f"可疑 {len(risky)} 处" if risky else "")
+
     # ── 商店分类引用必须与 Valve 官方列表逐项一致 ────────────────
     #
     # 非游戏软件只有固定几个分类可上架（Valve onboarding 文档原文）。
