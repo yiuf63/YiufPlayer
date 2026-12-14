@@ -15,6 +15,7 @@
 - 尺寸：Steamworks「Store Graphical Assets」文档
 - 截图：必须 exclusively show the gameplay，不得有营销文字/奖项
 """
+import shutil
 import sys
 from pathlib import Path
 
@@ -299,10 +300,65 @@ def main():
         ok = False
         print(f" ✗ gameplay 截图雷同：{'; '.join(dupes)}")
 
+    # ── 宣传片（Valve 发版必需项）──
+    #
+    # 官方原文（[Trailers]）："As part of the release process on Steam,
+    # you will be required to upload a trailer for your product."
+    # 规格：≤1920x1080、30/29.97 或 60/59.94 fps、码率 5000+ Kbps、
+    # .mov/.wmv/.mp4、H.264 + AAC。
+    print()
+    print("── 宣传片（Valve 发版必需）──")
+    trailer = ROOT / "docs/store-assets/trailer/yiufplayer-trailer.mp4"
+    if not trailer.exists():
+        ok = False
+        print(" ✗ 缺少宣传片 docs/store-assets/trailer/yiufplayer-trailer.mp4")
+    elif not shutil.which("ffprobe"):
+        ok = False
+        print(" ✗ 没有 ffprobe，无法校验宣传片规格")
+    else:
+        import json as _json
+        import subprocess as _sp
+        r = _sp.run(["ffprobe", "-v", "error", "-print_format", "json",
+                     "-show_streams", "-show_format", str(trailer)],
+                    stdin=_sp.DEVNULL, capture_output=True, text=True)
+        try:
+            info = _json.loads(r.stdout)
+            v = next(s for s in info["streams"]
+                     if s["codec_type"] == "video")
+            a = next((s for s in info["streams"]
+                      if s["codec_type"] == "audio"), None)
+            vw, vh = int(v["width"]), int(v["height"])
+            fps_s = v["r_frame_rate"].split("/")
+            fps = float(fps_s[0]) / float(fps_s[1]) if len(fps_s) == 2 \
+                else float(fps_s[0])
+            kbps = int(info["format"]["bit_rate"]) / 1000.0
+            dur = float(info["format"]["duration"])
+
+            checks = [
+                ("分辨率 ≤1920x1080", vw <= 1920 and vh <= 1080,
+                 f"{vw}x{vh}"),
+                ("16:9 宽高比", abs(vw / vh - 16 / 9) < 0.02,
+                 f"{vw/vh:.3f}"),
+                ("帧率 30 或 60", abs(fps - 30) < 0.1 or abs(fps - 60) < 0.1,
+                 f"{fps:.2f} fps"),
+                ("码率 5000+ Kbps", kbps >= 5000, f"{kbps:.0f} Kbps"),
+                ("H.264 视频", v["codec_name"] == "h264", v["codec_name"]),
+                ("含 AAC 音轨", a is not None and a["codec_name"] == "aac",
+                 a["codec_name"] if a else "无音轨"),
+                ("时长合理（15~90 秒）", 15 <= dur <= 90, f"{dur:.1f} 秒"),
+            ]
+            for label, good, detail in checks:
+                print(f" {'✓' if good else '✗'} {label:22s} {detail}")
+                if not good:
+                    ok = False
+        except Exception as exc:              # noqa: BLE001
+            ok = False
+            print(f" ✗ 宣传片信息解析失败：{exc}")
+
     print()
     if ok:
         print(f"商店素材检查通过（宣传图 {n_caps}/{len(CAPSULE_SPEC)}，"
-              f"截图 {n_shots} 张，gameplay ≥5）")
+              f"截图 {n_shots} 张，gameplay ≥5，宣传片 1 支）")
         return 0
     print("商店素材检查未通过")
     return 1
