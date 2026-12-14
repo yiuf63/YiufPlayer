@@ -395,6 +395,44 @@ void runFunctionalSmoke() {
         brls::Application::injectButton(brls::BUTTON_B);
     }});
 
+    // 4.7 播放器内的其它按键（R3 倍速 / L3 比例 / X 音轨 / Y 字幕）
+    //
+    // 「手柄全流程可用」这条在审核清单里标着「待重测」，但它其中的
+    // 大部分**不需要实机**——按键注入走的是与真实手柄完全相同的
+    // handleAction 分发链。
+    //
+    // 这几个键的动作都会改变可视状态，用日志断言：
+    //   R3 → setPlaybackSpeed()，会打「倍速」
+    //   L3 → setAspectRatio()，会打「比例」
+    //   X  → 打开音轨对话框（栈深 +1）
+    //   Y  → 打开字幕对话框（栈深 +1）
+    steps.push_back({600, "R3 切换倍速", []() {
+        brls::Application::injectButton(brls::BUTTON_RSB);
+    }});
+    steps.push_back({400, "L3 切换画面比例", []() {
+        brls::Application::injectButton(brls::BUTTON_LSB);
+    }});
+    steps.push_back({400, "X 打开音轨对话框", []() {
+        const size_t b = stackDepth();
+        brls::Application::injectButton(brls::BUTTON_X);
+        const size_t a = stackDepth();
+        check("X 打开了音轨对话框", a > b,
+              "栈深 " + std::to_string(b) + " -> " + std::to_string(a));
+    }});
+    steps.push_back({700, "关闭音轨对话框", []() {
+        brls::Application::injectButton(brls::BUTTON_B);
+    }});
+    steps.push_back({500, "Y 打开字幕对话框", []() {
+        const size_t b = stackDepth();
+        brls::Application::injectButton(brls::BUTTON_Y);
+        const size_t a = stackDepth();
+        check("Y 打开了字幕对话框", a > b,
+              "栈深 " + std::to_string(b) + " -> " + std::to_string(a));
+    }});
+    steps.push_back({700, "关闭字幕对话框", []() {
+        brls::Application::injectButton(brls::BUTTON_B);
+    }});
+
     // 5. 按 B 返回
     //
     // 这一步同时守卫一个语义：**自动显示的控制栏不得吞掉 B 键**。
