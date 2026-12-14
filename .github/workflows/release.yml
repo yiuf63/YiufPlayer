@@ -371,6 +371,19 @@ jobs:
     name: 发布 GitHub Release
     needs: [build-linux, build-macos, build-android, build-trimui]
     runs-on: ubuntu-24.04
+    # **只在真的有 tag 时发布。**
+    #
+    # `workflow_dispatch` 的 `tag_name` 是可选输入（required: false）。
+    # 不填时 `${{ github.event.inputs.tag_name || github.ref_name }}`
+    # 会退到 `github.ref_name` —— 手动从 main 触发时那是 `main`，
+    # 于是 action-gh-release 会尝试建一个叫 `main` 的 Release。
+    #
+    # 同样，将来若误加 push 触发（目前只有 tag），这里也不该发版。
+    # 判据：确实有 tag（ref_type == tag）或显式给了 tag_name。
+    if: >-
+      github.ref_type == 'tag' ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.event.inputs.tag_name != '')
     steps:
       - uses: actions/checkout@v4
 
