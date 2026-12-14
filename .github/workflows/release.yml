@@ -23,6 +23,10 @@ jobs:
   build-linux:
     name: 构建 Linux (x86_64)
     runs-on: ubuntu-24.04
+    # 现在走 `scripts/package-steamos.sh`，它要先在容器里构建镜像
+    #（首次约 10 分钟）。CI 上没有 Docker 层缓存，每次都从零来，
+    # 所以给足时间；同时设上限，避免异常时白占 runner。
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 

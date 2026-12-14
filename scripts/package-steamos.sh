@@ -132,6 +132,21 @@ if [ -d licenses ]; then
 else
     echo "  ⚠ 缺少 licenses/ 目录（第三方组件许可证）" >&2
 fi
+# Steam 库素材与手柄模板。
+#
+# `steam/grid/` 里是按 AppID 命名的库封面图（用户放进 Steam 的
+# userdata/<id>/config/grid/ 就能在库里看到封面），
+# `steam/gamepad_template.vdf` 是手柄配置模板。
+#
+# 实测（第 133 轮）：原来的 release.yml 有 `cp -r steam`，
+# 而 package-steamos.sh **没有** —— 两条路径都产不出这些素材，
+# 用户在 Steam 库里只能看到一张灰底占位图。
+if [ -d steam ]; then
+    cp -R steam "$STAGE/"
+    echo "  steam/ (gamepad 模板 + $(ls steam/grid 2>/dev/null | wc -l | tr -d ' ') 张库素材)"
+else
+    echo "  ⚠ 缺少 steam/ 目录（Steam 库素材与手柄模板）" >&2
+fi
 # 源码获取方式：GPL-3.0 §6 要求能取得对应源码
 
 

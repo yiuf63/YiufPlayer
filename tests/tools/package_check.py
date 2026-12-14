@@ -215,6 +215,36 @@ def main():
             record(f"{stem} README 未与实机记录矛盾", False,
                    f"检查失败：{exc}")
 
+        # **SteamOS 包必须含 steam/ 目录（库封面 + 手柄模板）。**
+        #
+        # 实测（第 133 轮）：`steam/grid/` 里是按 AppID 命名的库封面图
+        #（用户放进 Steam 的 userdata/<id>/config/grid/ 才能在库里看到封面），
+        # `steam/gamepad_template.vdf` 是手柄配置模板。
+        #
+        # 但**两条打包路径都没带上它们**：旧的 release.yml 有 `cp -r steam`
+        # 却用了「裸二进制」布局；package-steamos.sh 布局对但漏了这一步。
+        # 结果用户装好后在 Steam 库里只看到灰底占位图。
+        import tarfile as _tf8
+        import tempfile as _temp8
+        try:
+            with _temp8.TemporaryDirectory() as td8:
+                with _tf8.open(tgz) as _t8:
+                    _t8.extractall(td8)
+                roots8 = [d for d in Path(td8).iterdir() if d.is_dir()]
+                if roots8 and "steamos" in stem:
+                    pkg8 = roots8[0]
+                    grid = pkg8 / "steam" / "grid"
+                    has_grid = grid.is_dir() and any(grid.iterdir())
+                    record(f"{stem} 含 Steam 库素材", has_grid,
+                           "" if has_grid
+                           else "缺 steam/grid/（库里会显示灰底占位图）")
+                    tmpl = pkg8 / "steam" / "gamepad_template.vdf"
+                    record(f"{stem} 含手柄配置模板", tmpl.exists(),
+                           "" if tmpl.exists()
+                           else "缺 steam/gamepad_template.vdf")
+        except Exception as exc:              # noqa: BLE001
+            record(f"{stem} 含 Steam 库素材", False, f"检查失败：{exc}")
+
         # **README 里的段落不能重复。**
         #
         # 实测缺陷（第 124 轮）：TrimUI 打包脚本用 `cat >> $STAGE/README.txt`
