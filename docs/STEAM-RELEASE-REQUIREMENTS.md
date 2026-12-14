@@ -146,11 +146,33 @@ Steam 允许播放器类软件上架（VLC、PotPlayer 等的同类产品存在�
 **本项目的实际状态**：不内置任何内容源，用户自行添加本地文件或自建 WebDAV。
 刮削走 TMDB（非商业用途合规）。**这一点是干净的。**
 
-### 2. 生成的 AI 内容申报
+### 2. 内容调查问卷（Content Survey）的三部分
 
-Steamworks 的 Content Survey 有「生成式 AI」一栏。若产品包含 AI 生成内容需申报。
+Valve [Content Survey](https://partner.steamgames.com/doc/gettingstarted/contentsurvey)
+原文：**「three primary sections that all must be completed prior to
+submitting the game to the Review Process」** —— 三部分都必须填完
+才能提交审核：
 
-**本项目**：不包含任何 AI 生成内容或 AI 功能。**填「不涉及」即可。**
+| 部分 | 内容 | 本项目怎么填 |
+| :--- | :--- | :--- |
+| 1. **General Content** | 产品里可能出现的内容类型。**填完会生成多个地区评级机构的年龄分级**，商店页发布后显示 | 如实勾选（见下） |
+| 2. **Mature Content** | 成人内容披露。「你必须披露 build 里上传的**所有**成人内容，即使它在产品里不可访问或未呈现」 | 无（见下） |
+| 3. **Generative AI Content** | 生成式 AI 内容 | 不涉及（见下） |
+
+**① General Content 的年龄评级**：Valve 原文「Finishing this section will
+generate ratings for several regional rating boards that will be displayed
+on your storepage once the game releases.」
+对播放器而言，产品本身不含暴力、色情、恐怖等内容 ——
+**但它能播放用户自己的任意媒体**，所以问卷里要如实说明「用户自备内容」
+这一点（不要为了拿低分级而隐瞒这一点）。
+
+**② Mature Content**：本产品**不含**任何内置成人内容。注意 Valve 的措辞
+是「build 里上传的所有成人内容」—— 我们既没有内置内容源，也就没有可披露项。
+
+**③ Generative AI Content**：Valve 的定义是「随游戏分发、被玩家消费的
+AI 生成内容」（Pre-Generated）或「运行时生成的 AI 内容」（Live-Generated）。
+**开发过程中用 AI 提效不在申报范围**（原文：「Efficiency gains through
+the use of these tools is not the focus of this section」）。
 
 ---
 
@@ -187,7 +209,7 @@ Valve 的定义：
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
 | 明确的「不需要可再发行文件」声明 | ❌ 未做 | Steamworks 后台勾选 |
-| 内容调查问卷 | ❌ 未做 | 如实填写，无 AI 内容 |
+| 内容调查问卷（**三部分都要填完才能提交**） | ❌ 未做 | General Content（会生成地区年龄评级）/ Mature Content（无内置成人内容）/ Generative AI（不涉及）。见上「内容调查问卷的三部分」 |
 | Steamworks SDK 接入 | ❌ 未做 | 非阻塞，但影响体验（见下） |
 
 ### 影响体验（建议做）

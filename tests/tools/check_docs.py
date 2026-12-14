@@ -395,6 +395,26 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_content_survey_sections():
+    """内容调查问卷的三部分必须在文档里都有交代。
+
+    实测（第 164 轮）：Valve [Content Survey] 原文说有三部分
+    （General Content / Mature Content / Generative AI），**都要填完
+    才能提交审核**。此前文档只提了「生成式 AI」和「是否收集数据」，
+    没提第一部分会**生成地区年龄评级**、也没提第二部分。
+
+    判据：文档必须同时出现这三个部分名。
+    """
+    doc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if not doc.exists():
+        return
+    txt = doc.read_text(encoding="utf-8", errors="ignore")
+    parts = ("General Content", "Mature Content", "Generative AI")
+    missing = [p for p in parts if p not in txt]
+    check("文档交代了内容调查问卷三部分", not missing,
+          f"缺：{missing}" if missing else "三部分均已说明")
+
+
 def check_review_timing_claims():
     """审核时长的数字必须有出处，不能凭印象写。
 
@@ -647,6 +667,7 @@ def main():
     check_readme_test_count()
     check_store_check_count()
     check_review_timing_claims()
+    check_content_survey_sections()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
