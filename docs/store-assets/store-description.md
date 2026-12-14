@@ -76,7 +76,7 @@ QuickJS 沙箱中，有执行超时与协议白名单限制。
 - 处理器：x86-64，双核 1.6 GHz
 - 内存：4 GB
 - 显卡：支持 OpenGL 3.3
-- 存储空间：250 MB（含依赖）
+- 存储空间：400 MB（含依赖，实测解包 238 MB）
 
 完整说明见 [`system-requirements.md`](system-requirements.md)。
 

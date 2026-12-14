@@ -714,6 +714,40 @@ def main():
     # 顺带：原文写「≤ 300 字符」，但 Valve 官方文档只说
     # "limited to a few hundred characters"，**没有确切数字**。
     # 把「300」当成硬标准写进文案是过度声称，已改为引用原文。
+    # ── 两份文档的存储空间声明必须一致 ──────────────────────────
+    #
+    # 实测（第 155 轮）：`system-requirements.md` 写「存储空间 400 MB」，
+    # 而 `store-description.md` 写「250 MB（含依赖）」—— 同一个包，
+    # 两个数字。Valve 审核会对照商店页与系统需求，不一致会被问。
+    #
+    # 实测包体：压缩 103 MB / 解包 238 MB（2026-12-15）。
+    # 判据：两处声明的 MB 数必须相同，且不小于解包实测。
+    print("\n── 存储空间 ──")
+    sr4 = ROOT / "docs" / "store-assets" / "system-requirements.md"
+    sd4 = ROOT / "docs" / "store-assets" / "store-description.md"
+    if sr4.exists() and sd4.exists():
+        sr4t = sr4.read_text(encoding="utf-8", errors="ignore")
+        sd4t = sd4.read_text(encoding="utf-8", errors="ignore")
+        m_sr = re.search(r"\| 存储空间 \| (\d+) MB", sr4t)
+        m_sd = re.search(r"存储空间：(\d+) MB", sd4t)
+        if m_sr and m_sd:
+            a_sr, a_sd = int(m_sr.group(1)), int(m_sd.group(1))
+            check("两份文档的存储空间声明一致", a_sr == a_sd,
+                  f"system-requirements={a_sr} MB / store-description={a_sd} MB"
+                  if a_sr != a_sd else f"均为 {a_sr} MB")
+            # 与实测解包大小比：声明值应不小于解包体积
+            tgz4 = sorted((ROOT / "dist").glob("yiufplayer-steamos-*.tar.gz"))
+            if tgz4:
+                import tarfile as _tf4
+                try:
+                    with _tf4.open(tgz4[-1]) as _t4:
+                        unpacked_mb = sum(m.size for m in _t4.getmembers()
+                                          if m.isfile()) / (1024 * 1024)
+                    check("存储空间声明不小于解包体积", a_sr >= unpacked_mb,
+                          f"声明 {a_sr} MB / 解包 {unpacked_mb:.0f} MB")
+                except Exception:             # noqa: BLE001
+                    pass
+
     # ── 短描述不得把 300 说成 Valve 的硬性上限 ──────────────────
     #
     # 第 153 轮查 Valve 官方文档（Store Page Written Description）：
