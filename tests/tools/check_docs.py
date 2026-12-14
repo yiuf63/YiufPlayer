@@ -946,6 +946,47 @@ def main():
               else f"{docs_with_claim[0]} 说「只监听本机」，"
                    f"但代码绑的是 INADDR_ANY")
 
+    # ── AI 生成的设计参考图不得进入发布产物 ────────────────────
+    #
+    # `docs/design-refs/gemini-*.jpg` 是早期用生成式 AI 画的界面示意图，
+    # 只用于确定布局方向。它们要是混进商店素材或安装包，
+    # Steam 内容调查问卷的「生成式 AI」一栏就得申报 ——
+    # 而产品本身确实不含 AI 内容，申报与否会变成说不清的事。
+    #
+    # 判据：① 仓库里没有任何构建脚本引用这些文件；
+    #       ② store-assets 目录里没有生成式 AI 产出（全部由脚本绘制）。
+    print("\n── AI 素材隔离 ──")
+    refs_dir = ROOT / "docs" / "design-refs"
+    if refs_dir.exists():
+        ai_files = sorted(f.name for f in refs_dir.glob("gemini-*"))
+        if ai_files:
+            # ① 是否被任何构建/生成脚本引用
+            referenced = []
+            for pat in ("scripts/*.py", "scripts/*.sh", "CMakeLists.txt",
+                        "tests/tools/*.py"):
+                for f in ROOT.glob(pat):
+                    if not f.is_file():
+                        continue
+                    try:
+                        txt = f.read_text(encoding="utf-8", errors="ignore")
+                    except OSError:
+                        continue
+                    for af in ai_files:
+                        if af in txt:
+                            referenced.append(f"{f.name}:{af}")
+            check("AI 设计参考图没有被构建脚本引用", not referenced,
+                  f"引用：{referenced[:2]}" if referenced else
+                  f"{len(ai_files)} 个文件均未被引用")
+            # ② store-assets 不能直接放这些文件
+            copied = []
+            store_dir = ROOT / "docs" / "store-assets"
+            if store_dir.exists():
+                for sf in store_dir.rglob("*"):
+                    if sf.is_file() and sf.name in ai_files:
+                        copied.append(sf.name)
+            check("AI 设计参考图没有混进商店素材", not copied,
+                  f"发现：{copied[:2]}" if copied else "")
+
     # ── 商店素材生成脚本里不得出现营销标语 ──────────────────────
     #
     # 实测踩到（第 112~113 轮）：宣传图上画着
