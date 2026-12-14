@@ -590,6 +590,42 @@ def main():
               else "没有在 package-steamos.sh 之前 rm -rf build-linux —— "
                    "宿主的 CMakeCache 会被容器复用，CMake 报路径不匹配")
 
+    # ── 源码里不得残留「反向验证」调试代码 ─────────────────────
+    #
+    # 实测（第 148 轮）：从商店截图 12 看出播放列表对话框**右侧溢出**
+    # （面板 x 到 1919/1920）。查源码发现：
+    #
+    #     container->setWidth(1150);   // 反向验证
+    #
+    # 这是做布局检查（提交 d88861d）时改宽做反向验证，**改了没还原**
+    # 就随 commit 提交了。原值 680。
+    #
+    # 后果：对话框宽从 53% 变成 77%，1920x1080 下右边缘被裁掉。
+    # 而布局检查当时报「53% 通过」—— 因为反验证改的宽度在
+    # Dialog 的 AppletFrame(width=720) 约束下只放大到 983 逻辑像素，
+    # 检查用的 1280x800 窗口里恰好没超过 70% 阈值，漏过去了。
+    #
+    # 判据：非注释的源码里不得出现「反向验证」字样，也不得出现
+    # `// 反向验证` 这类调试留痕注释。
+    print("\n── 调试代码残留 ──")
+    stray_hits = []
+    for fb2 in sorted((ROOT / "src").rglob("*.cpp")) + \
+            sorted((ROOT / "src").rglob("*.hpp")) + \
+            sorted((ROOT / "include").rglob("*.hpp")):
+        try:
+            lines = fb2.read_text(encoding="utf-8",
+                                  errors="ignore").splitlines()
+        except OSError:
+            continue
+        for ln_no, ln in enumerate(lines, 1):
+            s = ln.strip()
+            # 只看「带 // 反向验证」这种留痕注释，或代码里出现该词
+            if "反向验证" in s and not s.endswith("。"):
+                stray_hits.append(f"{fb2.name}:{ln_no}")
+    check("源码里没有「反向验证」调试残留", not stray_hits,
+          f"发现：{stray_hits[:3]}" if stray_hits
+          else f"扫描 {len(list((ROOT / 'src').rglob('*.cpp')))} 个文件，无残留")
+
     # ── publish-release 必须有条件守卫 ─────────────────────────
     #
     # 实测（第 146 轮）：`workflow_dispatch` 的 `tag_name` 是
