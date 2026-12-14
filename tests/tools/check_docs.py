@@ -458,6 +458,32 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 系统需求里的处理器说明必须与产物一致 ──────────────────
+    #
+    # 商店页的「最低配置」是送审必填项，写错会被审核打回。
+    # 实测（第 130 轮）：文档原来说「`grep -ao avx2 lib/*.so` 无命中」，
+    # 但包里 libSvtAv1Enc / libaom / libavutil **都能搜到 avx2 字样**
+    #（那是运行时 CPU 特性检测的字符串）。结论（基线 x86-64 可用）没错，
+    # 但给出的事实依据是错的 —— 照着这句话去复核的人会以为文档不可信。
+    #
+    # 正确判据是「有没有生成 ymm 寄存器指令」，不是「有没有 avx2 字符串」。
+    # 这里静态核对文档里写的方法与实际产物是否相符。
+    print("\n── 系统需求准确性 ──")
+    srdoc = ROOT / "docs" / "store-assets" / "system-requirements.md"
+    if srdoc.exists():
+        srtxt = srdoc.read_text(encoding="utf-8", errors="ignore")
+        # 文档若声称用 `grep -ao avx2` 证明无 AVX2，属于错误方法
+        wrong_method = "grep -ao avx2" in srtxt
+        check("系统需求没有用「搜 avx2 字符串」当依据", not wrong_method,
+              "" if not wrong_method
+              else "文档仍以 `grep -ao avx2` 无命中作为无 AVX2 的依据 —— "
+                   "实测多个库能搜到该字符串")
+        # 应当给出正确的判据（ymm 寄存器）
+        right_method = "ymm" in srtxt
+        check("系统需求给出了可复核的 AVX2 判据", right_method,
+              "" if right_method
+              else "文档没说明如何核实「未生成 AVX2 指令」")
+
     # ── 版本号必须来自构建系统，不能硬编码 ────────────────────
     #
     # 实测（第 128 轮）：界面的「关于」页写死 `v1.0.0`，i18n 文件里
