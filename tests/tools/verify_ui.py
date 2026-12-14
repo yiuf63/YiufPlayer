@@ -1113,6 +1113,62 @@ def check_asan(tmpdir, media):
                  [str(media["color"])], timeout=120)
 
 
+def check_network(tmpdir, media):
+    """程序本体不产生任何出站连接（隐私声明与审核声明）。
+
+    商店文案与审核文档都写了「不收集、不上报任何用户数据」「程序本体不联网」。
+    这是**对外承诺**，但此前没有任何检查。
+
+    做法：启动后抓该进程的全部 socket（lsof -a -p <pid> -i），
+    只允许「监听」，不允许「已建立连接」（ESTABLISHED 到外部地址）。
+
+    注意：WebPortal 会监听 *:8888（局域网可访问，有令牌校验），
+    那是**监听**不是出站，允许存在；但必须是 INADDR_ANY 之外的
+    预期行为 —— 这里只断言「没有 established 的出站连接」。
+    """
+    import subprocess as sp
+    import time as _time
+    section("网络行为")
+    cfg = Path(tmpdir) / "cfg_net"
+    cfg.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["XDG_CONFIG_HOME"] = str(cfg)
+    env["MUVIK_WINDOW"] = "1280x720"
+    env["MUVIK_PORTAL"] = "1"     # 让 WebPortal 也起来，检查它是否有出站
+    env.pop("MUVIK_FRAMEGRAB", None)
+    proc = sp.Popen([str(BIN)], cwd=str(BIN.parent), env=env,
+                    stdin=sp.DEVNULL, stdout=sp.DEVNULL,
+                    stderr=sp.DEVNULL)
+    try:
+        _time.sleep(6)           # 给足启动 + 可能的"上报"时间
+        out = sp.run(["lsof", "-a", "-p", str(proc.pid), "-i", "-n", "-P"],
+                     stdout=sp.PIPE, stderr=sp.DEVNULL,
+                     text=True, timeout=20).stdout
+        lines = [ln for ln in out.splitlines()[1:] if ln.strip()]
+        # 只看「已建立」的连接 —— LISTEN 是服务端，不是出站
+        established = [ln for ln in lines
+                       if "ESTABLISHED" in ln or "SYN_SENT" in ln
+                       or "->" in ln and "LISTEN" not in ln]
+        record("网络", "没有出站连接（隐私声明）", not established,
+               "" if not established
+               else f"发现 {len(established)} 条：" +
+                    established[0][:70])
+        # WebPortal 应当只有监听
+        listens = [ln for ln in lines if "LISTEN" in ln]
+        record("网络", "WebPortal 仅有监听（无外连）", bool(listens),
+               f"{len(listens)} 个监听端口" if listens
+               else "未监听（MUVIK_PORTAL=1 应开启）")
+    finally:
+        try:
+            proc.terminate()
+            proc.wait(timeout=8)
+        except Exception:              # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:          # noqa: BLE001
+                pass
+
+
 def check_crashlog(tmpdir, media):
     """崩溃处理器真的能捕获崩溃并写日志。
 
@@ -2753,6 +2809,7 @@ CHECKS = {
     "longrun": check_longrun,
     "filenames": check_filenames,
     "crashlog": check_crashlog,
+    "network": check_network,
     "dialog": check_dialog,
     "plugin": check_plugin,
     "player_extras": check_player_extras,
