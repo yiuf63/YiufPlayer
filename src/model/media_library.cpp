@@ -27,19 +27,67 @@ namespace muvik {
 namespace {
 
 // 以 '|' 分隔字段写一行，规避路径中出现空格/中文的问题
+// 竖线是字段分隔符，而**文件名里完全可能有竖线**
+//（实测：`🎬 emoji & <tag> | pipe.mp4`）。
+// 不转义的话：
+//   1. 写入后列数变多
+//   2. 读回时字段整体错位 —— name 变成下一列的值、size 变成 0
+//   3. 再写回就把缓存彻底写坏
+//
+// 实测后果：第一次扫描 3 个视频正常；第二次启动读缓存后只剩 2 个，
+// 含竖线那个被解析成 `path|u|0|v|139896|139896`（name 变成 "u"）。
+//
+// 转义规则：`\` → `\\`，`|` → `\|`。反斜杠必须先处理，
+// 否则 `\|` 会被重复转义。
+std::string escapePipeField(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    for (char c : in) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '|') out += "\\|";
+        else out += c;
+    }
+    return out;
+}
+
+std::string unescapePipeField(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (in[i] == '\\' && i + 1 < in.size()) {
+            out += in[++i];      // 吃掉转义符，原样保留后一个字符
+        } else {
+            out += in[i];
+        }
+    }
+    return out;
+}
+
 void writePipeLine(std::ostream& os, const std::vector<std::string>& fields) {
     for (size_t i = 0; i < fields.size(); ++i) {
         if (i) os << '|';
-        os << fields[i];
+        os << escapePipeField(fields[i]);
     }
     os << '\n';
 }
 
 std::vector<std::string> splitPipe(const std::string& line) {
+    // 按**未转义**的竖线切分
     std::vector<std::string> out;
     std::string cur;
-    std::istringstream iss(line);
-    while (std::getline(iss, cur, '|')) out.push_back(cur);
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == '\\' && i + 1 < line.size()) {
+            cur += line[i];
+            cur += line[i + 1];
+            ++i;
+        } else if (line[i] == '|') {
+            out.push_back(unescapePipeField(cur));
+            cur.clear();
+        } else {
+            cur += line[i];
+        }
+    }
+    out.push_back(unescapePipeField(cur));
     return out;
 }
 

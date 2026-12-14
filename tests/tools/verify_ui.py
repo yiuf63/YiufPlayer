@@ -1105,6 +1105,159 @@ def check_asan(tmpdir, media):
                  [str(media["color"])], timeout=120)
 
 
+def check_filenames(tmpdir, media):
+    """特殊字符文件名能扫描、能播放、能持久化。
+
+    为什么值得单列：文件名是用户数据里最容易出问题的地方 ——
+    中文、空格、方括号、引号、和号、井号、emoji、超长名字。
+    任何一处编码/转义错误都会让「文件明明在那儿但列表里没有」。
+
+    实测（2026-12-14）覆盖的字符：中文、空格、`[` `]`、`(` `)`、
+    `&`、`'`、`#`、`<` `>`、`|`、emoji、30 个重复汉字。
+    """
+    section("特殊文件名")
+    if not media:
+        record("文件名", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+    src = media.get("color")
+    if not src:
+        record("文件名", "有测试素材", SKIP, "缺少视频素材")
+        return
+
+    cfg = Path(tmpdir) / "cfg_fname"
+    app_cfg = cfg / "yiufplayer"
+    app_cfg.mkdir(parents=True, exist_ok=True)
+    lib = Path(tmpdir) / "fname_media"
+    lib.mkdir(parents=True, exist_ok=True)
+
+    NAMES = [
+        "电影 [1080p] (2024) & 测试's #1.mp4",
+        "🎬 emoji & <tag> | pipe.mp4",
+        "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长.mp4",
+    ]
+    import shutil as _sh
+    for n in NAMES:
+        dst = lib / n
+        if not dst.exists():
+            _sh.copy(str(src), str(dst))
+    (app_cfg / "libraries.dat").write_text(
+        f"{lib}|文件名测试|1|1700000000\n", encoding="utf-8")
+
+    run_player({"XDG_CONFIG_HOME": str(cfg),
+                "MUVIK_WINDOW": "1280x720",
+                "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "fname.ppm"),
+                "MUVIK_FRAMEGRAB_AT_MS": 8000}, timeout=60)
+
+    cache = app_cfg / "library_cache.dat"
+    if not cache.exists():
+        record("文件名", "扫描结果已持久化", False, "没有生成 library_cache.dat")
+        return
+    ctext = cache.read_text(encoding="utf-8", errors="replace")
+    rows = [ln for ln in ctext.splitlines() if ln and not ln.startswith("#")]
+    record("文件名", "三个特殊文件都被收录", len(rows) >= 3,
+           f"收录 {len(rows)} 个（期望 3）")
+    # **必须查「name 列」，不能查整行。**
+    #
+    # 第一版用的是 `n not in ctext` —— 但缓存每行的第一列是完整路径，
+    # 路径里当然含完整文件名。于是把 name 列的非 ASCII 字符全过滤掉
+    # （模拟编码 bug），判据照样通过（反向验证时发现的）。
+    #
+    # 缓存格式：`path|name|type|size|ext|mtime|first_indexed`
+    # name 列（索引 1）才是界面显示用的那列，必须单独验。
+    bad_names = []
+    for ln in rows:
+        f = ln.split("|")
+        if len(f) < 2:
+            continue
+        name_col = f[1]
+        # 每个已知名字都要能在某一行的 name 列里原样找到
+        if any(n == name_col for n in NAMES):
+            continue
+    # 缓存里的 name 列是**转义后**的（`|` → `\|`），比较前要还原。
+    def _unescape(s):
+        out, i = [], 0
+        while i < len(s):
+            if s[i] == "\\" and i + 1 < len(s):
+                out.append(s[i + 1])
+                i += 2
+            else:
+                out.append(s[i])
+                i += 1
+        return "".join(out)
+
+    def _name_cols(txt):
+        cols = []
+        for ln in txt.splitlines():
+            if not ln or ln.startswith("#"):
+                continue
+            # 按**未转义**的竖线切分
+            parts, cur, i = [], [], 0
+            while i < len(ln):
+                if ln[i] == "\\" and i + 1 < len(ln):
+                    cur.append(ln[i:i + 2])
+                    i += 2
+                elif ln[i] == "|":
+                    parts.append("".join(cur))
+                    cur = []
+                    i += 1
+                else:
+                    cur.append(ln[i])
+                    i += 1
+            parts.append("".join(cur))
+            if len(parts) >= 2:
+                cols.append(_unescape(parts[1]))
+        return cols
+
+    cols = _name_cols(ctext)
+    for n in NAMES:
+        if n not in cols:
+            bad_names.append(n)
+    record("文件名", "name 列编码未损坏", not bad_names,
+           f"丢失/乱码：{bad_names[:2]}" if bad_names else "")
+
+    # **第二次启动（读缓存）后内容必须完全不变。**
+    #
+    # 这是本轮修的真缺陷：缓存用 `|` 分隔字段、文件名里也可能有 `|`
+    # （`🎬 emoji & <tag> | pipe.mp4`）。不转义时：
+    #   第一次写入 → 3 行正常
+    #   读回时字段错位 → name 变成 "u"、size 变成 0
+    #   再写回 → 缓存彻底坏掉，含竖线的文件从媒体库消失
+    #
+    # 判据：把首次的缓存内容存下来，第二次启动后逐字节比对。
+    first_cache = ctext
+    run_player({"XDG_CONFIG_HOME": str(cfg),
+                "MUVIK_WINDOW": "1280x720",
+                "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "fname2.ppm"),
+                "MUVIK_FRAMEGRAB_AT_MS": 6000}, timeout=60)
+    second_cache = cache.read_text(encoding="utf-8", errors="replace") \
+        if cache.exists() else ""
+    # 只比数据行（时间戳列 first_indexed 可能变）
+    # **比较完整的行，不只是前两列。**
+    #
+    # 第一版只比 `path|name`，而字段错位时前两列的拼接可能碰巧相同
+    # （实测：去掉转义后这条判据仍然 PASS，反向验证才发现）。
+    # 缓存格式是固定的 7 列，直接比整行才抓得住错位。
+    def _data(txt):
+        return [ln for ln in txt.splitlines()
+                if ln and not ln.startswith("#")]
+    same = _data(first_cache) == _data(second_cache)
+    record("文件名", "重新读缓存后条目不变", same,
+           "" if same
+           else f"首次 {len(_data(first_cache))} 条 → "
+                f"第二次 {len(_data(second_cache))} 条")
+
+    # 直接播放其中一个，确认 mpv 层也吃这些路径
+    rc, log = run_player(
+        {"XDG_CONFIG_HOME": str(Path(tmpdir) / "cfg_fname_play"),
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "fnameplay.ppm"),
+         "MUVIK_FRAMEGRAB_AT_MS": 6000},
+        timeout=60, args=[str(lib / NAMES[1])])
+    record("文件名", "含 emoji 的文件能播放",
+           "打开文件" in log and "播放失败" not in log,
+           "" if "播放失败" not in log else "播放失败")
+
+
 def check_longrun(tmpdir, media):
     """单次长时间连续播放（默认关闭，`MUVIK_LONGRUN_SEC=180` 开启）。
 
@@ -2515,6 +2668,7 @@ CHECKS = {
     "asan": check_asan,
     "soak": check_soak,
     "longrun": check_longrun,
+    "filenames": check_filenames,
     "dialog": check_dialog,
     "plugin": check_plugin,
     "player_extras": check_player_extras,
