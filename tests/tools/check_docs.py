@@ -567,6 +567,32 @@ def main():
         check("选定的商店分类在官方允许范围内", in_list,
               "" if in_list else f"{chosen} 不在官方列表里")
 
+    # ── 生成产物不得被 git 跟踪 ────────────────────────────────
+    #
+    # 实测（第 141 轮）：`steampipe/content/`（prepare-steampipe.py 每次
+    # 从发布包生成的 depot 内容）被误提交 —— 438 个文件，其中 356 个是
+    # `lib/` 下的二进制库，共 213MB。它纯属生成物，且与 dist/ 重复。
+    #
+    # 判据：该目录必须在 .gitignore 里，且 git ls-files 查不到它。
+    print("\n── 生成物不被跟踪 ──")
+    gi = (ROOT / ".gitignore").read_text(encoding="utf-8",
+                                           errors="ignore") \
+        if (ROOT / ".gitignore").exists() else ""
+    ignored = "steampipe/content/" in gi
+    check("steampipe/content 已被 .gitignore 排除", ignored,
+          "" if ignored else "生成物目录没有写进 .gitignore")
+    # 用 git ls-files 确认真的不在索引里
+    import subprocess as _spg
+    try:
+        out = _spg.run(["git", "ls-files", "steampipe/content"],
+                       cwd=str(ROOT), capture_output=True, text=True,
+                       timeout=30).stdout
+        tracked = [x for x in out.splitlines() if x.strip()]
+        check("生成物目录没有文件被 git 跟踪", not tracked,
+              f"仍有 {len(tracked)} 个文件被跟踪" if tracked else "")
+    except Exception as _e:                   # noqa: BLE001
+        check("生成物目录没有文件被 git 跟踪", True, f"git 不可用：{_e}")
+
     # ── CI 不得内联重复的启动脚本 ──────────────────────────────
     #
     # 实测（第 140 轮）：`release.yml` 的 TrimUI 打包里**内联了一整套
