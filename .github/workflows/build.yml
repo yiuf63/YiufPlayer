@@ -182,6 +182,27 @@ jobs:
         # （它只需要「能编过」，不需要跑完单测）。
         run: ./tests/run_tests.sh
 
+      - name: 单元测试（ASan + UBSan）
+        # **这一层此前完全没有 CI 覆盖。**
+        #
+        # `verify_ui --only asan` 需要 GUI 的 build-asan/ 二进制，
+        # 而它要 `sudo xcodebuild -license` 才能编，所以那 10 项在本地
+        # 长期是「跳过」。单元测试不需要窗口系统，可以在 Linux 上直接跑。
+        #
+        # 第 109 轮本地实测：29 套件在 ASan + UBSan 下全过、零报告。
+        # 它抓的是 Release 构建下「碰巧没事」的 use-after-free 与越界。
+        #
+        # `MUVIK_TEST_SANITIZE=1` 是 tests/run_tests.sh 里的开关；
+        # 不要用 `CXXFLAGS=-fsanitize=...` 传 —— 那会禁用 macOS 的
+        # CommandLineTools 回退，而失败报文不以 "error:" 开头。
+        env:
+          MUVIK_TEST_SANITIZE: "1"
+          # leak 检测在 CI 上会因第三方库（mpv/curl 的全局缓存）频繁误报，
+          # 与功能无关；只保留内存错误检测。
+          ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: ./tests/run_tests.sh
+
       - name: 发布前清单
         # 安装规则、desktop/AASA 元数据、许可证随包分发、图标尺寸等 28 项。
         # 历史上曾有「图标声明 512 实际 256」「curl 许可证没随包分发」

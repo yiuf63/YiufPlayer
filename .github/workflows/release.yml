@@ -146,6 +146,18 @@ jobs:
       - name: 单元测试自检
         run: ./tests/run_tests.sh
 
+      - name: 单元测试自检（ASan + UBSan）
+        # **发布前必须有这一道。**
+        #
+        # Release 构建下 use-after-free 往往「碰巧没事」——内存还没被复用，
+        # 写进去也不崩。只有 ASan 能稳定暴露（本项目第 31 轮靠它抓到
+        # 两个真实缺陷）。打的包要上 Steam，不能只靠 Release 跑通。
+        env:
+          MUVIK_TEST_SANITIZE: "1"
+          ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: ./tests/run_tests.sh
+
       - name: 打包 macOS 发行包
         run: |
           mkdir -p pkg/yiufplayer-macos-arm64

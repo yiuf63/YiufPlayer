@@ -89,11 +89,55 @@ QUICKJS_INC="-I$ROOT/external/quickjs"
 #   undefined reference to `curl_global_init'  （另一处，见下面 CURL_LIBS）
 #
 # CI 上「主程序构建成功、单元测试编译失败」的割裂现象就来自这里。
+# **选库前必须验架构，不能只看文件在不在。**
+#
+# 实测（第 110 轮）：容器里同时存在 `build/quickjs/libquickjs.a`（macOS
+# 构建的）和 `build-linux/quickjs/libquickjs.a`（Linux 的）。原实现优先
+# 查 `build`，于是 Linux 上链接了 Mach-O 归档：
+#   undefined reference to `JS_Eval`（8 个符号一个都没有）
+# 而 fmt 的报错只是排队噪声，会把人引到错误方向。
+#
+# 判定办法：用 `nm` 看该归档在当前平台能否解析出符号。能查到才算可用。
+_lib_usable() {
+    local f="$1"
+    [ -f "$f" ] || return 1
+    # macOS 上分不清 `nm` 该用哪个：Xcode 许可未同意时系统的
+    # `/usr/bin/nm` 会静默失败（输出为空），而 CLT 的版本可用。
+    # 上面 CLT 回退只改了 $CXX，没管 $NM —— 补上。
+    local NM_BIN="${NM:-nm}"
+    if [ "$(uname)" = "Darwin" ] && [ -x "/Library/Developer/CommandLineTools/usr/bin/nm" ]; then
+        NM_BIN="/Library/Developer/CommandLineTools/usr/bin/nm"
+    fi
+    # 只认 ar 归档（前 7 字节固定是 `!<arch>`）
+    [ "$(head -c 7 "$f" 2>/dev/null)" = "!<arch>" ] || return 1
+    # **nm 能在当前平台解析出已定义符号**才算可用。
+    # macOS 的 Mach-O 归档在 Linux 上会报 "file format not recognized"，
+    # 一个符号都读不出来 —— 这正是要拦掉的情况。
+    # **不能写 `nm ... | grep -q`。**
+    #
+    # 脚本开了 `set -o pipefail`：`grep -q` 找到第一处就退出，
+    # 从而给 `nm` 一个 SIGPIPE，管道的退出码变成 141 ——
+    # 于是这个函数恒定返回 1，`_find_lib` 恒返回空，
+    # FMT_LIB / QUICKJS_LIB 全为空，4 个插件测试链接失败。
+    #
+    # 实测：不带 pipefail 时正常、带 pipefail 时恒空。改用临时变量，
+    # 先拿完整 nm 输出再匹配，避免管道提前关闭。
+    local syms
+    syms="$("$NM_BIN" "$f" 2>/dev/null)" || return 1
+    case "$syms" in
+        *" T "*|*" D "*|*" B "*|*" R "*) return 0 ;;
+    esac
+    return 1
+}
+
 _find_lib() {
     for d in "$ROOT/build" "$ROOT/build-linux" "$ROOT/build-steamos" \
              "$ROOT/build-trimui" "$ROOT/.build-tests"; do
         for f in "$d"/$1; do
-            [ -f "$f" ] && { echo "$f"; return; }
+            if _lib_usable "$f"; then
+                echo "$f"
+                return
+            fi
         done
     done
 }
