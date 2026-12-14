@@ -2316,6 +2316,47 @@ def check_audio_lang(tmpdir, media):
     record("音轨", "日志标明偏好是否生效", applied == "已",
            f"语言偏好{applied}生效")
 
+    # **字幕是同一个缺陷的第二处。**
+    #
+    # 音轨修好后单独验证字幕：双字幕文件（eng #1 / chi #2）默认选中文。
+    # 两处的判据都是「选中的轨道号 = 2」，因为素材里中文排在后面。
+    dual_sub = wd / "dual_sub.mkv"
+    if not dual_sub.exists():
+        for tag, txt in (("en", "ENGLISH SUB"), ("zh", "中文字幕")):
+            (wd / f"{tag}.srt").write_text(
+                f"1\n00:00:00,000 --> 00:00:03,000\n{txt}\n",
+                encoding="utf-8")
+        try:
+            sp.run([ff, "-y", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=320x180:d=6",
+                    "-f", "lavfi", "-i", "sine=f=440:d=6",
+                    "-i", str(wd / "en.srt"), "-i", str(wd / "zh.srt"),
+                    "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s",
+                    "-metadata:s:s:0", "language=eng",
+                    "-metadata:s:s:1", "language=chi",
+                    "-c:v", "libx264", "-preset", "ultrafast",
+                    "-c:a", "aac", "-c:s", "srt", str(dual_sub)],
+                   check=True, timeout=60, stdin=sp.DEVNULL)
+        except Exception:                 # noqa: BLE001
+            dual_sub = None
+    if dual_sub is not None and dual_sub.exists():
+        cfg2 = Path(tmpdir) / "cfg_lang_sub"
+        cfg2.mkdir(parents=True, exist_ok=True)
+        rc2, log2 = run_player(
+            {"XDG_CONFIG_HOME": str(cfg2),
+             "MUVIK_WINDOW": "1280x720",
+             "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "langsub.ppm"),
+             "MUVIK_FRAMEGRAB_AT_MS": 6000},
+            timeout=40, args=[str(dual_sub)])
+        m2 = _re.search(r"自动选中字幕轨 #(\d+)", log2)
+        if m2:
+            sub_id = int(m2.group(1))
+            record("音轨", "中英双字幕默认选中文", sub_id == 2,
+                   f"选中 #{sub_id}（期望 #2=chi）")
+        else:
+            record("音轨", "中英双字幕默认选中文", False,
+                   "日志里没有字幕选择记录")
+
 
 def check_speed_audio(tmpdir, media):
     """倍速播放必须开音调校正（否则 2 倍速变花栗鼠音）。

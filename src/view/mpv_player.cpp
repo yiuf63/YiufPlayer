@@ -2080,12 +2080,14 @@ void MPVPlayerView::openFile(const std::string& path, const std::string& title, 
         selected_sid_ = rec.sid;
         selected_aid_ = rec.aid;
         audio_pref_from_history_ = true;   // 用户选过，必须尊重
+        sub_pref_from_history_ = true;
         brls::Logger::info("MPVPlayerView: 恢复轨道 sid={} aid={}",
                            selected_sid_, selected_aid_);
     } else {
         selected_sid_ = 1;   // 默认：启用字幕（取第一条）
         selected_aid_ = 1;
         audio_pref_from_history_ = false;  // 没选过 → 可按语言偏好自动选
+        sub_pref_from_history_ = false;
     }
 
     pending_resume_position_ = resume_position;
@@ -2352,6 +2354,24 @@ void MPVPlayerView::cyclePlaybackSpeed() {
         }
     }
     setPlaybackSpeed(speeds[next_idx]);
+}
+
+int MPVPlayerView::pickTrackByLang(const std::vector<TrackInfo>& tracks,
+                                   int fallback) {
+    // **中英双语影片默认选中文。**
+    //
+    // 不这么做时 mpv 按轨道顺序取第一条。实测（117/118 轮）：
+    // 双音轨（eng 在前、chi 在后）默认放英语配音；双字幕同理，
+    // 默认显示英文字幕。中文用户每次都要手动按 X / Y 切。
+    //
+    // 音轨与字幕共用这一份偏好逻辑 —— 两处各写一遍必然走样。
+    static const char* kPref[] = {"chi", "zh", "zho", "cmn", "yue"};
+    for (const char* p : kPref) {
+        for (const auto& t : tracks) {
+            if (t.lang.rfind(p, 0) == 0) return t.id;
+        }
+    }
+    return fallback;
 }
 
 void MPVPlayerView::setPlaybackSpeed(double speed) {
@@ -2827,8 +2847,12 @@ void MPVPlayerView::checkMPVEvents() {
         auto subs = getTracks("sub");
         if (!subs.empty()) {
             int want = subs.front().id;
-            for (const auto& tr : subs) {
-                if (tr.id == selected_sid_) { want = tr.id; break; }
+            if (sub_pref_from_history_) {
+                for (const auto& tr : subs) {
+                    if (tr.id == selected_sid_) { want = tr.id; break; }
+                }
+            } else {
+                want = pickTrackByLang(subs, want);
             }
             selectTrack("sub", want, false);
             subtitle_chosen_ = true;
@@ -2978,14 +3002,23 @@ void MPVPlayerView::checkMPVEvents() {
                         auto subs = getTracks("sub");
                         if (!subs.empty()) {
                             int want = subs.front().id;
-                            if (selected_sid_ > 0) {
+                            if (sub_pref_from_history_ && selected_sid_ > 0) {
                                 for (const auto& t : subs) {
                                     if (t.id == selected_sid_) { want = t.id; break; }
                                 }
                             }
+                            // 没有历史偏好时按语言选（中文优先）
+                            const int by_lang =
+                                pickTrackByLang(subs, want);
+                            const bool lang_applied = (by_lang != want);
+                            want = by_lang;
                             selectTrack("sub", want, false);
                             subtitle_chosen_ = true;
-                            brls::Logger::info("MPVPlayerView (track-list 更新): 自动选中字幕轨 #{}", want);
+                            brls::Logger::info(
+                                "MPVPlayerView (track-list 更新): "
+                                "自动选中字幕轨 #{}（{} 条，语言偏好{}生效）",
+                                want, subs.size(),
+                                lang_applied ? "已" : "未");
                         }
                     }
                 }
@@ -3167,15 +3200,19 @@ void MPVPlayerView::checkMPVEvents() {
                     if (const char* f = std::getenv("MUVIK_FORCE_SUB_SID")) {
                         want = std::atoi(f);
                         brls::Logger::info("测试：强制选择字幕轨 #{}", want);
-                    } else if (selected_sid_ > 0) {
+                    } else if (sub_pref_from_history_ && selected_sid_ > 0) {
                         // 有历史记录时优先恢复它
                         for (const auto& t : subs) {
                             if (t.id == selected_sid_) { want = t.id; break; }
                         }
+                    } else {
+                        // 没有历史偏好时按语言选（中文优先）
+                        want = pickTrackByLang(subs, want);
                     }
                     selectTrack("sub", want, false);
                     subtitle_chosen_ = true;
-                    brls::Logger::info("MPVPlayerView: 自动选中字幕轨 #{}", want);
+                    brls::Logger::info("MPVPlayerView: 自动选中字幕轨 #{}",
+                                       want);
                 }
             }
             // 测试钩子：MUVIK_AB_TEST=A,B。

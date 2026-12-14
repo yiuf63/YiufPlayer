@@ -295,9 +295,16 @@ private:
     // 有就直接调系统背光，没有才退回「叠一层黑色蒙层」的模拟。
     bool backlight_capable_ = false;
     double playback_speed_ = 1.0;
+    // 按语言偏好从候选轨里挑一条：中文优先（chi/zh/zho/cmn/yue），
+    // 都不匹配时返回 fallback。音轨与字幕共用。
+    static int pickTrackByLang(const std::vector<TrackInfo>& tracks,
+                               int fallback);
+
     // 音轨是否来自「历史记录里的用户选择」。
     // 为 true 时必须尊重它；为 false 时按语言偏好自动选（中文优先）。
     bool audio_pref_from_history_ = false;
+    // 字幕轨是否来自历史记录里的用户选择（同 audio_pref_from_history_）。
+    bool sub_pref_from_history_ = false;
 
     AspectRatioMode aspect_mode_ = AspectRatioMode::Auto;
     bool touch_locked_ = false;
