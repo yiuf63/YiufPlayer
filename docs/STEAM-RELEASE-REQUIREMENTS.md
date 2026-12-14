@@ -131,7 +131,7 @@ Valve 的定义：
 | 项 | 状态 | 说明 |
 | :--- | :--- | :--- |
 | 通过 Steam 启动跑满 5 分钟 | ❌ 未做 | 需要先上传 depot，再实测 |
-| 至少 5 张宽屏截图 | ❌ 未做 | 需 1920×1080+，含实际播放画面 |
+| 至少 5 张宽屏截图 | ✅ 已准备（12 张，均 1920×1080） | 其中 5 张已指定归类为 gameplay，见 [`store-assets/README.md`](store-assets/README.md)。**仍需在 Steamworks 后台逐张设置类别标签** —— 那是后台操作，图片本身已就绪 |
 | 商店宣传图（含 logo） | ✅ 8 张 capsule + **12 张截图**（截图均 1920×1080，其中 5 张标注为 gameplay） | 见 `docs/store-assets/` |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
@@ -198,7 +198,7 @@ grep -rn "https\?://" src/ --include=*.cpp | grep -vE "w3\.org|xmlns"
 | 功能 | 联网行为 | 是否回传开发者 |
 | :--- | :--- | :--- |
 | 程序本体 | 不联网 | — |
-| 局域网 WebPortal | 只监听本机，供手机遥控/传插件 | ❌ |
+| 局域网 WebPortal | 绑定 `INADDR_ANY`（局域网可访问），供手机遥控/传插件。**每进程随机 128 位令牌，`/api/*` 全部校验**，见下 | ❌ |
 | WebDAV / 网络存储 | 连**用户自己填**的地址 | ❌ |
 | JS 插件 | 连插件声明的地址（已限制 http/https） | ❌ |
 | 刮削元数据 | 用户配置的源 | ❌ |

@@ -922,6 +922,54 @@ def main():
     #   · HTTP User-Agent "Muvik/1.0"（外发请求会暴露旧名）
     #
     # 允许保留的只有明确标注为兼容/历史的旧名回退路径。
+    # ── 文档说「只监听本机」时，代码必须真的绑 LOOPBACK ────────
+    #
+    # 实测踩到：隐私表里写「局域网 WebPortal | 只监听本机」，
+    # 而代码是 `addr.sin_addr.s_addr = INADDR_ANY`（全网卡可访问）。
+    # 这是**安全相关的陈述**，写错会让用户（和审核）误判攻击面。
+    #
+    # 判据：文档里出现「只监听本机」时，web_portal.cpp 必须绑
+    # INADDR_LOOPBACK 而不是 INADDR_ANY。
+    wp = ROOT / "src" / "network" / "web_portal.cpp"
+    docs_with_claim = []
+    for f in list((ROOT / "docs").rglob("*.md")) + [ROOT / "README.md"]:
+        if not f.exists():
+            continue
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        if "只监听本机" in txt:
+            docs_with_claim.append(f.name)
+    if docs_with_claim and wp.exists():
+        ws = wp.read_text(encoding="utf-8", errors="ignore")
+        binds_any = "INADDR_ANY" in ws
+        check("「只监听本机」的说法与代码一致", not binds_any,
+              "" if not binds_any
+              else f"{docs_with_claim[0]} 说「只监听本机」，"
+                   f"但代码绑的是 INADDR_ANY")
+
+    # ── 审核清单的 ❌ 项不能是「素材早就准备好了」 ──────────────
+    #
+    # 实测踩到：清单里写着「至少 5 张宽屏截图 ❌ 未做」，
+    # 而 `docs/store-assets/README.md` 早就指定了 5 张 gameplay 截图、
+    # 12 张图也都在。送审前照这份清单准备，会白做一遍已完成的活，
+    # 更糟的是可能以为「素材还不够」而拖延提交。
+    #
+    # 判据：清单里出现「截图 ❌」时，store-assets/ 下必须真的没有截图。
+    print("\n── 审核清单状态 ──")
+    steam_md2 = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    shots_dir2 = ROOT / "docs" / "store-assets" / "screenshots"
+    if steam_md2.exists():
+        st2 = steam_md2.read_text(encoding="utf-8", errors="ignore")
+        n_sh = len(list(shots_dir2.glob("*.png"))) if shots_dir2.exists() else 0
+        # 找「截图」那一行是否标了 ❌
+        bad = False
+        for ln in st2.splitlines():
+            if "截图" in ln and "❌" in ln:
+                bad = True
+                break
+        check("审核清单的截图状态与实际一致", not (bad and n_sh >= 5),
+              "" if not (bad and n_sh >= 5)
+              else f"清单标 ❌，但 store-assets 里已有 {n_sh} 张截图")
+
     # ── 使用指南的按键表必须与代码注册的按键一致 ────────────────
     #
     # 这是用户照着操作的唯一依据。之前只查了「方向键步长」「LB/RB 秒数」
