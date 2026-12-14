@@ -82,6 +82,17 @@ fi
 echo "  直接依赖的 libav* 数量: $DIRECT_AV  $([ "$DIRECT_AV" = "0" ] && echo '（SteamOS 安全）')"
 
 echo "=== 3/4 组装发布目录 ==="
+# **清掉历史遗留的解包目录。**
+#
+# 每次打包都会在 dist/ 下留下一个 ~237MB 的解包目录，只清理当次 STAGE
+# 的话它们会一直堆积 —— 实测攒到 1.3GB（6 个历史目录），
+# 最终把磁盘占满，`package_check` 直接报
+# `[Errno 28] No space left on device`。
+#
+# 只删目录、不删 tar.gz：产物要留着。
+for old in dist/yiufplayer-steamos-*; do
+    [ -d "$old" ] && [ "$old" != "$STAGE" ] && rm -rf "$old"
+done
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp "$BUILD_DIR/yiufplayer" "$STAGE/"

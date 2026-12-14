@@ -53,6 +53,17 @@ echo "=== 2/3 组装 ==="
 #
 # 用户打开包第一眼看到的就是这份 README，重复 12 遍显得极不专业；
 # 而且它只在「本机重复打包」时出现，CI 干净环境永远复现不了。
+# **清掉历史遗留的解包目录。**
+#
+# 每次打包都会在 dist/ 下留下一个 ~237MB 的解包目录，只清理当次 STAGE
+# 的话它们会一直堆积 —— 实测攒到 1.3GB（6 个历史目录），
+# 最终把磁盘占满，`package_check` 直接报
+# `[Errno 28] No space left on device`。
+#
+# 只删目录、不删 tar.gz：产物要留着。
+for old in dist/YiufPlayer; do
+    [ -d "$old" ] && [ "$old" != "$STAGE" ] && rm -rf "$old"
+done
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp "$BUILD_DIR/yiufplayer" "$STAGE/"
