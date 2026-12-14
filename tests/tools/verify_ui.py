@@ -2263,6 +2263,65 @@ def check_plugin(tmpdir, media):
         record("插件", "插件管理页有内容", False, "抓帧失败")
 
 
+def check_gbk_subtitle(tmpdir, media):
+    """GBK 编码的外挂中文字幕能正常渲染。
+
+    实测缺陷（第 119 轮）：GBK 编码的 SRT 被 mpv 的自动检测识别成
+    **KOI8-R（俄语）**，字幕加载成功但全是乱码 —— 抓帧统计字幕区
+    白像素为 0，同一内容存成 UTF-8 时是 817。
+
+    中文用户从字幕站下的 SRT 大量是 GBK/GB18030 编码，
+    这个问题等于「字幕文件放了但看不见」。
+
+    修法：`sub-codepage` 从 `auto` 改成
+    `auto,utf-8,gb18030,big5,latin1`（按顺序尝试，UTF-8 仍在最前）。
+    """
+    import subprocess as sp
+    section("中文字幕编码")
+    if not media:
+        record("编码", "有测试素材", SKIP, "缺少视频素材")
+        return
+    src = media.get("color")
+    if not src:
+        record("编码", "有测试素材", SKIP, "缺少视频素材")
+        return
+
+    import shutil as _sh
+    d = Path(tmpdir) / "gbk_media"
+    d.mkdir(parents=True, exist_ok=True)
+    vid = d / "clip.mp4"
+    if not vid.exists():
+        _sh.copy(str(src), str(vid))
+    srt = d / "clip.srt"
+    try:
+        gbk_bytes = "1\n00:00:00,000 --> 00:00:09,000\n中文字幕测试\n" \
+            .encode("gb18030")
+        srt.write_bytes(gbk_bytes)
+    except Exception as exc:                  # noqa: BLE001
+        record("编码", "能造 GBK 字幕", SKIP, f"编码失败：{exc}")
+        return
+
+    rc, log = run_player(
+        {"XDG_CONFIG_HOME": str(Path(tmpdir) / "cfg_gbk"),
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "gbk.ppm"),
+         "MUVIK_FRAMEGRAB_AT_MS": 6000},
+        timeout=45, args=[str(vid)])
+    ppm = Path(tmpdir) / "gbk.ppm"
+    if not ppm.exists():
+        record("编码", "GBK 字幕能渲染", False, "抓帧失败")
+        return
+    import numpy as np
+    a = load_ppm(str(ppm))
+    g = a.mean(axis=2) if a.ndim == 3 else a
+    h = g.shape[0]
+    white = int((g[int(h * 0.60):int(h * 0.98), :] > 200).sum())
+    # 阈值：正常渲染约 800~950 像素；乱码一个都没有（实测 0）
+    record("编码", "GBK 字幕能渲染", white > 300,
+           f"{white} 个白像素" if white > 300
+           else f"仅 {white} 个白像素（疑似被识别成错误编码）")
+
+
 def check_audio_lang(tmpdir, media):
     """多语言音轨时优先选中文，而不是固定第一条。
 
@@ -3004,6 +3063,7 @@ CHECKS = {
     "player_extras": check_player_extras,
     "speed_audio": check_speed_audio,
     "audio_lang": check_audio_lang,
+    "gbk_sub": check_gbk_subtitle,
     "scrape": check_scrape_display,
     "steam": check_steam_paths,
 }

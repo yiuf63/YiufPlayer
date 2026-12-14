@@ -1947,7 +1947,23 @@ void MPVPlayerView::initMPV() {
     mpv_set_option_string(mpv_, "sub-border-color", "#FF000000");
     mpv_set_option_string(mpv_, "sub-shadow-color", "#80000000");
     mpv_set_option_string(mpv_, "sub-shadow-offset", "1.2");
-    mpv_set_option_string(mpv_, "sub-codepage", "auto");
+    // **中文字幕编码回退。**
+    //
+    // 实测（第 119 轮）：一个 GBK 编码的外挂 SRT，`sub-codepage=auto`
+    // 被上游识别成 **KOI8-R（俄语）**：
+    //
+    //     [lavf] Using subtitle charset: KOI8-R
+    //
+    // 结果字幕加载成功但全是乱码 —— 抓帧统计字幕区白像素为 **0**，
+    // 而同一份内容存成 UTF-8 时是 817。中文用户的 GBK 字幕等于看不见。
+    //
+    // 用 mpv CLI 直接验证：显式指定 `gbk` / `gb18030` 时能正确解码，
+    // 所以问题在自动检测，不在解码能力。
+    //
+    // 取 GB18030 而不是 GBK：它是 GBK 的超集，且同样能正确解码 GBK 文本。
+    // 列表让 mpv 按顺序尝试 —— UTF-8 排在最前，正常文件不受影响。
+    mpv_set_option_string(mpv_, "sub-codepage",
+                          "auto,utf-8,gb18030,big5,latin1");
 
     // 描边同样按比例微调
     {
