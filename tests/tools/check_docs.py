@@ -1407,6 +1407,30 @@ def main():
                   f"文案提到但代码不认：{bad_s}" if bad_s
                   else f"{len(sl)} 个字幕格式全部受支持")
 
+        # ③ 断点续播：15 秒阈值必须与 kResumeMinSeconds 一致，
+        #    且文案不能把「记录进度」和「自动跳转」混为一谈。
+        #
+        # 代码注释里明确写过这个坑：「进度照常记录，只是不自动跳——
+        # 这两件事不要混为一谈（文档里曾把它们写成同一件事）」。
+        # 实测（第 136 轮）：商店文案又写成「超过 15 秒的进度会自动记住」，
+        # 读起来像「15 秒以下就不记录」，与实现不符。
+        _m_rs = _re.search(r"看过 (\d+) 秒以上", dtext)
+        _ph = ROOT / "include" / "utils" / "playback_history.hpp"
+        if _m_rs and _ph.exists():
+            _ptxt = _ph.read_text(encoding="utf-8", errors="ignore")
+            _km = _re.search(r"kResumeMinSeconds\s*=\s*(\d+)", _ptxt)
+            if _km:
+                check("商店文案的续播阈值与代码一致",
+                      _m_rs.group(1) == _km.group(1),
+                      f"文案 {_m_rs.group(1)}s / 代码 {_km.group(1)}s"
+                      if _m_rs.group(1) != _km.group(1) else "")
+        # 文案必须明确「进度始终记录」，不能写成「15 秒后才记住」
+        _mixing = bool(_re.search(r"超过 \d+ 秒的进度会自动记住", dtext))
+        check("续播文案没有把「记录」与「跳转」混淆", not _mixing,
+              "" if not _mixing
+              else "写成「超过 N 秒的进度会自动记住」，"
+                   "读者会以为不到 N 秒就不记录")
+
         # ③ 画面比例档数：文案列的档位必须与 enum AspectRatioMode 一致。
         #
         # 实测（第 134 轮）：文案写「适应 / 满屏 / 16:9 / 4:3」四档，

@@ -829,6 +829,13 @@ def check_playlist(tmpdir, media):
     # 管道里的缓冲会全部丢失，文件里的内容（配合 stdbuf -o0）能保留。
     logpath = Path(tmpdir) / "playlist.log"
     env = os.environ.copy()
+    # **必须用独立配置目录。** 否则会读写用户真实的
+    # `~/.config/yiufplayer/history.dat` —— 既污染用户数据，
+    # 也让「每集独立记录进度」这类断言拿到历史积累的旧记录
+    #（实测读到 875 条，全是往年测试残留，判据形同虚设）。
+    pl_cfg = Path(tmpdir) / "cfg_playlist"
+    pl_cfg.mkdir(parents=True, exist_ok=True)
+    env["XDG_CONFIG_HOME"] = str(pl_cfg)
     env["MUVIK_FRAMEGRAB"] = str(Path(tmpdir) / "pl.ppm")
     env["MUVIK_FRAMEGRAB_START"] = "1000000"   # 足够大，本检查期间不退出
     with open(logpath, "w") as lf:
@@ -853,6 +860,39 @@ def check_playlist(tmpdir, media):
     record("连播", "至少切换一次下一集", n_switch >= 1, f"{n_switch} 次")
     finished = log.count("播放结束: 当前")
     record("连播", "多集依次播完", finished >= 2, f"{finished} 集")
+
+    # **每集独立记录进度。**
+    #
+    # 商店文案写着「自动连播：同目录剧集自动识别、按序播放，
+    # 记住每集的观看进度」。前三项只验证了「能连播」，
+    # 没验证「每集各自的进度」—— 若实现只存一条总进度，
+    # 连播时后一集会把前一集的记录覆盖掉，用户回头想从第 1 集
+    # 中间接着看就找不到了。
+    #
+    # 判据：连播跑完后，history.dat 里应当有 **多条** 不同路径的记录。
+    # **连播检查没有设 XDG_CONFIG_HOME**，程序写的是当前用户真实配置目录
+    #（`~/.config/yiufplayer/history.dat`）；只在 tmpdir 里找必然为 0
+    #（第一版就是这么误报的）。两处都找。
+    import glob as _glob2
+    _cands = [Path(tmpdir) / "**" / "history.dat"]
+    hist_files = []
+    for _pat in _cands:
+        if isinstance(_pat, Path) and _pat.is_file():
+            hist_files.append(str(_pat))
+        elif "*" in str(_pat):
+            hist_files += _glob2.glob(str(_pat), recursive=True)
+    n_paths = 0
+    if hist_files:
+        try:
+            rows = [ln for ln in Path(hist_files[0]).read_text(
+                        encoding="utf-8", errors="replace").splitlines()
+                    if ln and not ln.startswith("#")]
+            n_paths = len({ln.split("|")[0] for ln in rows})
+        except OSError:
+            n_paths = 0
+    record("连播", "每集独立记录进度", n_paths >= 2,
+           f"{n_paths} 条不同文件的记录" if n_paths >= 2
+           else f"只有 {n_paths} 条（连播时后续集可能覆盖了前面的记录）")
 
 
 def check_screens(tmpdir, media):
