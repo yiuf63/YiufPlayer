@@ -162,6 +162,43 @@ def main():
         except Exception as exc:              # noqa: BLE001
             record(f"{stem} run.sh 让包内库优先", False, f"检查失败：{exc}")
 
+        # **TrimUI 的 launch.sh 必须用绝对路径。**
+        #
+        # 原来写 `BIN_PATH=$(dirname "$0")` —— 用 `./launch.sh` 调用时
+        # 得到 "."，LD_LIBRARY_PATH / XDG_CONFIG_HOME / MUVIK_RESOURCES
+        # 全变成相对路径。当前靠后续的 `cd "$BIN_PATH"` 恰好兜住，
+        # 但那是巧合：中间插一行命令就会指向错误位置。
+        # SD 卡上尤其危险 —— 配置可能写到别的目录。
+        #
+        # 判据：脚本里必须 `cd "$(dirname "$0")"` 后用 `$PWD` 取路径。
+        import tarfile as _tf4
+        import tempfile as _temp4
+        try:
+            with _temp4.TemporaryDirectory() as td4:
+                with _tf4.open(tgz) as _t4:
+                    _t4.extractall(td4)
+                roots4 = [d for d in Path(td4).iterdir() if d.is_dir()]
+                if roots4:
+                    launch = roots4[0] / "launch.sh"
+                    if launch.exists():
+                        ls_txt = launch.read_text(encoding="utf-8",
+                                                  errors="ignore")
+                        abs_ok = ('BIN_PATH="$PWD"' in ls_txt
+                                  and 'cd "$(dirname "$0")"' in ls_txt)
+                        record(f"{stem} launch.sh 用绝对路径", abs_ok,
+                               "" if abs_ok
+                               else "launch.sh 仍在用 dirname 的原始输出"
+                                    "（相对路径时 . 会传下去）")
+                        # BIN_PATH 现在等于 $PWD，两种写法等价；
+                        # 关键是「包内 lib 必须在系统路径之前」。
+                        rec_ok = bool(_re.search(
+                            r'LD_LIBRARY_PATH="\$(BIN_PATH|PWD)/lib:', ls_txt))
+                        record(f"{stem} launch.sh 让包内库优先", rec_ok,
+                               "" if rec_ok
+                               else "LD_LIBRARY_PATH 没有把包内 lib 放最前")
+        except Exception as exc:              # noqa: BLE001
+            record(f"{stem} launch.sh 用绝对路径", False, f"检查失败：{exc}")
+
         # **包内的 add_to_steam.py 必须能找到同目录的可执行文件。**
         #
         # 实测缺陷（第 120 轮）：脚本的候选目录列表里漏了「脚本自身所在
