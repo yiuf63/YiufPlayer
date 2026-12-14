@@ -502,48 +502,48 @@ SteamOS 是不可变系统，`/usr` 每次更新会重置。因此：
 | :--- | :--- |
 | Valve 官方评级 | 需要先提交商店页，由 Valve 实测后给徽章 |
 | Steam Overlay 弹出 | 需要在 Deck 上按 Steam 键实测（无实机连接） |
-| **ASan 内存安全检查** | 见下，目前实际处于**跳过**状态 |
+| **内存安全检查** | 见下，**单元测试层已覆盖并进 CI；主程序层仍是空白** |
 
-#### ASan 检查的现状：写了，但跑不起来
+#### 内存安全检查的两层覆盖
 
-`verify_ui.py --only asan` 有 10 项检查，但需要 `build-asan/` 存在。
+**第一层：单元测试（已覆盖，且进 CI）**
 
-**macOS 上构建不了** —— 需要同意 Xcode 许可：
+     MUVIK_TEST_SANITIZE=1 ./tests/run_tests.sh
 
-```
-You have not agreed to the Xcode license agreements.
-```
+29 个测试套件在 ASan + UBSan 下编译运行。实测 macOS 与 Linux 双平台
+均 29/29 通过、零 sanitizer 报告。
 
-**Linux 容器里能构建，但跑不起来** —— 在 Xvfb 软件渲染下，
-ASan 版本启动后立刻段错误（退出码 139），且**没有任何 ASan 报告**：
+这一层不依赖 GUI，因此在 `build.yml` 与 `release.yml` 里都能跑：
 
-```
-[mpv:libmpv_render] Suspected software renderer or indirect context.
-Segmentation fault (exit=139)
-```
+    env:
+      MUVIK_TEST_SANITIZE: "1"
+      ASAN_OPTIONS: "detect_leaks=0:abort_on_error=1"
+      UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
 
-同一个容器、同一份素材，**非 ASan 版本运行正常**（抓帧成功、正常退出），
-所以这是 ASan 与软件 OpenGL 的兼容问题，不是代码缺陷。
+（`detect_leaks=0`：CI 上第三方库的全局缓存会频繁误报，与功能无关。）
 
-**结论：这一层目前没有真正的覆盖。** 送审前需要：
-- 在 macOS 上 `sudo xcodebuild -license` 后构建 `build-asan/`
-- 或者在带真实 GPU 的 Linux 机器上跑
+`verify_ui --only asan` 里也加了这两项检查，放在主程序 ASan 段的
+**早退之前** —— 它不该因为 `build-asan/` 过期而被一起跳过。
 
-`check-all.sh` 与 CI 都不包含 ASan，所以这个问题不会被自动发现。
+**第二层：主程序完整流程（仍未覆盖）**
 
-#### 更糟的一层：过期二进制会伪装成「全部通过」
+`verify_ui --only asan` 原有的另外 10 项需要 `build-asan/` 下的
+**主程序**二进制，而它需要 GUI 构建：
 
-本机的 `build-asan/yiufplayer` 是 **2026-11-18** 构建的，
-比当前源码旧了 **26 天**。而 `--only asan` 的 10 项检查照样全部 ✓ ——
-它们验证的是一个月前的代码，对之后的改动（A-B 循环、睡眠定时、
-字幕样式、设置持久化、DLC 路径修正……）**毫无覆盖**。
+- **macOS 上构建不了** —— 需要同意 Xcode 许可
+- **Linux 容器里能构建但跑不起来** —— Xvfb 软件渲染下 ASan 版启动即
+  段错误（退出码 139），且**没有任何 ASan 报告**；同一容器同一素材，
+  非 ASan 版本运行正常。这是 ASan 与软件 OpenGL 的兼容问题
 
-这比「检查跳过」更危险：跳过时日志里至少写着「跳过」，
-而过期二进制跑出来的是漂亮的绿色「全部通过」。
+这 10 项现在会明确报告为**跳过**（而不是伪造成通过）：
+若 `build-asan/` 的二进制比源码旧，整组早退并打印
+「ASan 二进制旧了 N 天，跳过整组（不构成对当前代码的验证）」。
 
-已加检查项「二进制不旧于源码」：比较 ASan 二进制与
-`src/**/*.cpp`、`include/**/*.hpp`、`borealis/lib/**/*.cpp`、
-`CMakeLists.txt` 中最新的修改时间，超过半天即失败，并报出「旧了 N 天」。
+本机的 `build-asan/yiufplayer` 是 2026-11-18 构建的，比源码旧 26 天 ——
+曾经这 10 项照样显示「全部通过」，验证的却是一个月前的代码。
+
+**补上第二层需要**：`sudo xcodebuild -license` 后重建 `build-asan/`，
+或在带真实 GPU 的 Linux 机器上跑。
 
 ### Overlay 兼容性：静态检查已做的部分
 

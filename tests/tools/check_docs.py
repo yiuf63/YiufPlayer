@@ -1301,8 +1301,23 @@ def main():
     steam_doc2 = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
     if steam_doc2.exists():
         sd2 = steam_doc2.read_text(encoding="utf-8")
-        declared = ("ASan 内存安全检查" in sd2
-                    and ("跳过" in sd2 or "跑不起来" in sd2))
+        # **判据要落在「两层都交代了」上，不是某个固定标题。**
+        #
+        # 第一版查的是「'ASan 内存安全检查' 且 '跳过'」—— 后来把章节
+        # 重写成「内存安全检查的两层覆盖」就误报了。
+        # 真正该保证的是：文档必须同时说明
+        #   ① 单元测试层已覆盖（MUVIK_TEST_SANITIZE）
+        #   ② 主程序层仍是空白（需 xcodebuild -license 或真实 GPU）
+        # 这才是当前的真实状态；只写其中一半都会误导。
+        # **判据必须落到具体句子上，不能用容易到处出现的词。**
+        #
+        # 第二版查「build-asan 且 跳过/空白/未覆盖」—— 删掉整段缺口说明后
+        # 仍然通过，因为文档里另处还提过 build-asan。
+        # 现在要求两个**标志性句子**同时存在，删任一段都会红：
+        has_unit_layer = "MUVIK_TEST_SANITIZE=1 ./tests/run_tests.sh" in sd2
+        has_app_gap = ("需要同意 Xcode 许可" in sd2
+                       and "ASan 与软件 OpenGL 的兼容问题" in sd2)
+        declared = has_unit_layer and has_app_gap
         check("文档声明了 ASan 检查的缺口", declared,
               "" if declared else "ASan 实际未运行，文档却没说明")
 
