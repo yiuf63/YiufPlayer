@@ -466,6 +466,31 @@ def main():
             record(f"{stem} README 含源码链接",
                    "github.com/yiuf63/YiufPlayer" in txt, "")
 
+            # **README 里的库体积数字必须与实测一致。**
+            #
+            # 实测（第 168 轮）：包内 README 写「约 225MB」，而 `lib/`
+            # 实际是 212.8 MB（`du -sm` 214），`STEAM-RELEASE-REQUIREMENTS.md`
+            # 又写 213MB —— 同一个数量在三处是 225 / 213 / 212.8。
+            # 用户拿到包会拿 README 里的数字去对 `du -sh lib/`。
+            m_lib = _re.search(r"约\s*(\d+)\s*MB", txt)
+            actual = sum(
+                int(tf.getmember(n).size) for n in names
+                if n.startswith(f"{root}/lib/")
+                and tf.getmember(n).isfile()) / (1024 * 1024)
+            if m_lib:
+                claimed = int(m_lib.group(1))
+                ok_sz = abs(claimed - actual) <= 8
+                record(f"{stem} README 的库体积与实测一致", ok_sz,
+                       f"README 写 {claimed} MB / 实测 {actual:.1f} MB")
+            else:
+                # **不写体积也要记一条**，不能静默跳过。
+                #
+                # 第 163 轮踩过「跳过即消失」：README 不再写数字后，
+                # 核对检查的 `if not m2: continue` 让总项数少了 1，
+                # 谁都没察觉。这里显式记录「未声明」。
+                record(f"{stem} README 的库体积与实测一致", True,
+                       f"README 未写体积（实测 {actual:.1f} MB），无数字可核对")
+
         # 4. 资源
         for sub, min_n in (("font", 3), ("i18n", 2), ("icon", 2)):
             got = [n for n in names if f"{root}/resources/{sub}/" in n]

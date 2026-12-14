@@ -164,7 +164,7 @@ fi
 # 每次系统更新也会重置 /usr。让用户自己装依赖在产品上走不通。
 #
 # 不精简：Steam depot 体积不是硬约束，而「某个库缺失导致特定场景崩」
-# 是很贵的一类 bug。约 225MB 的库换来零依赖风险。
+# 是很贵的一类 bug。约 213MB 的库换来零依赖风险。
 echo "=== 收集并内置动态库 ==="
 # **必须在容器里收集**。
 #
@@ -235,7 +235,7 @@ Yiuf Player — SteamOS / Linux 发布包
 
 ## 系统依赖：不需要安装任何东西
 
-libmpv 与整套 FFmpeg 依赖（约 225MB）都在本包的 `lib/` 目录里，
+libmpv 与整套 FFmpeg 依赖（约 213MB）都在本包的 `lib/` 目录里，
 `run.sh` 会通过 LD_LIBRARY_PATH 指过去。
 
 **不要按网上教程去装 mpv。** SteamOS 是不可变系统，用 pacman 装的包
