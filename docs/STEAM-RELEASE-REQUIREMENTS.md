@@ -105,8 +105,10 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 界面截图各停留 3 秒、加缓慢推近（zoompan）与淡入淡出（xfade），
 最后补一条静音 AAC 音轨。产物可复现、不含任何外部素材。
 
-`scripts/check_store_assets.py` 会逐项校验上述 7 项规格
-（✓ 全过）。
+`scripts/check_store_assets.py` 会逐项校验 8 项：上述 7 项规格 +
+「转场无重影」（`fadeblack` 转场的中点帧必须为纯黑 —— 用交叉溶解时
+两张文字密集的界面会叠成重影，实测 176158 个亮像素）。
+实测全部 ✓。
 
 > ⚠️ **形态说明**：这是「界面演示片」，不是「操作录屏」。
 > Valve 没有要求必须录屏，但评审可能更希望看到真实操作。

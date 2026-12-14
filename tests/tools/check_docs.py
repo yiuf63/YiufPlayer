@@ -395,6 +395,78 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_store_check_count():
+    """文档写的「check_store_assets 校验 N 项」必须与实际一致。
+
+    实测（第 162 轮）：`STEAM-RELEASE-REQUIREMENTS.md` 写「会逐项校验
+    上述 7 项规格」，而上一轮加了「转场无重影」之后实际已经是 8 项。
+    这类数字在每次加检查后都会过期，靠人记不住。
+    """
+    doc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    sc = ROOT / "scripts" / "check_store_assets.py"
+    if not doc.exists() or not sc.exists():
+        return
+    dtxt = doc.read_text(encoding="utf-8", errors="ignore")
+    m = re.search(r"逐项校验\s*(\d+)\s*项", dtxt)
+    if not m:
+        return
+    claimed = int(m.group(1))
+
+    # 统计 script 里宣传片段的检查数：`("label", cond, detail)` 三元组
+    stxt = sc.read_text(encoding="utf-8", errors="ignore")
+    idx = stxt.find("宣传片（Valve 发版必需）")
+    seg = stxt[idx:idx + 4000] if idx > 0 else stxt
+    n_checks = len(re.findall(r'\("(?:分辨率|16:9|帧率|码率|H\.264|含 AAC|时长|转场)[^"]*",',
+                              seg))
+    # 转场检查是单独一段（不在 checks 列表里），算 1
+    if "转场无重影" in seg:
+        n_checks += 1
+    check("文档写的宣传片校验项数与实际一致", claimed == n_checks,
+          f"文档 {claimed} / 实际 {n_checks} 项"
+          if claimed != n_checks else f"{n_checks} 项")
+
+
+def check_readme_test_count():
+    """README 里写的单元测试套件数必须与 tests/run_tests.sh 一致。
+
+    实测（第 162 轮）：README / README_zh 都写着「16 组单元测试」，
+    而 `TESTS=()` 数组里实际有 29 个，`./tests/run_tests.sh` 也报 29。
+    数字停在 16 已经很久了 —— 每次加测试都没人回头改 README。
+
+    判据：从 `tests/run_tests.sh` 的 TESTS 数组数条目，与 README
+    里的数字比对。
+    """
+    rt = ROOT / "tests" / "run_tests.sh"
+    if not rt.exists():
+        return
+    txt = rt.read_text(encoding="utf-8", errors="ignore")
+    m = re.search(r"^TESTS=\(\n(.*?)\n\)", txt, re.S | re.M)
+    if not m:
+        check("README 的测试套件数与实际一致", False, "找不到 TESTS 数组")
+        return
+    # 每个条目以 `"name|path|...` 开头；数行首的引号
+    n_tests = len(re.findall(r'^\s+"[a-z0-9_]+\|', m.group(1), re.M))
+    # **还要加上 TESTS 数组之外的独立编译测试。**
+    #
+    # `plugin_installer` 需要 fmt，被单独编译运行（见 run_tests.sh
+    # 的「需要 fmt 的安装器测试」块），不在 TESTS 里 —— 但
+    # `./tests/run_tests.sh` 把它算作一个套件（实测报 29）。
+    # 第一版只数 TESTS 数组，得到 28，与实测 29 对不上。
+    if "test_plugin_installer.cpp" in txt:
+        n_tests += 1
+    for readme in (ROOT / "README.md", ROOT / "README_zh.md"):
+        if not readme.exists():
+            continue
+        rtxt = readme.read_text(encoding="utf-8", errors="ignore")
+        m2 = re.search(r"(\d+)\s*(?:unit test suites|组独立单元测试)", rtxt)
+        if not m2:
+            continue
+        claimed = int(m2.group(1))
+        check(f"{readme.name} 的测试套件数与实际一致", claimed == n_tests,
+              f"README 写 {claimed} / 实际 {n_tests} 组"
+              if claimed != n_tests else f"{n_tests} 组")
+
+
 def check_readme_ime_claim():
     """README 不得声称走 Steam 原生软键盘。
 
@@ -529,6 +601,8 @@ def main():
     check_doc_scripts(doc_text)
     check_readme_numbers(src_text)
     check_readme_ime_claim()
+    check_readme_test_count()
+    check_store_check_count()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

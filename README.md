@@ -188,7 +188,7 @@ docker run --rm -v "$PWD:/src" -w /src yiufplayer-linux bash scripts/build-linux
 Yiuf Player features an extensive test suite verifying logic, memory safety, and visual rendering:
 
 ```bash
-# Run all 16 unit test suites
+# Run all 29 unit test suites
 ./tests/run_tests.sh
 
 # Run end-to-end UI and framebuffer smoke test
