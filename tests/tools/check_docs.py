@@ -1338,6 +1338,30 @@ def main():
                   f"文案提到但代码不认：{bad_s}" if bad_s
                   else f"{len(sl)} 个字幕格式全部受支持")
 
+        # ③ 画面比例档数：文案列的档位必须与 enum AspectRatioMode 一致。
+        #
+        # 实测（第 134 轮）：文案写「适应 / 满屏 / 16:9 / 4:3」四档，
+        # 而代码里是 **五档**（还有 ZoomCrop 裁切铺满）。
+        # 漏写不像写错那么严重，但同样属于「文案与功能不一致」，
+        # 审核对照时会拿出来问。
+        _m_asp = _re.search(r"画面比例\*\*：([^\n]+)", dtext)
+        _enum_src = (ROOT / "include" / "model" / "media_item.hpp")
+        if _m_asp and _enum_src.exists():
+            _etxt = _enum_src.read_text(encoding="utf-8", errors="ignore")
+            _em = _re.search(r"enum class AspectRatioMode \{([^}]+)\}", _etxt)
+            if _em:
+                # **必须先去掉行尾注释再切分。** 枚举每个成员后面都跟
+                # `// 说明`，直接按逗号切会把注释里的逗号也算进去
+                #（实测切出 1 个元素）。
+                _body = _re.sub(r"//[^\n]*", "", _em.group(1))
+                _modes = [x.strip() for x in _body.split(",") if x.strip()]
+                _claimed = [x.strip() for x in
+                            _m_asp.group(1).split("/")]
+                check("商店文案的画面比例档数与代码一致",
+                      len(_claimed) == len(_modes),
+                      f"文案列 {len(_claimed)} 档 / 代码 {len(_modes)} 档"
+                      if len(_claimed) != len(_modes) else "")
+
         # ③ 倍速区间：文案写 0.75x 到 2.0x，代码里的 speeds[] 必须匹配
         m_sp = _re.search(
             r"static const double speeds\[\] = \{([^}]+)\}", mp)
