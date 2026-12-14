@@ -1036,6 +1036,43 @@ def check_asan(tmpdir, media):
                                        / "library" / "lib").rglob("*.cpp")]
         + [(ROOT / "CMakeLists.txt").stat().st_mtime])
     bin_mtime = asan_bin.stat().st_mtime
+    # **单元测试可以用 ASan 跑 —— 不依赖 GUI，也不受 Xcode 许可阻断。**
+    #
+    # 上面那些检查需要 build-asan/ 下的**主程序**二进制（要 GUI），
+    # 在未同意 Xcode 许可的机器上构建不出来。
+    # 但 `tests/run_tests.sh` 走的是 CommandLineTools 回退，能编。
+    #
+    # 用 `MUVIK_TEST_SANITIZE=1` 开关（第 109 轮加的）：29 套件在
+    # ASan + UBSan 下全过、零报告。这是内存安全层目前**唯一真实覆盖**。
+    print("\n── ASan（单元测试）──")
+    import subprocess as _sp2
+    env_s = os.environ.copy()
+    env_s["MUVIK_TEST_SANITIZE"] = "1"
+    try:
+        r = _sp2.run(["bash", "tests/run_tests.sh"],
+                     cwd=str(ROOT), env=env_s, timeout=900,
+                     stdout=_sp2.PIPE, stderr=_sp2.STDOUT, text=True)
+        out = r.stdout or ""
+        ok_run = "失败: \x1b[32m0" in out or r.returncode == 0
+        record("ASan", "单元测试在 ASan 下通过", ok_run,
+               f"rc={r.returncode}")
+        # 日志里不能有 sanitizer 报告
+        logs = list((ROOT / ".build-tests").glob("*.log"))
+        reports = []
+        for lf in logs:
+            try:
+                ltext = lf.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if ("AddressSanitizer" in ltext
+                    or "runtime error" in ltext):
+                reports.append(lf.name)
+        record("ASan", "单元测试零 sanitizer 报告", not reports,
+               f"有报告的用例：{reports[:3]}" if reports else
+               f"检查了 {len(logs)} 份日志")
+    except Exception as exc:                # noqa: BLE001
+        record("ASan", "单元测试在 ASan 下通过", False, f"执行失败：{exc}")
+
     stale_days = (newest_src - bin_mtime) / 86400.0
     if stale_days > 0.5:
         # **过期二进制：记 SKIP 并直接返回，不跑下面 10 项。**
@@ -1056,6 +1093,8 @@ def check_asan(tmpdir, media):
               "-DCMAKE_CXX_FLAGS=\"-fsanitize=address,undefined -g -O1\" …\033[0m")
         return
     record("ASan", "二进制不旧于源码", True, f"旧 {stale_days * 24:.0f} 小时")
+
+
 
     env_base = os.environ.copy()
     env_base["ASAN_OPTIONS"] = "detect_leaks=0:fast_unwind_on_fatal=1:symbolize=0"

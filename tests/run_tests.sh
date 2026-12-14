@@ -22,6 +22,21 @@ CXX="${CXX:-c++}"
 # 外部追加的 flag（例如 macOS 上指定 -isysroot）。原实现无条件覆盖 CXXFLAGS，
 # 传进来会被丢掉 —— 表现为「明明设了 sysroot 还是找不到 <string>」。
 EXTRA_CXXFLAGS="${CXXFLAGS:-}"
+# **内存安全检查开关。**
+#
+# 不能直接用 `CXXFLAGS=...` 传 sanitizer —— 上面那段 macOS 回退逻辑要求
+# `EXTRA_CXXFLAGS` 为空，一旦设置就跳过回退，在未同意 Xcode 许可的机器上
+# 会直接报「You have not agreed to the Xcode license agreements」，
+# 而这条报文**不以 error: 开头**，看起来像编译通过。
+#
+# 所以单独开一个变量，在回退逻辑之后再拼接：
+#   MUVIK_TEST_SANITIZE=1 ./tests/run_tests.sh
+SANITIZE_FLAGS=""
+if [ -n "${MUVIK_TEST_SANITIZE:-}" ]; then
+    SANITIZE_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+    echo -e "\033[36m>>> ASan + UBSan 已启用\033[0m"
+fi
+
 CXXFLAGS="-std=c++17 -I$ROOT/include -I$ROOT/tests -isystem $ROOT/external/borealis/library/include/borealis/extern -O1 $EXTRA_CXXFLAGS"
 
 # macOS：若系统 clang 因 Xcode 许可协议不可用，自动退到 CommandLineTools
@@ -40,6 +55,11 @@ if [ "$(uname)" = "Darwin" ] && [ -z "$EXTRA_CXXFLAGS" ]; then
             CXXFLAGS="$CXXFLAGS -isysroot $SDK"
         fi
     fi
+fi
+
+# sanitizer 必须在平台 flag 之后拼接，否则会被 CXXFLAGS 的重新赋值覆盖
+if [ -n "$SANITIZE_FLAGS" ]; then
+    CXXFLAGS="$CXXFLAGS $SANITIZE_FLAGS"
 fi
 FILTER=""
 VERBOSE=0
