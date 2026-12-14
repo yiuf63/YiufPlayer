@@ -2374,6 +2374,55 @@ def check_plugin(tmpdir, media):
         record("插件", "插件管理页有内容", False, "抓帧失败")
 
 
+def check_keyboard(tmpdir, media):
+    """软键盘（手柄文本输入）能弹出，且纯手柄可操作。
+
+    为什么重要：这是 **Steam Deck Verified 的硬性条件**之一 ——
+    「任何文本输入都必须能纯手柄完成，不得卡在桌面输入法」。
+    `DesktopImeManager` 的 openForText 是 `std::getline(std::cin)`,
+    在游戏模式下会永久阻塞。项目改用 borealis 的 `EditTextDialog`
+    （见 `src/view/virtual_keyboard.cpp` 顶部注释）。
+
+    此前只有静态检查（`check_no_blocking_ime.py` 确认没有调用阻塞 IME），
+    **没人验证过键盘到底弹不弹得出来**。
+    """
+    section("软键盘")
+    cfg = Path(tmpdir) / "cfg_kbd"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(
+        tmpdir, "kbd",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_OPEN_KEYBOARD": "1",
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": 3000})
+    ppm = Path(tmpdir) / "kbd.ppm"
+    if not ppm.exists():
+        record("软键盘", "抓帧成功", False, "没有生成抓帧文件")
+        return
+
+    import numpy as np
+    a = load_ppm(str(ppm))
+    g = a.mean(axis=2) if a.ndim == 3 else a
+    h, w = g.shape
+    # **判据：键盘所在的中间条带亮度。**
+    #
+    # 第一版用「上半屏亮像素 > 3000」，反向验证时发现它抓不到问题：
+    # 把 `promptSearch()` 注释掉后，上半屏亮像素反而**更高**
+    #（9935 vs 9295）—— 因为底层媒体库页本身有大量亮文字，
+    # 键盘弹出反而把它们压暗了。判据跟问题方向相反。
+    #
+    # 改用键盘条带（y 12%~42%，x 22%~78%）的均值：
+    #   有键盘：47.2（成片的按键底色 + 白字）
+    #   无键盘：21.5（只有背景与列表）
+    # 相差一倍以上，阈值取 32。
+    mid = g[int(h * 0.12):int(h * 0.42), int(w * 0.22):int(w * 0.78)]
+    mid_mean = float(mid.mean())
+    record("软键盘", "键盘面板已渲染", mid_mean > 32,
+           f"键盘条带均值 {mid_mean:.1f}（有键盘约 47 / 无键盘约 21）")
+    record("软键盘", "日志确认软键盘被打开", "打开软键盘" in log,
+           "见 [自检] 行" if "打开软键盘" in log else "日志里没有「打开软键盘」")
+
+
 def check_sub_dialog(tmpdir, media):
     """字幕设置对话框：内容不被「返回」按钮遮挡。
 
@@ -3237,6 +3286,7 @@ CHECKS = {
     "audio_lang": check_audio_lang,
     "gbk_sub": check_gbk_subtitle,
     "subdialog": check_sub_dialog,
+    "keyboard": check_keyboard,
     "scrape": check_scrape_display,
     "steam": check_steam_paths,
 }

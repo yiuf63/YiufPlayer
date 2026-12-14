@@ -1329,6 +1329,28 @@ brls::View* FileBrowserActivity::createLibraryView() {
         library_query_ = q;
     }
 
+    // 自检：打开软键盘。
+    //
+    // **这是 Deck Verified 的硬性条件之一**：Valve 要求「任何文本输入
+    // 都必须能纯手柄完成」，所以项目用自研软键盘（EditTextDialog）
+    // 而不是会阻塞的 DesktopImeManager。但**这条路径此前没有任何自动化
+    // 覆盖** —— 只有 `check_no_blocking_ime.py` 静态检查「没有调用
+    // 阻塞 IME」，没人验证过软键盘到底弹不弹得出来。
+    //
+    // 挂上去后用抓帧验证：屏幕中央应出现九宫格键盘（亮像素显著增加）。
+    if (std::getenv("MUVIK_OPEN_KEYBOARD")) {
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        std::thread([this, alive]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            brls::sync([this, alive]() {
+                if (!alive->load()) return;
+                brls::Logger::info("自检：打开软键盘");
+                promptSearch();
+            });
+        }).detach();
+    }
+
     renderLibraryContent();
 
     library_scroller_->registerAction(i18n::tr("library.rescan_btn", "重新扫描"), brls::ControllerButton::BUTTON_Y,
