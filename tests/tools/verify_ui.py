@@ -612,11 +612,19 @@ def check_subtitle(tmpdir, media):
     rc, log, files = grab(
         tmpdir, "sub",
         {"XDG_CONFIG_HOME": sub_cfg,
-         "MUVIK_FRAMEGRAB_START": 300,
+         # **按墙钟时间抓帧，不用 START 帧数。**
+         #
+         # 原来写 START=300（帧）。300 帧在空闲机器上约 250ms，
+         # 但全量跑 148 项时机器负载高，300 帧可能只对应 150ms ——
+         # 字幕还没渲染出来，白像素为 0，偶发误报「底部无字幕」。
+         # 实测全量跑出现过一次 0 白像素，单跑该组 4 项全过（1278 个）。
+         #
+         # AT_MS=4000 是真实毫秒，余量充足（此前字幕组实测 6/6 稳定）。
+         "MUVIK_FRAMEGRAB_AT_MS": 4000,
          # 必须关掉 OSD：判定带 0.60–0.92 同时覆盖了两行按钮，
          # OSD 的白字会盖过字幕白字，导致「关字幕」对照组数值不变。
          "MUVIK_OSD_OFF": "1"},
-        args=[str(media["subtitled"])], start=300)
+        args=[str(media["subtitled"])])
 
     has_auto = "自动选中字幕轨" in log
     record("字幕", "自动选中字幕轨", has_auto,
@@ -1103,6 +1111,45 @@ def check_asan(tmpdir, media):
         # 手势自检会走到「退出清理」，曾在此暴露 DynamicBox 的 use-after-free
         run_asan("手势 + 退出清理", {"MUVIK_GESTURE_TEST": "1"},
                  [str(media["color"])], timeout=120)
+
+
+def check_crashlog(tmpdir, media):
+    """崩溃处理器真的能捕获崩溃并写日志。
+
+    审核清单「崩溃上报」写的是「本地日志 + 崩溃处理器（落盘到配置目录）」——
+    这是**声明**，但此前从没验证过它到底能不能捕获。
+
+    用 `MUVIK_CRASH_TEST=segv` 主动制造一次空指针解引用，
+    然后检查：
+      · 进程确实以信号退出（非 0）
+      · 日志里出现了「崩溃」段落，且写明了信号名
+    """
+    import subprocess as sp
+    section("崩溃日志")
+    for mode, expect in (("segv", "SIGSEGV"), ("abort", "SIGABRT")):
+        cfg = Path(tmpdir) / f"cfg_crash_{mode}"
+        cfg.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        env["XDG_CONFIG_HOME"] = str(cfg)
+        env["MUVIK_CRASH_TEST"] = mode
+        env["MUVIK_WINDOW"] = "1280x720"
+        env.pop("MUVIK_FRAMEGRAB", None)
+        try:
+            p2 = sp.run([str(BIN)], cwd=str(BIN.parent), env=env,
+                        timeout=25, stdin=sp.DEVNULL,
+                        stdout=sp.PIPE, stderr=sp.STDOUT, text=True)
+            rc = p2.returncode
+        except sp.TimeoutExpired:
+            record("崩溃", f"{mode} 能触发崩溃", False, "超时（没有崩溃）")
+            continue
+        record("崩溃", f"{mode} 能触发崩溃", rc != 0,
+               f"退出码 {rc}")
+        logf = cfg / "yiufplayer" / "yiufplayer.log"
+        text = logf.read_text(encoding="utf-8", errors="replace") \
+            if logf.exists() else ""
+        has_marker = "崩溃" in text and expect in text
+        record("崩溃", f"{mode} 的日志写明了 {expect}", has_marker,
+               "" if has_marker else "日志里没有崩溃段落或信号名")
 
 
 def check_filenames(tmpdir, media):
@@ -2705,6 +2752,7 @@ CHECKS = {
     "soak": check_soak,
     "longrun": check_longrun,
     "filenames": check_filenames,
+    "crashlog": check_crashlog,
     "dialog": check_dialog,
     "plugin": check_plugin,
     "player_extras": check_player_extras,

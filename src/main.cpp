@@ -85,6 +85,25 @@ int main(int argc, char* argv[]) {
         brls::Logger::info("日志文件: {}", log_path);
     }
 
+    // 测试钩子：MOUNT 崩溃验证。
+    //
+    // 审核清单里「崩溃上报：本地日志 + 崩溃处理器」是**声明**，
+    // 但从来没人验证过它真的能捕获。这里主动制造一次段错误，
+    // 由外部检查崩溃日志是否写出来了。
+    //
+    // 用 `MUVIK_CRASH_TEST=segv` 触发；值为 `abort` 时触发 SIGABRT。
+    // 只在设置了环境变量时生效，正常启动完全不受影响。
+    if (const char* crash_mode = std::getenv("MUVIK_CRASH_TEST")) {
+        brls::Logger::warning("[TEST] 即将主动触发崩溃: {}", crash_mode);
+        if (std::string(crash_mode) == "abort") {
+            std::abort();
+        } else {
+            // 故意解引用空指针
+            volatile int* p_null = nullptr;
+            *p_null = 42;
+        }
+    }
+
     // 0.1 定位资源目录。
     //    borealis 把资源路径编译进二进制且为相对路径，因此必须把工作目录
     //    切到资源目录的父目录，否则从桌面启动器 / Flatpak 启动时
