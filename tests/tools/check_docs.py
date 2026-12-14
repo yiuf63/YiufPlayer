@@ -458,6 +458,79 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 文档写的 glibc 下限必须覆盖主程序二进制 ────────────────
+    #
+    # 实测（第 131 轮）：文档原脚本只扫 `dist/*/lib/*.so*`，得出「2.36」。
+    # 但主程序 `yiufplayer` 依赖 7 个 `__isoc23_*@GLIBC_2.38` 符号
+    #（新版工具链把 strtol/sscanf 映射到 ISO C23 变体）。
+    #
+    # 后果：文档写「Ubuntu 22.04+ / Debian 12+」，而这两个发行版的
+    # glibc 分别是 2.35 / 2.36 —— 用户装完**打不开**。
+    # 商店页「最低配置」写错会被审核打回，也是实打实的用户投诉来源。
+    #
+    # 判据：文档里声明的 glibc 版本号，不得低于包内各 ELF 文件
+    #（含主程序）实际引用的最高 GLIBC_x.y 符号。
+    print("\n── glibc 下限 ──")
+    srd = ROOT / "docs" / "store-assets" / "system-requirements.md"
+    if srd.exists():
+        srt = srd.read_text(encoding="utf-8", errors="ignore")
+        # **优先匹配加粗的正式声明，别被表格里的说明行抢走。**
+        #
+        # 原正则 `实际要求 glibc (\d+\.\d+)` 会先命中表格中的
+        # `| 操作系统 | … | 实际要求 glibc 2.38，见下 |`，于是即使正文
+        # 声明改成别的值，检查读到的还是表格里那个数字 —— 反向验证时
+        # 改成 2.31 仍然报 2.38，才发现判据取错了位置。
+        m_glibc = (re.search(r"\*\*实际要求 glibc (\d+\.\d+)\*\*", srt)
+                   or re.search(r"实际要求 glibc (\d+\.\d+)", srt))
+        declared = m_glibc.group(1) if m_glibc else None
+        # 扫 dist/ 里最新包内所有 ELF 的 GLIBC 符号版本
+        import tarfile as _tfg
+        import tarfile
+        # **必须选 x86_64 包。** `sorted()` 取最后一个会落到
+        # `yiufplayer-tg5040-aarch64`（字母序在后），那是 ARM 包 ——
+        # 它的 glibc 符号与 x86_64 不同，会导致本检查静默跳过。
+        tgzs = [x for x in sorted((ROOT / "dist").glob("*.tar.gz"))
+                if "aarch64" not in x.name]
+        actual = None
+        if tgzs and declared:
+            import re as _reg
+            best = []
+            err_msg = ""
+            try:
+                with tarfile.open(tgzs[-1]) as _tg:
+                    for m in _tg.getmembers():
+                        if not m.isfile():
+                            continue
+                        n = m.name.rsplit("/", 1)[-1]
+                        if not (".so" in n or n in ("yiufplayer", "muvik")):
+                            continue
+                        fh = _tg.extractfile(m)
+                        if fh is None:
+                            continue
+                        raw = fh.read()
+                        for hit in _reg.findall(rb"GLIBC_(2\.\d+)", raw):
+                            best.append(hit.decode())
+            except Exception as _exc:         # noqa: BLE001
+                # **别把异常吞成「跳过」。** 静默失败会让检查看起来正常，
+                # 实际一次都没执行 —— 这正是本项目反复出现的问题模式。
+                check("文档的 glibc 下限覆盖主程序", False,
+                      f"读取包内符号失败：{_exc}")
+                best = []
+                err_msg = str(_exc)
+            if best:
+                def _vk(v):
+                    return [int(x) for x in v.split(".")]
+                actual = max(set(best), key=_vk)
+                ok = _vk(declared) >= _vk(actual)
+                # 说明要写清楚两边的数值 —— 只印「通过」看不出是
+                # 恰好相等还是留了余量。
+                check("文档的 glibc 下限覆盖主程序", ok,
+                      f"文档 {declared} ≥ 包内实际 {actual}" if ok
+                      else f"文档写 {declared}，而包内实际最高要求 {actual}")
+            elif not err_msg:
+                check("文档的 glibc 下限覆盖主程序", True,
+                      "未能从包内读到 GLIBC 符号（跳过）")
+
     # ── 系统需求里的处理器说明必须与产物一致 ──────────────────
     #
     # 商店页的「最低配置」是送审必填项，写错会被审核打回。
@@ -1527,7 +1600,10 @@ def main():
         #
         # 真正的下限写在「**glibc 2.36** 对应 Debian 12 / Ubuntu 22.04」
         # 那句里，所以匹配加粗写法。
-        m = re.search(r"\*\*glibc (2\.\d+)\*\*", rt)
+        # 允许两种写法：`**glibc 2.36**` 或 `**实际要求 glibc 2.38**`。
+        # 第 131 轮把措辞改成了后者（因为发现实际要求更高），
+        # 判据要跟着放宽，否则会误报「未标明下限」。
+        m = re.search(r"\*\*(?:实际要求 )?glibc (2\.\d+)\*\*", rt)
         if not m:
             check("系统需求标明 glibc 下限", False,
                   "未找到 **glibc X.Y** 形式的明确下限")

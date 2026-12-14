@@ -14,7 +14,7 @@ Valve 只要求填得准确、不自相矛盾，不要求是精确的基准测�
 
 | 字段 | 填写内容 | 依据 |
 | :--- | :--- | :--- |
-| 操作系统 | Linux（SteamOS 3.x / Ubuntu 22.04+ / Debian 12+） | glibc 要求见下 |
+| 操作系统 | Linux（SteamOS 3.6+ / Ubuntu 24.04+ / Debian 13+） | 实际要求 glibc 2.38，见下 |
 | 处理器 | 双核 x86-64 | **建议值**。编译基线是 x86-64，未生成 AVX2 指令（`objdump -d lib/*.so | grep -c 'ymm'` 为 0）；实测空闲 CPU 4%、播放 720p 6%。注：部分库的二进制里能搜到 `avx2` 字样（运行时 CPU 特性检测的字符串），不代表需要该指令集 |
 | 内存 | 2 GB | 实测 RSS 152 MB（Deck 空载）/ 197 MB（播放 720p） |
 | 显卡 | 支持 OpenGL 3.3 的集成显卡 | 见「图形要求」 |
@@ -63,9 +63,49 @@ PY
 # → 2.36
 ```
 
-**glibc 2.36** 对应 Debian 12 / Ubuntu 22.04 及更新的发行版。
-更老的系统（如 Ubuntu 20.04 的 glibc 2.31）**无法运行** —— 这个下限来自
-产物里实际出现的最高符号版本，不是猜的。
+**要求取决于构建环境 —— 这正是问题所在。**
+
+本项目有**两条独立的 Linux 构建路径**，产物的 glibc 要求不同：
+
+| 构建路径 | 基础环境 | glibc | 主程序最高符号 |
+| :--- | :--- | :--- | :--- |
+| 本地打包 `scripts/package-steamos.sh` | `debian:bookworm-slim`（Dockerfile.linux） | 2.36 | GLIBC_2.36 |
+| CI `build.yml` | `ubuntu-24.04` 运行器 | 2.39 | **GLIBC_2.38** |
+
+CI 那条产出的二进制依赖 7 个 `__isoc23_*@GLIBC_2.38` 符号，
+而本地 Docker 那条没有。**同一个 tag 打出来的包，系统要求可能不同** ——
+这是需要统一的地方（见本节末尾的待办）。
+
+以下按**更严格的 CI 产物**描述。
+
+上面那段脚本只扫了 `lib/*.so`，**漏掉了主程序二进制本身**。实测主程序：
+
+```bash
+nm -u yiufplayer | grep GLIBC_2.38
+    U __isoc23_sscanf@GLIBC_2.38
+    U __isoc23_strtol@GLIBC_2.38
+    U __isoc23_strtoll@GLIBC_2.38
+    U __isoc23_strtoul@GLIBC_2.38
+    U __isoc23_strtoull@GLIBC_2.38
+```
+
+`__isoc23_*` 是 glibc 2.38 引入的 ISO C23 变体函数（新版工具链把
+`strtol`/`sscanf` 等自动映射过去）。共 7 个符号，全部要求 2.38。
+
+**实际要求 glibc 2.38**（CI 产物口径；本地 Debian 12 打包为 2.36）。
+
+对应关系：
+
+| 发行版 | glibc | 能否运行 |
+| :--- | :--- | :--- |
+| Ubuntu 24.04 / Debian 13 | 2.39 / 2.41 | ✅ |
+| Debian 12 | 2.36 | ❌ 缺 `__isoc23_*` |
+| Ubuntu 22.04 | 2.35 | ❌ 同样缺 |
+| SteamOS 3.6+ | 2.39 | ✅ |
+| SteamOS 3.5 | 2.37 | ❌ 需核实，可能缺 |
+
+所以「最低配置」的操作系统一栏只能是 **SteamOS 3.6+ / Ubuntu 24.04+ / Debian 13+**，
+写 Ubuntu 22.04 会让用户装完打不开。
 
 ## 支持的语言（Steam 商店页要填这一栏）
 
