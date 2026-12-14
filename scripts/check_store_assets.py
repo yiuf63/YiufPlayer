@@ -40,6 +40,18 @@ NEEDS_NAME = {"header-capsule.png", "small-capsule.png", "main-capsule.png",
 # 库标志按规范只放标志
 LOGO_ONLY = {"library-logo.png"}
 
+# **必须带透明通道的图。**
+#
+# Valve 库徽标规范原文（Steamworks「库资产」）：
+#   「此图片应仅包含游戏的徽标文字……并应使用透明背景。」
+#   「PNG 图片应具有透明背景。」
+#
+# 实测（第 111 轮）：`library-logo.png` 原本是 **RGB 模式**，
+# 深蓝色渐变背景被烤进图里。它会被叠加在库主页图片上，
+# 那块背景会显示成一个突兀的深色方块。
+# 而当时的检查只验尺寸与「内容只有标志」，**完全没看 alpha 通道**。
+NEEDS_ALPHA = {"library-logo.png"}
+
 MIN_SHOTS = 5
 SHOT_SIZE = (1920, 1080)
 
@@ -170,10 +182,35 @@ def main():
         print(f" ✗ 只有 {len(shots)} 张，Valve 要求至少 {MIN_SHOTS} 张")
         ok = False
     hashes = {}
+    # 透明通道检查（库徽标）
+    for name in NEEDS_ALPHA:
+        fp2 = CAPS / name
+        if not fp2.exists():
+            continue
+        im2 = Image.open(fp2)
+        if im2.mode not in ("RGBA", "LA"):
+            print(f" ✗ {name:26s} 模式是 {im2.mode}，"
+                  f"Valve 要求透明背景的 PNG（RGBA）")
+            ok = False
+            continue
+        alpha = np.asarray(im2.getchannel("A"))
+        transparent_ratio = float((alpha == 0).mean())
+        # 大部分区域应当是透明的（徽标只占一小块）
+        if transparent_ratio < 0.3:
+            print(f" ✗ {name:26s} 透明像素仅 "
+                  f"{transparent_ratio * 100:.1f}%，背景没去掉")
+            ok = False
+        else:
+            print(f" ✓ {name:26s} RGBA，透明区域 "
+                  f"{transparent_ratio * 100:.1f}%")
+
     for p in shots:
         im = Image.open(p)
-        if im.size != SHOT_SIZE:
-            print(f" ✗ {p.name:26s} {im.size} → 应为 1920x1080")
+        # Valve 接受 1920×1080 **或** 3840×2160（4K）。
+        # 原来写死 1920×1080，会把合法的 4K 截图判成错误 ——
+        # 那会逼着人把好素材降采样，没必要。
+        if im.size not in (SHOT_SIZE, (3840, 2160)):
+            print(f" ✗ {p.name:26s} {im.size} → 应为 1920x1080 或 3840x2160")
             ok = False
             continue
         a = np.asarray(im.convert("RGB"))

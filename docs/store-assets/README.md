@@ -87,7 +87,7 @@ python3 scripts/gen_store_assets.py    # 输出到 docs/store-assets/capsules/
 | `capsules/page-background.png` | 1438×810 | 商店页背景 |
 | `capsules/library-capsule.png` | 600×900 | 库视图竖图 |
 | `capsules/library-hero.png` | 3840×1240 | 库视图横幅 |
-| `capsules/library-logo.png` | 1280×720 | 库视图标志 |
+| `capsules/library-logo.png` | 1280×720 | 库视图标志。**必须是透明背景的 RGBA**（Valve 规范原文：「PNG 图片应具有透明背景」）—— 它会被叠加在库主页图片上，不透明会产生明显色块 |
 
 Valve 要求：「宣传图需包含清楚易读的产品名称或标志」。全部包含。
 
