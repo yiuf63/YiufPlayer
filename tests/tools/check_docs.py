@@ -395,6 +395,67 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_readme_ime_claim():
+    """README 不得声称走 Steam 原生软键盘。
+
+    实测（第 160 轮）：README / README_zh 都写着
+
+        Native SteamOS Virtual Keyboard: ... invokes Steam Deck's official
+        on-screen keyboard (`steam://open/keyboard?Mode=0`).
+
+    但代码里**没有**这条路径 —— 项目用的是内置的 borealis
+    `EditTextDialog`（`src/view/virtual_keyboard.cpp`），
+    刻意不经过 IME（桌面 IME 在游戏模式下会阻塞在 `std::getline`）。
+
+    `steam://open/keyboard` 确实存在于 borealis 的 `GLFWImeManager`，
+    但那条路我们没走。声称「调用了它」属于功能描述与实现不符。
+
+    判据：README 中若出现 `steam://open/keyboard`，必须同时写明
+    「不使用/不依赖」（即它只出现在澄清说明里，不是功能声明）。
+    """
+    # README 与 docs/ 都要查（`STEAM-CONTROLLER.md` 里也有一份同样的
+    # 错误声明，第 160 轮一并修掉）。
+    targets = [ROOT / "README.md", ROOT / "README_zh.md"] + \
+        sorted((ROOT / "docs").rglob("*.md"))
+    for readme in targets:
+        if not readme.exists():
+            continue
+        txt = readme.read_text(encoding="utf-8", errors="ignore")
+        # 「历史记录」类文档（如本检查自身的说明）不参与判定
+        if readme.name == "STEAM-RELEASE-REQUIREMENTS.md":
+            continue
+        if "steam://open/keyboard" not in txt:
+            check(f"{readme.name} 未声称走 Steam 原生键盘", True,
+                  "未提及该路径")
+            continue
+        # 只允许「澄清性」提及：同一行或相邻行要有「不依赖/does not」等否定
+        # **按句子判断，不按行。**
+        #
+        # 走的三版：
+        #   1. 上下文 ±2 行 → 插入伪造的「声称」行后仍通过
+        #      （旁边的更正段落里有 "does not depend"）
+        #   2. 只看同一行 → 中文在行尾换行，把「此前声称」和路径拆到两行，
+        #      于是更正说明本身被误报
+        #   3. **按句子**（拼回换行、按句末标点切）：一句里既有路径、
+        #      又有「此前声称 / 旧版 / Earlier versions」等更正标记 = 说明；
+        #      否则 = 声称，报错。
+        negations = ("不依赖", "不走", "does not", "not depend",
+                     "Earlier versions", "旧版 README", "已更正",
+                     "Claim corrected", "此前声称", "更正",
+                     "代码里没有", "没有这个实现", "no such implementation",
+                     "不再", "已移除")
+        flattened = " ".join(txt.splitlines())
+        bad_sents = []
+        for sent in re.split(r"(?<=[。！？.!?])\s+", flattened):
+            if "steam://open/keyboard" not in sent:
+                continue
+            if not any(w in sent for w in negations):
+                bad_sents.append(sent.strip()[:80])
+        check(f"{readme.name} 未声称走 Steam 原生键盘", not bad_sents,
+              f"仍在声称：{bad_sents[:2]}" if bad_sents
+              else "提及处均为澄清说明")
+
+
 def check_env_vars(doc_text, src_text):
     """文档提到的每个 MUVIK_* 环境变量都必须被代码读取。"""
     doc_vars = set(re.findall(r"MUVIK_[A-Z_]+", doc_text))
@@ -455,6 +516,7 @@ def main():
     check_env_vars(doc_text, src_text)
     check_doc_scripts(doc_text)
     check_readme_numbers(src_text)
+    check_readme_ime_claim()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

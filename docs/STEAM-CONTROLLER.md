@@ -60,8 +60,16 @@
      - `LB / RB`：左/右移动文本光标；
      - `START 键 (☰) / 点击「完成」`：确认并提交输入。
    - **全输入设备融合**：即使在手柄虚拟键盘开启状态下，若外接了物理键盘打字或触控点击屏幕，亦能同步生效，互不冲突。
-2. **Steam OSK（Steam 屏幕键盘）自动唤起**：
-   - 在 Linux / SteamOS / Steam Deck 环境下，`steam_deck.cpp` 会自适应探测 `$HOME/.steam/steam.pipe`、`$HOME/.local/share/Steam/steam.pipe` 与 `/tmp/steam.pipe`，自动下发 `steam://open/keyboard?Mode=0` 指令，双重保障用户能随心打字。
+2. **软键盘不经过 Steam OSK**：
+   - **更正（2026-12-15）**：本文档此前声称会通过 `steam.pipe` 下发
+     `steam://open/keyboard?Mode=0` 唤起 Steam 屏幕键盘。
+     **代码里没有这个实现** —— `src/` 与 `include/` 中不存在
+     `steam.pipe` 探测，也没有任何 `steam://` 调用。
+   - 实际用的是内置的 borealis `EditTextDialog`（见
+     `src/view/virtual_keyboard.cpp`），刻意**不走** IME 路径：
+     桌面 IME 的 `openForText` 在游戏模式下会阻塞在 `std::getline(std::cin)`。
+   - 键盘本身在任何平台行为一致（B 取消 / X 退格 / Y 空格 / LB·RB 移光标 /
+     START 提交），不依赖 Steam 客户端。
 
 ### 2.2 21 个全功能播放控制器按键映射
 

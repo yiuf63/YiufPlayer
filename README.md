@@ -34,7 +34,9 @@ On gaming handhelds like **Steam Deck**, **ROG Ally**, **Legion Go**, or on livi
 ### 🎮 Gamepad & Handheld First
 * **Full Controller Navigation**: Automatic focus traversal for D-Pad, dual analog sticks, ABXY buttons, shoulder bumpers, and analog triggers (LT / RT).
 * **Adaptive Button Glyphs**: Automatically switches on-screen button prompts between **Xbox / Steam Deck**, **PlayStation**, and **Nintendo Switch** icon styles.
-* **Native SteamOS Virtual Keyboard**: Pressing A on input fields invokes Steam Deck's official on-screen keyboard (`steam://open/keyboard?Mode=0`).
+* **Built-in Gamepad Virtual Keyboard**: pressing A on any text field opens our on-screen keyboard (borealis `EditTextDialog`) — B cancel, X backspace, Y space, LB/RB move cursor, START submit, three layouts (letters / capitals / symbols). Works identically on every platform; **does not depend on Steam's `steam://open/keyboard`**. 
+  
+  > Earlier versions of this README claimed we invoked SteamOS's native keyboard via `steam://open/keyboard?Mode=0`. That call lives in borealis's `GLFWImeManager`, which we deliberately do **not** route through (desktop IME blocks on `std::getline(std::cin)` in Game Mode). Claim corrected.
 
 ### 👆 Touch & Gesture Controls
 * **Double Tap Screen**: Play / Pause toggle.
