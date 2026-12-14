@@ -102,6 +102,14 @@ ln -sf yiufplayer "$STAGE/muvik"
 cp -R resources "$STAGE/"
 # 去掉不需要进发布包的东西（romfs 是编译期用的中间产物）
 rm -rf "$STAGE/resources/romfs"
+# **开发辅助文件不该进产物。**
+#
+# 实测（第 167 轮）：`resources/.gitignore` 被打进了发布包 ——
+# 一个 39 字节的 git 忽略规则（列了两个用户自定义字体名）。
+# 用户看到包里有 `.gitignore` 会困惑，也说明打包是「整目录照搬」。
+# 注意：font/ 下的 LICENSE*.txt / README-FONTS.md 是**许可要求**，
+# 必须保留；这里只清掉 dotfile。
+find "$STAGE/resources" -name ".gitignore" -delete 2>/dev/null || true
 
 # ── 许可证：GPL-3.0 §6 的硬性要求 ──
 #

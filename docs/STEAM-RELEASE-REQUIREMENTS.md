@@ -411,11 +411,16 @@ steamcmd +login <账号> +run_build steampipe/scripts/app_build.vdf +quit
 ### 当前 depot 构成
 
 ```
-lib/             356 个文件   212.8 MB
-resources/        80 个文件    18.0 MB
-yiufplayer                      7.3 MB
-run.sh                           ~0 MB
+lib/             356 项（184 个文件 + 172 个符号链接）  213 MB
+resources/        60 个文件                             0.6 MB
+yiufplayer                                              7.6 MB
+run.sh                                                   ~0 MB
 ```
+
+> 第 167 轮重新实测：此前写「resources/ 80 个文件 18.0 MB」
+> 「yiufplayer 7.3 MB」，与当前包不符（可能混入了 romfs 或旧构建）。
+> `lib/` 的 356 是 `ls` 计数 —— 里面 172 个是指向同名实体的符号链接，
+> 拆开写更准确。
 
 总计约 238 MB。Steam 对 depot 无体积上限，这个量级正常
 （Steam Linux Runtime 提供 glibc/ALSA/Vulkan，但**不含 libmpv 与 FFmpeg**，

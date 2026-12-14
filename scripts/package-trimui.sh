@@ -73,6 +73,8 @@ ln -sf yiufplayer "$STAGE/muvik"
 
 cp -R resources "$STAGE/"
 rm -rf "$STAGE/resources/romfs"
+# 同 package-steamos.sh：开发辅助的 dotfile 不进产物
+find "$STAGE/resources" -name ".gitignore" -delete 2>/dev/null || true
 
 # lib：aarch64 的运行库
 #

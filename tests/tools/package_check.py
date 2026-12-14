@@ -479,6 +479,20 @@ def main():
         record(f"{stem} 无示例/中间产物", not bad,
                f"{len(bad)} 个: {bad[0].split('/')[-1]}" if bad else "")
 
+        # **开发辅助的 dotfile 也不该进产物。**
+        #
+        # 实测（第 167 轮）：`resources/.gitignore`（39 字节，内容是
+        # 两个用户自定义字体名的忽略规则）被打进了发布包 ——
+        # 因为打包脚本 `cp -R resources` 整目录照搬。
+        # 用户看到包里有 .gitignore 会困惑；这也不是运行时需要的东西。
+        # （`resources/font/LICENSE*.txt` 是许可要求，必须保留，不算 dotfile。）
+        dots = [n for n in names
+                if "/." in n and not n.endswith("/.DS_Store")]
+        dots = [n for n in dots if not any(x in n for x in
+                                           (".DS_Store", "/._"))]
+        record(f"{stem} 无开发用 dotfile", not dots,
+               f"发现 {len(dots)} 个: {dots[0].split('/')[-1]}" if dots else "")
+
         tf.close()
 
     print("\n" + "─" * 56)
