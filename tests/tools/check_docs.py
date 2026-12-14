@@ -395,6 +395,35 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_font_size_claims():
+    """文档不得把「字幕字号按屏高 5.5%」写成「界面字号」。
+
+    实测（第 165 轮）：`STEAM-RELEASE-REQUIREMENTS.md` 的「显示」一节写
+
+        字号按屏高比例计算（5.5%），最小 18px，掌机距离可读
+
+    但 5.5% / 18px 是**字幕字号**（`subtitle_style.cpp` 的
+    `computeFontSize`，clamp 18~96）；**界面字号**是固定的
+    `caption() = 12.5px × scale()`（`include/ui/design.hpp`）。
+    两处还说「最小字号 12.5px」，与「最小 18px」自相矛盾。
+
+    判据：文档中若出现「屏高 5.5% / 5.5%」必须与「字幕」同处一句。
+    """
+    doc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if not doc.exists():
+        return
+    txt = doc.read_text(encoding="utf-8", errors="ignore")
+    flat = " ".join(txt.splitlines())
+    bad = []
+    for sent in re.split(r"(?<=[。！？.!?])\s+", flat):
+        if "5.5%" not in sent and "屏高比例" not in sent:
+            continue
+        if "字幕" not in sent:
+            bad.append(sent.strip()[:70])
+    check("字幕字号没有被写成界面字号", not bad,
+          f"混淆：{bad[:2]}" if bad else "5.5% 均用于字幕")
+
+
 def check_no_hardcoded_check_counts():
     """文档里不得写死「N 项检查 / N 套测试」这类会过期的数字。
 
@@ -720,6 +749,7 @@ def main():
     check_review_timing_claims()
     check_content_survey_sections()
     check_no_hardcoded_check_counts()
+    check_font_size_claims()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
