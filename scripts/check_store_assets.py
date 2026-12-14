@@ -351,6 +351,39 @@ def main():
                 print(f" {'✓' if good else '✗'} {label:22s} {detail}")
                 if not good:
                     ok = False
+
+            # **转场中点必须是黑的（fadeblack），不能重影。**
+            #
+            # 实测（第 158 轮）：用 `xfade=transition=fade`（交叉溶解）时，
+            # 两张文字密集的界面在中间帧同时以 ~50% 叠加 —— 第 8 秒
+            # 抓帧能看到「历史页」与「设置页」叠在一起，字全糊了。
+            # 改成 `fadeblack` 后中间帧是纯黑。
+            #
+            # 判据：11 个转场中点抽帧，亮像素应为 0（允许少量残影）。
+            if "✓" and dur > 5:
+                import tempfile as _tf
+                with _tf.TemporaryDirectory() as _td:
+                    worst = 0
+                    for k in range(1, 12):
+                        mid = k * (3.0 - 0.4) + 0.2
+                        if mid >= dur:
+                            continue
+                        fr = Path(_td) / f"mid{k}.png"
+                        _sp.run(["ffmpeg", "-y", "-loglevel", "error",
+                                 "-ss", f"{mid:.2f}", "-i", str(trailer),
+                                 "-frames:v", "1", str(fr)],
+                                stdin=_sp.DEVNULL)
+                        if fr.exists():
+                            import numpy as _np2
+                            from PIL import Image as _Im2
+                            _a = _np2.asarray(
+                                _Im2.open(fr).convert("L"), dtype=float)
+                            worst = max(worst, int((_a > 100).sum()))
+                    good_t = worst == 0
+                    print(f" {'✓' if good_t else '✗'} {'转场无重影（fadeblack）':22s} "
+                          f"最亮中点帧亮像素 {worst}")
+                    if not good_t:
+                        ok = False
         except Exception as exc:              # noqa: BLE001
             ok = False
             print(f" ✗ 宣传片信息解析失败：{exc}")

@@ -133,7 +133,16 @@ def main():
     for k in range(1, len(segs)):
         nxt = f"[v{k}]"
         offset = k * (SEG_SECONDS - XFADE_SECONDS)
-        filt.append(f"{cur}[{k}:v]xfade=transition=fade:"
+        # **转场用 fadeblack，不用 crossfade。**
+        #
+        # 实测（第 158 轮）：`xfade=transition=fade` 是交叉溶解 ——
+        # 两张**文字密集的界面**在中间帧同时以 ~50% 叠加，看起来像
+        # 重影（历史页的列表与设置页的列表叠在一起，字全糊了）。
+        # 第 8 秒抓帧时特别明显。
+        #
+        # `fadeblack` 先淡出到黑再淡入，中间帧是纯黑，干净利落；
+        # 对 UI 截图这类满屏文字的画面比交叉溶解合适得多。
+        filt.append(f"{cur}[{k}:v]xfade=transition=fadeblack:"
                     f"duration={XFADE_SECONDS}:offset={offset:.2f}{nxt}")
         cur = nxt
     filter_complex = ";".join(filt)
