@@ -178,6 +178,12 @@ jobs:
           cp build-macos/yiufplayer pkg/yiufplayer-macos-arm64/
           cp -r resources pkg/yiufplayer-macos-arm64/
           cp README.md LICENSE THIRD-PARTY-NOTICES.md pkg/yiufplayer-macos-arm64/
+          # 第三方组件许可证也必须随附（与 Linux/TrimUI 包同一套要求）。
+          # 实测（第 144 轮）：这里原来漏了 licenses/ ——
+          # THIRD-PARTY-NOTICES.md 引用的 4 个许可文件不在包内。
+          if [ -d licenses ]; then
+            cp -R licenses pkg/yiufplayer-macos-arm64/
+          fi
           cd pkg
           zip -r ../yiufplayer-macos-arm64.zip yiufplayer-macos-arm64
 
@@ -326,6 +332,33 @@ jobs:
           # 包时犯的是同一个错误。
           cp scripts/trimui-launch.sh package/YiufPlayer/launch.sh
           chmod +x package/YiufPlayer/launch.sh package/YiufPlayer/yiufplayer package/YiufPlayer/muvik
+
+          # **GPL-3.0 要求分发二进制时随附许可证与源码获取方式。**
+          #
+          # 实测（第 144 轮）：CI 的 TrimUI 打包**只有二进制 + resources + lib**，
+          # 没有 LICENSE、THIRD-PARTY-NOTICES.md、licenses/，也没有 README ——
+          # 而本地 `scripts/package-trimui.sh` 打出的包这三样都有。
+          # 这是合规缺口，也是 Store 审核会看的项。
+          cp LICENSE THIRD-PARTY-NOTICES.md package/YiufPlayer/
+          if [ -d licenses ]; then
+            cp -R licenses package/YiufPlayer/
+          fi
+          # README 文本**必须与本地 package-trimui.sh 生成的一致**。
+          # 本地脚本里是 `cat >> "$STAGE/README.txt"` 追加这段，
+          # 内容如下（已验证本地包里的 README 就是这一段）。
+          cat > package/YiufPlayer/README.txt << 'READMEEOF'
+
+## 许可证与源码
+
+本程序以 GNU General Public License v3.0 分发，全文见随包的 `LICENSE`。
+第三方组件（libmpv / FFmpeg / borealis / curl / QuickJS 等）的许可证
+见 `licenses/` 目录与 `THIRD-PARTY-NOTICES.md`。
+
+**完整源码**（GPL-3.0 §6 要求能取得对应源码）：
+
+    https://github.com/yiuf63/YiufPlayer
+READMEEOF
+
           cd package && tar -czf ../yiufplayer-tg5040-aarch64.tar.gz YiufPlayer
       - name: 上传 TrimUI 产物
         uses: actions/upload-artifact@v4

@@ -567,6 +567,44 @@ def main():
         check("选定的商店分类在官方允许范围内", in_list,
               "" if in_list else f"{chosen} 不在官方列表里")
 
+    # ── CI 打的 TrimUI 包也必须带许可证 ────────────────────────
+    #
+    # 实测（第 144 轮）：CI 的 TrimUI 打包（release.yml 内联）只产出了
+    # 二进制 + resources + lib，**没有 LICENSE / THIRD-PARTY-NOTICES.md /
+    # licenses/ / README**；而本地 `scripts/package-trimui.sh` 打的包都有。
+    #
+    # GPL-3.0 §6 要求分发二进制时随附许可证全文与源码获取方式；
+    # Store 审核也会核对。CI 若将来用于发版，这个包就是不合规的。
+    #
+    # 判据：release.yml 的 TrimUI 打包步骤里，必须出现
+    # `cp LICENSE`、`cp -R licenses`、以及含源码链接的 README。
+    print("\n── CI 产物合规 ──")
+    rel3 = ROOT / ".github" / "workflows" / "release.yml"
+    if rel3.exists():
+        r3 = rel3.read_text(encoding="utf-8", errors="ignore")
+        # 只看 TrimUI 那一段（从 build-trimui 起）
+        idx = r3.find("build-trimui:")
+        seg = r3[idx:] if idx > 0 else r3
+        for label, pat in (
+                ("LICENSE", "cp LICENSE"),
+                ("THIRD-PARTY-NOTICES.md", "THIRD-PARTY-NOTICES.md"),
+                ("licenses/", "cp -R licenses"),
+                ("源码链接", "https://github.com/yiuf63/YiufPlayer")):
+            check(f"CI TrimUI 包装入 {label}", pat in seg,
+                  "" if pat in seg
+                  else f"release.yml 的 TrimUI 打包没有 {label}")
+        # macOS 包同样要带齐（实测原来也漏了 licenses/）
+        m_idx = r3.find("打包 macOS 发行包")
+        m_seg = r3[m_idx:m_idx + 1200] if m_idx > 0 else ""
+        if m_seg:
+            for label, pat in (
+                    ("LICENSE", "LICENSE"),
+                    ("THIRD-PARTY-NOTICES.md", "THIRD-PARTY-NOTICES.md"),
+                    ("licenses/", "cp -R licenses")):
+                check(f"CI macOS 包装入 {label}", pat in m_seg,
+                      "" if pat in m_seg
+                      else f"release.yml 的 macOS 打包没有 {label}")
+
     # ── workflow 里不得有重复的 step ────────────────────────────
     #
     # 实测（第 143 轮）：`release.yml` 的 `publish-release` 里
