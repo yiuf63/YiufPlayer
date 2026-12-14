@@ -295,6 +295,10 @@ private:
     // 有就直接调系统背光，没有才退回「叠一层黑色蒙层」的模拟。
     bool backlight_capable_ = false;
     double playback_speed_ = 1.0;
+    // 音轨是否来自「历史记录里的用户选择」。
+    // 为 true 时必须尊重它；为 false 时按语言偏好自动选（中文优先）。
+    bool audio_pref_from_history_ = false;
+
     AspectRatioMode aspect_mode_ = AspectRatioMode::Auto;
     bool touch_locked_ = false;
     std::chrono::steady_clock::time_point last_a_press_time_{}; // 用于手柄双击 A 快速解锁

@@ -1779,6 +1779,17 @@ void MPVPlayerView::initMPV() {
     mpv_set_option_string(mpv_, "sub-auto", "fuzzy");
     mpv_set_option_string(mpv_, "sub-file-paths", "sub:subs:subtitles:字幕:Sub:Subs:Subtitles");
 
+    // **音轨 / 字幕的语言偏好。**
+    //
+    // 不设这两个选项时 mpv 按**轨道顺序**选第一条。实测双轨文件
+    //（`eng` 在前、`chi` 在后）默认选中 #1 = 英语 —— 中文用户打开
+    // 中英双语的片子，默认听到英语配音，得每次手动切。
+    //
+    // 顺序：中文优先，英文兜底，最后任意。
+    // 用户仍可在播放页按 X / Y 手动切换（历史记录会记住选择）。
+    mpv_set_option_string(mpv_, "alang", "chi,zh,zho,cmn,yue,eng,en");
+    mpv_set_option_string(mpv_, "slang", "chi,zh,zho,cmn,yue,eng,en,und");
+
     // 字幕字体。
     //
     // 这里的坑（Android 实测）：界面文字走 borealis 的 romfs（资源**编译进**
@@ -2068,11 +2079,13 @@ void MPVPlayerView::openFile(const std::string& path, const std::string& title, 
     if (PlaybackHistory::getInstance().getRecord(path, rec)) {
         selected_sid_ = rec.sid;
         selected_aid_ = rec.aid;
+        audio_pref_from_history_ = true;   // 用户选过，必须尊重
         brls::Logger::info("MPVPlayerView: 恢复轨道 sid={} aid={}",
                            selected_sid_, selected_aid_);
     } else {
         selected_sid_ = 1;   // 默认：启用字幕（取第一条）
         selected_aid_ = 1;
+        audio_pref_from_history_ = false;  // 没选过 → 可按语言偏好自动选
     }
 
     pending_resume_position_ = resume_position;
@@ -3062,13 +3075,44 @@ void MPVPlayerView::checkMPVEvents() {
                 }
             } else if (selected_aid_ > 0) {
                 auto audios = getTracks("audio");
+                // **没有历史记录时，按语言偏好选轨，而不是固定选 #1。**
+                //
+                // 实测（117 轮）：双轨文件 `eng` 在前、`chi` 在后时，
+                // 原来固定选 #1 = 英语 —— 中文用户打开中英双语影片
+                // 默认听到英语配音，每次都要手动切。
+                //
+                // 只设 mpv 的 `alang` 不够：这里会显式调用 selectTrack()，
+                // 直接覆盖 mpv 的自动选择。
+                int want = selected_aid_;
+                if (audios.size() > 1 && selected_aid_ == 1
+                        && !audio_pref_from_history_) {
+                    static const char* kPref[] = {"chi", "zh", "zho",
+                                                  "cmn", "yue"};
+                    for (const auto& t : audios) {
+                        for (const char* p : kPref) {
+                            if (t.lang.rfind(p, 0) == 0) {
+                                want = t.id;
+                                break;
+                            }
+                        }
+                        if (want != selected_aid_) break;
+                    }
+                }
                 bool found = false;
                 for (const auto& t : audios) {
-                    if (t.id == selected_aid_) { found = true; break; }
+                    if (t.id == want) { found = true; break; }
                 }
                 if (found) {
-                    selectTrack("audio", selected_aid_, false);
-                    brls::Logger::info("MPVPlayerView: 自动恢复音轨 #{}", selected_aid_);
+                    // **必须在 selectTrack 之前比较。**
+                    // selectTrack() 会把 selected_aid_ 改成 track_id
+                    //（见它内部 `if (type == "audio") selected_aid_ = track_id;`），
+                    // 调用之后再比较就是拿两个已经相等的值比，永远「未生效」。
+                    const bool pref_applied = (want != selected_aid_);
+                    selectTrack("audio", want, false);
+                    brls::Logger::info(
+                        "MPVPlayerView: 自动恢复音轨 #{}"
+                        "（{} 条可选，语言偏好{}生效）",
+                        want, audios.size(), pref_applied ? "已" : "未");
                 }
             }
 

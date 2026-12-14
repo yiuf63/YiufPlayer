@@ -2263,6 +2263,60 @@ def check_plugin(tmpdir, media):
         record("插件", "插件管理页有内容", False, "抓帧失败")
 
 
+def check_audio_lang(tmpdir, media):
+    """多语言音轨时优先选中文，而不是固定第一条。
+
+    实测缺陷（第 117 轮）：双轨文件 `eng` 在前、`chi` 在后时，
+    原实现固定选 #1 = 英语 —— 中文用户打开中英双语影片默认听英语配音。
+
+    只设 mpv 的 `alang` 不够：代码会显式调 `selectTrack()` 覆盖它。
+    必须在应用层按语言偏好选。
+    """
+    import re as _re
+    import subprocess as sp
+    section("音轨语言")
+    ff = _ffmpeg() if hasattr(sys.modules[__name__], "_ffmpeg") else "ffmpeg"
+    wd = Path(tmpdir) / "lang_media"
+    wd.mkdir(parents=True, exist_ok=True)
+    dual = wd / "dual.mp4"
+    if not dual.exists():
+        try:
+            sp.run([ff, "-y", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=320x180:d=6",
+                    "-f", "lavfi", "-i", "sine=f=440:d=6",
+                    "-f", "lavfi", "-i", "sine=f=880:d=6",
+                    "-map", "0:v", "-map", "1:a", "-map", "2:a",
+                    "-metadata:s:a:0", "language=eng",
+                    "-metadata:s:a:1", "language=chi",
+                    "-c:v", "libx264", "-preset", "ultrafast",
+                    "-c:a", "aac", str(dual)],
+                   check=True, timeout=60, stdin=sp.DEVNULL)
+        except Exception as exc:              # noqa: BLE001
+            record("音轨", "能造双语言素材", SKIP, f"ffmpeg 失败：{exc}")
+            return
+
+    cfg = Path(tmpdir) / "cfg_lang"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log = run_player(
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "lang.ppm"),
+         "MUVIK_FRAMEGRAB_AT_MS": 6000},
+        timeout=40, args=[str(dual)])
+    m = _re.search(r"自动恢复音轨 #(\d+)（(\d+) 条可选，语言偏好(已|未)生效）",
+                   log)
+    if not m:
+        record("音轨", "多语言时按偏好选轨", False,
+               "日志里没有选轨记录")
+        return
+    chosen, total, applied = int(m.group(1)), int(m.group(2)), m.group(3)
+    # 素材是 eng(#1) 在前、chi(#2) 在后 —— 应当选 #2
+    record("音轨", "中英双轨默认选中文", chosen == 2,
+           f"选中 #{chosen}（共 {total} 条，期望 #2=chi）")
+    record("音轨", "日志标明偏好是否生效", applied == "已",
+           f"语言偏好{applied}生效")
+
+
 def check_speed_audio(tmpdir, media):
     """倍速播放必须开音调校正（否则 2 倍速变花栗鼠音）。
 
@@ -2908,6 +2962,7 @@ CHECKS = {
     "plugin": check_plugin,
     "player_extras": check_player_extras,
     "speed_audio": check_speed_audio,
+    "audio_lang": check_audio_lang,
     "scrape": check_scrape_display,
     "steam": check_steam_paths,
 }
