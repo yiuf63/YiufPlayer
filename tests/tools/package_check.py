@@ -162,6 +162,42 @@ def main():
         except Exception as exc:              # noqa: BLE001
             record(f"{stem} run.sh 让包内库优先", False, f"检查失败：{exc}")
 
+        # **config.json 里引用的文件必须真的在包里。**
+        #
+        # 打包脚本复制图标时写的是 `cp ... || true` —— 源文件缺失时
+        # **静默跳过**，而 config.json 仍然引用 `icon.png`。
+        # 用户装到掌机上会看到空白图标，且没有任何报错。
+        #
+        # 判据：解析 config.json 的 `icon` / `launch` 字段，逐个检查文件存在。
+        import json as _json
+        import tarfile as _tf5
+        import tempfile as _temp5
+        try:
+            with _temp5.TemporaryDirectory() as td5:
+                with _tf5.open(tgz) as _t5:
+                    _t5.extractall(td5)
+                roots5 = [d for d in Path(td5).iterdir() if d.is_dir()]
+                if roots5:
+                    pkg5 = roots5[0]
+                    cfg5 = pkg5 / "config.json"
+                    if cfg5.exists():
+                        try:
+                            meta = _json.loads(
+                                cfg5.read_text(encoding="utf-8"))
+                        except Exception:         # noqa: BLE001
+                            meta = {}
+                        refs = [v for k, v in meta.items()
+                                if k in ("icon", "launch") and isinstance(v, str)]
+                        missing5 = [r for r in refs
+                                    if not (pkg5 / r).exists()]
+                        record(f"{stem} config.json 引用的文件都存在",
+                               not missing5,
+                               f"缺失 {missing5}" if missing5
+                               else f"{len(refs)} 个引用全部存在")
+        except Exception as exc:              # noqa: BLE001
+            record(f"{stem} config.json 引用的文件都存在", False,
+                   f"检查失败：{exc}")
+
         # **TrimUI 的 launch.sh 必须用绝对路径。**
         #
         # 原来写 `BIN_PATH=$(dirname "$0")` —— 用 `./launch.sh` 调用时
