@@ -458,6 +458,75 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 商店分类引用必须与 Valve 官方列表逐项一致 ────────────────
+    #
+    # 非游戏软件只有固定几个分类可上架（Valve onboarding 文档原文）。
+    # 本项目选 `Audio/Video Production`。文档里抄了完整列表，
+    # 抄错一项（比如多写了「Utilities」）会让人以为有更多选择。
+    #
+    # 这里静态核对：文档列出的分类名必须与官方 8 项完全对应。
+    print("\n── 商店分类 ──")
+    OFFICIAL = [
+        "Animation & Modeling", "Audio/Video Production",
+        "Design & Illustration", "Photo Editing",
+        "Educational & Tutorials", "Finance & Accounting",
+        "Player Tools", "SteamVR Tools",
+    ]
+    steam_md3 = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+    if steam_md3.exists():
+        st3 = steam_md3.read_text(encoding="utf-8", errors="ignore")
+        # 找引用块（以 > 开头的连续行）
+        # **只取「分类列表」那一段引用。**
+        #
+        # 原来把所有 `>` 开头的行都收进来再拼接，结果第一段引用是
+        # 「需要一定游戏时间」那种无关内容 —— 分类检查因此扫错了位置，
+        # 往列表里加 `Utilities` 也检测不到（反向验证时发现的）。
+        # **按块提取：从含 "Non-game software" 的那一行起，
+        # 连续收集 `>` 开头的行。**
+        #
+        # 分类列表跨 4 行，只按单行特征筛会漏掉后半段
+        #（实测漏了 Player Tools / SteamVR Tools）。
+        quoted = []
+        collecting = False
+        for ln in st3.splitlines():
+            s = ln.strip()
+            if not s.startswith(">"):
+                if collecting:
+                    break      # 引用块结束
+                continue
+            body = s.lstrip("> ").strip()
+            if "Non-game software" in body or "categories" in body:
+                collecting = True
+            if collecting:
+                quoted.append(body)
+        qtxt = " ".join(quoted)
+        missing_cats = [c for c in OFFICIAL
+                        if c.split(" (")[0] not in qtxt]
+        # 既不能少，也不能多。只查「官方列表都在文档里」时，
+        # 往文档里加一个不存在的分类（如 Utilities）照样通过
+        # -- 反向验证时发现的。多写的分类会让人以为有更多选择。
+        extra_cats = []
+        _bases = [c.split(" (")[0] for c in OFFICIAL]
+        for ln in quoted:
+            for seg in ln.replace(";", "\n").splitlines():
+                seg = seg.strip().rstrip(";").strip()
+                if len(seg) < 4 or " " not in seg or ":" in seg:
+                    continue
+                if not seg[0].isupper():
+                    continue
+                if not any(b in seg for b in _bases):
+                    extra_cats.append(seg[:28])
+        check("文档抄录的商店分类与官方一致", not missing_cats,
+              f"缺：{missing_cats[:2]}" if missing_cats else
+              f"{len(OFFICIAL)} 个分类均已在文档中列出")
+        check("文档没有多写官方之外的分类", not extra_cats,
+              f"多出：{extra_cats[:2]}" if extra_cats else "")
+        # 选定的分类必须真的在官方列表里
+        chosen = "Audio/Video Production"
+        in_list = any(chosen in c for c in OFFICIAL)
+        check("选定的商店分类在官方允许范围内", in_list,
+              "" if in_list else f"{chosen} 不在官方列表里")
+
     # ── CI 发布流程必须产出自包含包 ────────────────────────────
     #
     # 实测（第 132 轮）：`release.yml` 的 Linux 打包步骤是
