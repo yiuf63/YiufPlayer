@@ -2774,7 +2774,18 @@ void FileBrowserActivity::showAboutDialog() {
         box->addView(item_box);
     };
 
-    add_item(i18n::tr("about.version_title", "版本信息"), i18n::tr("about.version_detail", "v1.0.0 (Release Build · C++17 · 60FPS Controller UI)"));
+    // **版本号来自构建系统，不写死。**
+    //
+    // 原来是字面量 `v1.0.0`，与 CMakeLists 的 `VERSION 1.0.0` 是两份
+    // 互不相干的数据：升版本时改一处忘另一处，界面显示的就是过期版本 ——
+    // 而版本信息是 Store 审核会核对的内容。现在由 CMake 注入。
+#ifndef MUVIK_VERSION_STRING
+#define MUVIK_VERSION_STRING "dev"
+#endif
+    add_item(i18n::tr("about.version_title", "版本信息"),
+             std::string("v") + MUVIK_VERSION_STRING +
+                 i18n::tr("about.version_suffix",
+                          " (Release Build · C++17 · 60FPS Controller UI)"));
     add_item(i18n::tr("about.license_title", "开源协议"), i18n::tr("about.license_detail", "GNU General Public License v3.0 (GPL-3.0)"));
     add_item(i18n::tr("about.decoder_title", "解码核心"), i18n::tr("about.decoder_detail", "libmpv (硬件加速、ASS/SSA 特效字幕) + FFmpeg"));
     add_item(i18n::tr("about.ui_engine_title", "界面引擎"), i18n::tr("about.ui_engine_detail", "Borealis UI + Yoga Flexbox (原生手柄 60FPS 渲染)"));

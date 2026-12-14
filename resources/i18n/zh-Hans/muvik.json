@@ -280,7 +280,6 @@
     "title": "关于 Yiuf Player",
     "subtitle": "专为大屏与掌机手柄打造的跨平台纯净影音中心",
     "version_title": "版本信息",
-    "version_detail": "v1.0.0 (Release Build · C++17 · 60FPS Controller UI)",
     "license_title": "开源协议",
     "license_detail": "GNU General Public License v3.0 (GPL-3.0)",
     "decoder_title": "解码核心",
@@ -292,7 +291,8 @@
     "plugin_ext_title": "扩展支持",
     "plugin_ext_detail": "QuickJS 极轻量沙盒插件引擎，支持自建媒体源、网盘与刮削器",
     "acknowledgments_title": "致谢与参考",
-    "acknowledgments_detail": "特别致谢 wiliwili、Kodi、mpv 等开源项目在手柄交互与音视频架构设计上的启发与贡献"
+    "acknowledgments_detail": "特别致谢 wiliwili、Kodi、mpv 等开源项目在手柄交互与音视频架构设计上的启发与贡献",
+    "version_suffix": " (Release Build · C++17 · 60FPS Controller UI)"
   },
   "view_sheet": {
     "title": "视图与排序",

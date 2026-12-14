@@ -280,7 +280,6 @@
     "title": "About Yiuf Player",
     "subtitle": "Pure cross-platform media center designed for handhelds & gamepads",
     "version_title": "Version Info",
-    "version_detail": "v1.0.0 (Release Build · C++17 · 60FPS Controller UI)",
     "license_title": "Open Source License",
     "license_detail": "GNU General Public License v3.0 (GPL-3.0)",
     "decoder_title": "Core Decoders",
@@ -292,7 +291,8 @@
     "plugin_ext_title": "Extensibility",
     "plugin_ext_detail": "QuickJS sandbox plugin engine, custom sources & scrapers",
     "acknowledgments_title": "Acknowledgments",
-    "acknowledgments_detail": "Special thanks to wiliwili, Kodi, mpv and other open-source projects for inspiration in gamepad UI and media architecture"
+    "acknowledgments_detail": "Special thanks to wiliwili, Kodi, mpv and other open-source projects for inspiration in gamepad UI and media architecture",
+    "version_suffix": " (Release Build · C++17 · 60FPS Controller UI)"
   },
   "view_sheet": {
     "title": "View & Sort",

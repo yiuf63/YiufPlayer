@@ -458,6 +458,41 @@ def main():
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
+    # ── 版本号必须来自构建系统，不能硬编码 ────────────────────
+    #
+    # 实测（第 128 轮）：界面的「关于」页写死 `v1.0.0`，i18n 文件里
+    # 也有一份 `v1.0.0`，而 CMakeLists 的 `VERSION 1.0.0` 是第三处。
+    # 三份数据互不相干 —— 升版本时改一处忘两处，用户看到的版本就是错的。
+    # 版本信息是 Store 审核会核对的内容。
+    #
+    # 现在的做法：CMake 通过 MUVIK_VERSION_STRING 注入，源码只用这个宏；
+    # i18n 里只保留「(Release Build · ...)」后缀，不含版本号。
+    print("\n── 版本号来源 ──")
+    cmake_txt = (ROOT / "CMakeLists.txt").read_text(
+        encoding="utf-8", errors="ignore")
+    check("CMake 注入了版本号宏",
+          "MUVIK_VERSION_STRING" in cmake_txt,
+          "" if "MUVIK_VERSION_STRING" in cmake_txt
+          else "CMakeLists 里没有 MUVIK_VERSION_STRING 定义")
+
+    fb = ROOT / "src" / "activity" / "file_browser_activity.cpp"
+    if fb.exists():
+        fbt = fb.read_text(encoding="utf-8", errors="ignore")
+        # 源码里不该再出现 vX.Y.Z 形式的版本字面量
+        ver_lits = re.findall(r'"v[0-9]+\.[0-9]+\.[0-9]+', fbt)
+        check("源码里没有写死的版本号", not ver_lits,
+              f"发现：{ver_lits[:2]}" if ver_lits else "")
+
+    # i18n 文件里也不该有版本号
+    for loc in ("zh-Hans", "en-US"):
+        jf = ROOT / "resources" / "i18n" / loc / "muvik.json"
+        if not jf.exists():
+            continue
+        txt = jf.read_text(encoding="utf-8", errors="ignore")
+        hits = re.findall(r'"v[0-9]+\.[0-9]+\.[0-9]+[^"]*"', txt)
+        check(f"{loc} 翻译里没有写死的版本号", not hits,
+              f"发现：{hits[:2]}" if hits else "")
+
     # ── 界面文字必须走 i18n ────────────────────────────────
     # registerAction 的提示文字如果直接写中文字面量，英文模式下
     # 底部按键提示会显示中文（其余文字是英文）—— 中英混排。

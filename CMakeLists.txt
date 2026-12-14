@@ -393,6 +393,14 @@ endif ()
 # 单元测试不链接 borealis，靠不定义这个宏把相关调用排除掉。
 target_compile_definitions(yiufplayer PRIVATE MUVIK_WITH_BOREALIS=1)
 
+# **把版本号注入二进制，别在源码里硬编码。**
+#
+# 界面的「关于」页原来写死 `v1.0.0`，与这里的 `VERSION 1.0.0` 是两份
+# 互不相干的数据。升版本时改一处忘另一处，用户看到的版本号就是错的 ——
+# 而版本信息是 Store 审核会核对的内容之一。
+target_compile_definitions(yiufplayer PRIVATE
+    MUVIK_VERSION_STRING="${PROJECT_VERSION}")
+
 target_include_directories(yiufplayer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     ${MPV_INCLUDE_DIRS}
