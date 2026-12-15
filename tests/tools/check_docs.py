@@ -2409,6 +2409,31 @@ def main():
               "" if right_method
               else "文档没说明如何核实「未生成 AVX2 指令」")
 
+    # ── 10-BIT 徽标必须同时看 hw-pixelformat ────────────────
+    #
+    # 实测（第 204 轮）：开硬件解码（默认 hwdec=auto-safe）时
+    # `video-params/pixelformat` 返回解码器名 `videotoolbox`，
+    # 真正像素格式在 `video-params/hw-pixelformat`（`p010`）。
+    # 只查前者 → `10-BIT` 徽标永远不显示。
+    print("\n── 10-BIT 徽标 ──")
+    mpv_v = ROOT / "src" / "view" / "mpv_player.cpp"
+    if mpv_v.exists():
+        mt = mpv_v.read_text(encoding="utf-8", errors="ignore")
+        # 去注释
+        mt_code = "\n".join(
+            ln for ln in mt.splitlines()
+            if not ln.lstrip().startswith("//"))
+        idx = mt_code.find("10-BIT")
+        seg = mt_code[max(0, idx - 1600):idx + 400] if idx > 0 else ""
+        ok_both = ("video-params/hw-pixelformat" in seg
+                   and "pixelformat" in seg)
+        check("10-BIT 徽标同时读取 hw-pixelformat", ok_both,
+              "" if ok_both else
+              "只读 pixelformat，硬解下徽标永远不显示")
+        ok_hdr_branch = "is_hdr" in seg and "else" in seg
+        check("HDR 与 10-BIT 是互斥分支", ok_hdr_branch,
+              "" if ok_hdr_branch else "HDR 与 10-BIT 判断结构异常")
+
     # ── 文档里的 theme.json 示例必须真能解析 ────────────────
     #
     # 实测（第 203 轮）：`使用指南` 之前写「字段见 resources/themes/ 里的示例」，

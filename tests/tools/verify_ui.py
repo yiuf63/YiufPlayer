@@ -1040,6 +1040,82 @@ def check_4k(tmpdir, media):
            "见日志" if "fourk.mp4" in log else "日志里没有 fourk.mp4")
 
 
+def check_hdr(tmpdir, media):
+    """HDR / 10-bit 内容能被识别并显示徽标。
+
+    商店文案写了「识别 HDR / 10-bit 内容（界面上会标注）」——
+    此前**没有任何自动化覆盖**（只有 4K 那条测了分辨率徽标）。
+
+    用 ffmpeg 生成两个小素材验证两条分支：
+      · HDR10：10bit + bt2020 + smpte2084 → 徽标应含 `HDR`
+      · 10-bit SDR：10bit 但非 HDR → 徽标应含 `10-BIT`
+
+    判据用日志（`格式徽标: ...`）—— 和 4K 那条同样的理由：
+    徽标是文字，像素上分不开「HDR」与「10-BIT」。
+    """
+    section("HDR / 10-bit")
+    if not shutil.which("ffmpeg"):
+        record("HDR", "有 ffmpeg", SKIP, "缺少 ffmpeg")
+        return
+
+    # 找 libx265（HDR 必须 10bit，libx264 做不出 10bit 的 H.265）
+    enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         text=True, timeout=20).stdout
+    if "libx265" not in enc:
+        record("HDR", "有 libx265", SKIP, "ffmpeg 没有 libx265，无法生成 HDR 素材")
+        return
+
+    def make_clip(path, hdr):
+        params = ("hdr-opt=1:colorprim=bt2020:transfer=smpte2084"
+                  ":colormatrix=bt2020nc" if hdr else "log-level=error")
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+               "-i", "testsrc2=duration=4:size=960x540:rate=10",
+               "-c:v", "libx265", "-preset", "ultrafast",
+               "-pix_fmt", "yuv420p10le"]
+        if hdr:
+            cmd += ["-x265-params", params,
+                    "-color_primaries", "bt2020",
+                    "-color_trc", "smpte2084",
+                    "-colorspace", "bt2020nc"]
+        cmd += ["-tag:v", "hvc1", str(path)]
+        subprocess.run(cmd, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=60)
+        return path.exists() and path.stat().st_size > 0
+
+    for tag, hdr, expect in (("hdr10", True, "HDR"),
+                             ("sdr10", False, "10-BIT")):
+        clip = Path(tmpdir) / f"{tag}.mp4"
+        if not clip.exists() and not make_clip(clip, hdr):
+            record("HDR", f"生成 {tag} 素材", False, "ffmpeg 未产出文件")
+            continue
+        cfg = Path(tmpdir) / f"cfg_{tag}"
+        cfg.mkdir(parents=True, exist_ok=True)
+        # 素材放媒体目录之外 —— 避免污染其它检查的媒体库
+        rc, log, files = grab(
+            tmpdir, tag,
+            {"XDG_CONFIG_HOME": str(cfg),
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_FRAMEGRAB_AT_MS": "1800"},
+            args=[str(clip)])
+        badge = next((ln.strip() for ln in log.splitlines()
+                      if "格式徽标" in ln), "")
+        record("HDR", f"{tag} 徽标含 {expect}", expect in badge,
+               badge if badge else "日志里没有格式徽标行")
+        # 画面必须真的渲染（不是黑屏）
+        ppm = Path(tmpdir) / f"{tag}.ppm"
+        if ppm.exists():
+            import numpy as np
+            a = load_ppm(str(ppm))
+            g = a.mean(axis=2) if a.ndim == 3 else a
+            record("HDR", f"{tag} 画面已渲染",
+                   float((g > 20).mean()) > 0.05,
+                   f"亮像素 {float((g > 20).mean()) * 100:.0f}%")
+        else:
+            record("HDR", f"{tag} 画面已渲染", False, "抓帧失败")
+
+
 def check_screens(tmpdir, media):
     """多种窗口尺寸下的布局一致性（不假定屏幕尺寸）。"""
     section("屏幕适配")
@@ -3481,6 +3557,7 @@ CHECKS = {
     "tabs": check_tabs,
     "video": check_video,
     "k4": check_4k,
+    "hdr": check_hdr,
     "subtitle": check_subtitle,
     "audio": check_audio,
     "gestures": check_gestures,

@@ -2783,7 +2783,16 @@ void MPVPlayerView::updateFormatBadges() {
     // 2. HDR / 色彩空间 / 10-BIT
     char* gamma = mpv_get_property_string(mpv_, "video-params/gamma");
     char* prim = mpv_get_property_string(mpv_, "video-params/primaries");
+    // **硬件解码时必须同时看 `hw-pixelformat`。**
+    //
+    // 实测（第 204 轮）：开 hwdec 时 `video-params/pixelformat` 返回的是
+    // 解码器名 `videotoolbox`，真正的像素格式在 `video-params/hw-pixelformat`
+    // （`p010`）。只查前者的话 `10-BIT` 徽标**永远不出现** —— 默认就是
+    // hwdec=auto-safe，等于对绝大多数用户不显示。
+    //
+    // 软解时 pixfmt=`yuv420p10`、hw-pixelformat=null；两者拼起来判断即可。
     char* pixfmt = mpv_get_property_string(mpv_, "video-params/pixelformat");
+    char* hwpixfmt = mpv_get_property_string(mpv_, "video-params/hw-pixelformat");
     bool is_hdr = false;
     if (gamma) {
         std::string g(gamma);
@@ -2792,15 +2801,18 @@ void MPVPlayerView::updateFormatBadges() {
     if (prim && std::string(prim).find("bt.2020") != std::string::npos) is_hdr = true;
     if (is_hdr) {
         format_badges_.push_back({"HDR", true});
-    } else if (pixfmt) {
-        std::string pf(pixfmt);
-        if (pf.find("10") != std::string::npos || pf.find("12") != std::string::npos) {
+    } else {
+        std::string pf = std::string(pixfmt ? pixfmt : "") +
+                         std::string(hwpixfmt ? hwpixfmt : "");
+        if (pf.find("10") != std::string::npos ||
+            pf.find("12") != std::string::npos) {
             format_badges_.push_back({"10-BIT", false});
         }
     }
     if (gamma) mpv_free(gamma);
     if (prim) mpv_free(prim);
     if (pixfmt) mpv_free(pixfmt);
+    if (hwpixfmt) mpv_free(hwpixfmt);
 
     // 3. 视频编码
     char* vcodec = mpv_get_property_string(mpv_, "video-format");
