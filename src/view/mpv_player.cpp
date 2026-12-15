@@ -1328,8 +1328,14 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         ui::text(vg, px + 32.0f, scy + 0.5f, 14.0f,
                  nvgRGBA(255, 255, 255, (int)(240 * a)),
                  NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, spd);
-        hit_rects_.push_back({px - 4.0f, scy - pill_h * 0.5f - 4.0f,
-                              pill_w + 8.0f, pill_h + 8.0f, TouchAction::Speed});
+        // **触控判定区必须满足「最小 44 逻辑像素」**（UI-DESIGN 硬性规则 1）。
+        //
+        // 胶囊视觉高 34，两侧各留 4 = 42 —— **差 2 像素不达标**（第 188 轮核对）。
+        // 视觉尺寸保持 34 不变（读起来是胶囊），判定区按 44/2 向外撑。
+        const float hit_h = std::max(pill_h + 8.0f, 44.0f);
+        const float hit_pad = (hit_h - pill_h) * 0.5f;
+        hit_rects_.push_back({px - 4.0f, scy - pill_h * 0.5f - hit_pad,
+                              pill_w + 8.0f, hit_h, TouchAction::Speed});
         right = px - 12.0f;
     }
 

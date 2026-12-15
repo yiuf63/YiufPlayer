@@ -395,6 +395,98 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_touch_target_minimum():
+    """UI-DESIGN 的硬性规则「触控目标最小 44」必须真的成立。
+
+    实测（第 188 轮）：倍速胶囊视觉高 34，判定区 `pill_h + 8 = 42` ——
+    **差 2 像素不达标**。其余（返回 46、主控 72、快退 54、上一集/下一集 48、
+    设置行 48、进度条 46）都够。
+
+    已经修：判定区取 `max(pill_h + 8, 44)`。
+
+    判据（静态）：从 `mpv_player.cpp` 找所有 `hit_rects_.push_back(...)`
+    里带 `TouchAction::` 的，检查其高/宽 ≥ 44。`hit()` 辅助函数
+    按 `d + 2*4` 计算，单独处理。
+    """
+    mp = ROOT / "src" / "view" / "mpv_player.cpp"
+    if not mp.exists():
+        return
+    ct = mp.read_text(encoding="utf-8", errors="ignore")
+    # 1) hit_rects_ 直接压入的（返回按钮 46、倍速胶囊 hit_h）
+    #
+    # **表达式里不一定有裸数字。** 第一版用 `re.findall(r"[0-9.]+", body)`
+    # 取「第 4 个数」当高度 —— 倍速胶囊写的是 `hit_h`（变量），
+    # 取到的是 `pill_h * 0.5f` 里的 0.5，判据恒真（反向验证时改回
+    # 42 也没红）。现在直接**求值表达式**：解析出已知常量后算数。
+    bad = []
+    # 先收集 constexpr 常量
+    consts = {m.group(1): float(m.group(2))
+              for m in re.finditer(
+                  r"constexpr\s+float\s+(\w+)\s*=\s*([0-9.]+)f", ct)}
+    # 再收集块内的局部 const float 定义（如 hit_h / hit_pad）。
+    # 值本身可能是表达式（`std::max(pill_h + 8.0f, 44.0f)`），
+    # 用同一个求值器逐层展开。
+    def _eval_expr(expr, depth=0):
+        if depth > 6:
+            return None
+        e = expr
+        for k, v in consts.items():
+            e = re.sub(rf"\b{k}\b", str(v), e)
+        mm = re.search(r"std::max\((.+?),(.+?)\)", e)
+        if mm:
+            a = _eval_expr(mm.group(1), depth + 1)
+            b = _eval_expr(mm.group(2), depth + 1)
+            return max(a, b) if a is not None and b is not None else None
+        e = e.replace("f", "").strip()
+        try:
+            return float(eval(e, {"__builtins__": {}}, {}))
+        except Exception:                     # noqa: BLE001
+            return None
+    for lm in re.finditer(r"const\s+float\s+(\w+)\s*=\s*([^;]+);", ct):
+        v = _eval_expr(lm.group(2))
+        if v is not None:
+            consts.setdefault(lm.group(1), v)
+    for m in re.finditer(
+            r"hit_rects_\.push_back\(\{([^}]*TouchAction::\w+[^}]*)\}\)",
+            ct):
+        body = m.group(1)
+        parts = [x.strip() for x in body.split(",")]
+        if len(parts) < 5:
+            continue
+        h_expr = parts[3]
+        # 求值：替换已知常量与 std::max(a, b)
+        def _eval(expr):
+            e = expr
+            for k, v in consts.items():
+                e = re.sub(rf"\b{k}\b", str(v), e)
+            mm = re.search(r"std::max\(([^,]+),\s*([^)]+)\)", e)
+            if mm:
+                a = _eval(mm.group(1))
+                b = _eval(mm.group(2))
+                return max(a, b) if a is not None and b is not None else None
+            e = e.replace("f", "")
+            try:
+                return float(eval(e, {"__builtins__": {}}, {}))
+            except Exception:                 # noqa: BLE001
+                return None
+        hv = _eval(h_expr)
+        if hv is None:
+            # 求值不出来就不要静默放过
+            bad.append(f"无法求值高度表达式：{h_expr[:40]}")
+        elif hv < 44:
+            bad.append(f"触控高 {hv:g} < 44（{h_expr[:30]}）")
+    # 2) hit( 辅助的直径 + 8
+    for m in re.finditer(r"hit\([^;]*?osd::(\w+),\s*TouchAction::", ct):
+        name = m.group(1)
+        mc = re.search(rf"constexpr\s+float\s+{name}\s*=\s*([0-9.]+)f", ct)
+        if mc:
+            d = float(mc.group(1)) + 8.0
+            if d < 44:
+                bad.append(f"hit({name}) = {d}")
+    check("所有触控判定区 ≥ 44 逻辑像素", not bad,
+          f"不达标：{bad[:3]}" if bad else "已核对")
+
+
 def check_ui_design_osd_formulas():
     """UI-DESIGN 的 OSD 竖直定位公式必须与代码一致。
 
@@ -1436,6 +1528,7 @@ def main():
     check_touch_lock_description()
     check_ui_design_constants()
     check_ui_design_osd_formulas()
+    check_touch_target_minimum()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
