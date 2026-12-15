@@ -368,14 +368,31 @@ void AudioPlayer::processEvents() {
                 break;
             }
             case MPV_EVENT_END_FILE: {
-                // 自动连播下一首
+                // **只对「自然播完」自动连播。**
+                //
+                // 实测缺陷（第 237 轮）：3 首歌的播放列表，点一次「下一首」
+                // 从 a1 直接跳到 **a3**（跳过 a2），且状态变成 playing=否。
+                // 原因：`next()` 先手动 `index_++` 再发 `loadfile replace`，
+                // 而 mpv 结束旧文件时**也会发 MPV_EVENT_END_FILE**
+                //（reason=STOP / REDIRECT / QUIT）；这个分支不看 reason
+                // 就再 `index_++`，于是手动 +1 之后又 +1。
+                // 到末尾时 `index_+1 >= size` → 走 else 分支把 playing 置 false
+                //（用户看到「换歌后暂停了」）。
+                //
+                // 用 `end_file->reason` 区分：只有 EOF（自然播完）才自动连播；
+                // 停止/重定向/退出/错误都不该动 index。
+                bool auto_advance = false;
+                {
+                    auto* ef = (mpv_event_end_file*)event->data;
+                    auto_advance = ef && ef->reason == MPV_END_FILE_REASON_EOF;
+                }
                 bool advanced = false;
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
-                    if (index_ + 1 < playlist_.size()) {
+                    if (auto_advance && index_ + 1 < playlist_.size()) {
                         index_++;
                         advanced = true;
-                    } else {
+                    } else if (auto_advance) {
                         state_.playing = false;
                         state_.ended = true;
                     }

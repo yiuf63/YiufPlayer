@@ -2787,6 +2787,24 @@ def main():
           "" if ("顶部标签" in ug_tab and "点击" in ug_tab)
           else "没写点顶部标签能切页")
 
+    # ── END_FILE 自动连播必须判断 reason ────────────────────
+    #
+    # 实测缺陷（第 237 轮）：3 首歌的列表点一次「下一首」从 a1 跳到 a3
+    #（跳过 a2）并变成 playing=否。`next()` 手动 index_++ 后发
+    # `loadfile replace`，mpv 对旧文件也会发 `MPV_EVENT_END_FILE`
+    #（reason=STOP/REDIRECT）；`END_FILE` 分支不看 reason 就再 index_++。
+    print("\n── 音频自动连播 ──")
+    ap = (ROOT / "src" / "playback" / "audio_player.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    check("END_FILE 分支按 EOF reason 判断自动连播",
+          "MPV_END_FILE_REASON_EOF" in ap,
+          "" if "MPV_END_FILE_REASON_EOF" in ap
+          else "END_FILE 不看 reason（next 会跳两首）")
+    # playPlaylist / next 仍存在（别把功能删没了）
+    check("AudioPlayer 有 next/previous 实现",
+          "void AudioPlayer::next()" in ap
+          and "void AudioPlayer::previous()" in ap, "")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():

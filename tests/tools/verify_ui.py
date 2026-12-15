@@ -1212,6 +1212,82 @@ def check_now_playing(tmpdir, media):
            new_bright > 0.25 and diff40 > 1.0,
            f"新增亮像素 {new_bright:.2f}%（基线被盖住），强差异 {diff40:.2f}%")
 
+    # ── 全屏「正在播放」页的触控按钮（第 237 轮）──
+    #
+    # 页面按钮命中区是手写的（`handleTap` 里的矩形/圆形判定）。此前
+    # **没有任何检查验证点下去是否真的生效**：坐标算错、半径写小、
+    # 分支顺序错，都只有手指点才看得见。
+    #
+    # 用 `MUVIK_NOW_PLAYING_TAP=next` 点击「下一首」，然后从
+    # `音频状态: ... title=...` 日志看真的换歌了没有。
+    #
+    # **这一步揪出一个严重缺陷**：3 首歌的列表点一次 next 从 a1 跳到 a3
+    #（跳过 a2）并变成 playing=否 —— `next()` 手动 index_++ 后发
+    # `loadfile replace`，mpv 对旧文件发的 `MPV_EVENT_END_FILE`
+    # 又让 `END_FILE` 分支 index_++ 一次；到末尾时还把 playing 置 false。
+    # 修法：`END_FILE` 只在 `reason == MPV_END_FILE_REASON_EOF` 时自动连播。
+    import subprocess as _sp2
+    tap_dir = Path(tmpdir) / "np_tap"
+    tap_dir.mkdir(parents=True, exist_ok=True)
+    tap_tracks = []
+    for k, freq in enumerate(("440", "660", "880"), start=1):
+        fp = tap_dir / f"tap{k}.mp3"
+        if not fp.exists():
+            _sp2.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                 "-i", f"sine=frequency={freq}:duration=60",
+                 "-c:a", "libmp3lame", "-q:a", "5", str(fp)],
+                stdin=_sp2.DEVNULL, stdout=_sp2.DEVNULL,
+                stderr=_sp2.DEVNULL, timeout=60)
+        tap_tracks.append(fp)
+
+    def tap_run(tag, tap, at_ms):
+        cfg_t = Path(tmpdir) / f"cfg_np_tap_{tag}"
+        cfg_t.mkdir(parents=True, exist_ok=True)
+        rc_t, log_t, _ = grab(
+            tmpdir, f"np_tap_{tag}",
+            {"XDG_CONFIG_HOME": str(cfg_t),
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_MUTE": "1",
+             "MUVIK_OPEN_NOW_PLAYING": "1",
+             "MUVIK_NOW_PLAYING_TAP": tap,
+             "MUVIK_FRAMEGRAB_AT_MS": str(at_ms)},
+            args=[str(tap_tracks[0])], start=at_ms)
+        return log_t
+
+    if all(p.exists() for p in tap_tracks):
+        log_next = tap_run("next", "next", 4000)
+        titles = re.findall(
+            r"音频状态: pos=\d+s dur=\d+s playing=(\S+) title=(\S+)",
+            log_next)
+        toks = [t2 for _pl, t2 in titles]
+        play_flags = [pl for pl, _t2 in titles]
+        # 点一次 next 只应前进一首
+        record("正在播放", "点「下一首」只前进一首（不跳歌）",
+               "tap2.mp3" in toks and "tap3.mp3" not in toks,
+               f"出现曲目: {sorted(set(toks))[:4]}")
+        # 且换歌后仍在播放（不是暂停）
+        record("正在播放", "点「下一首」后保持播放状态",
+               bool(play_flags) and play_flags[-1] == "是",
+               f"playing={play_flags[-1] if play_flags else '?'}")
+
+        # play 按钮 → 暂停
+        log_play = tap_run("play", "play", 3500)
+        flags = re.findall(r"音频状态: pos=\d+s dur=\d+s playing=(\S+)", log_play)
+        record("正在播放", "点播控「播放/暂停」按钮能暂停",
+               bool(flags) and flags[-1] == "否",
+               f"playing={flags[-1] if flags else '?'}")
+
+        # seekf 按钮 → 位置跳到 ~10 秒
+        log_seek = tap_run("seekf", "seekf", 3500)
+        poses = [int(x) for x in re.findall(r"音频状态: pos=(\d+)s", log_seek)]
+        record("正在播放", "点「快进」按钮位置前进约 10 秒",
+               bool(poses) and max(poses) >= 9,
+               f"最大 pos={max(poses) if poses else '-'}s")
+    else:
+        record("正在播放", "点「下一首」只前进一首（不跳歌）", False,
+               "ffmpeg 未产出音频素材")
+
 
 def check_local_nfo(tmpdir, media):
     """本地 NFO 刮削：对话框文案与「本地优先」链路。

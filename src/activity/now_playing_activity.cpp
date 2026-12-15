@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <cstdlib>
 #include <string>
 #include <borealis/core/touch/tap_gesture.hpp>
 #include "ui/design.hpp"
@@ -240,7 +241,7 @@ public:
         // 上一首
         ui::drawIconButton(vg, ui::Icon::Prev, prev_cx_, trans_cy_, 44.0f, 18.0f,
                            ui::rgba(pal.surface, 0.90f), pal.text, ui::rgba(pal.outline, 0.7f));
-        // 快退 15s
+        // 快退 10s（与手柄 ←/→、触控统一）
         ui::drawIconButton(vg, ui::Icon::SeekBack, seek_b_cx_, trans_cy_, 44.0f, 18.0f,
                            ui::rgba(pal.surface, 0.90f), pal.text, ui::rgba(pal.outline, 0.7f));
 
@@ -250,7 +251,7 @@ public:
         ui::drawIcon(vg, state.playing ? ui::Icon::Pause : ui::Icon::Play,
                      play_cx_, trans_cy_, 24.0f, ui::hex(0xFFFFFF), 2.6f);
 
-        // 快进 15s
+        // 快进 10s（与手柄 ←/→、触控统一）
         ui::drawIconButton(vg, ui::Icon::SeekForward, seek_f_cx_, trans_cy_, 44.0f, 18.0f,
                            ui::rgba(pal.surface, 0.90f), pal.text, ui::rgba(pal.outline, 0.7f));
         // 下一首
@@ -258,6 +259,31 @@ public:
                            ui::rgba(pal.surface, 0.90f), pal.text, ui::rgba(pal.outline, 0.7f));
 
         Box::draw(vg, x, y, width, height, style, ctx);
+
+        // 自检：MUVIK_NOW_PLAYING_TAP=play|seekf 点击页面的自绘按钮。
+        //
+        // 「正在播放」页的按钮命中区是手写的（`handleTap` 里的矩形/圆形判定），
+        // 此前**没有任何检查验证点下去是否真的生效**（第 237 轮）：
+        // 坐标算错、半径写小、分支顺序错都只有手指点才看得见。
+        // 必须等一次 draw 拿到几何（`play_cx_` / `trans_cy_` 是 draw 里算的），
+        // 所以推迟到下一帧再注入。
+        if (!tap_selftest_done_) {
+            if (const char* what = std::getenv("MUVIK_NOW_PLAYING_TAP")) {
+                tap_selftest_done_ = true;
+                const float tx = (std::string(what) == "play") ? play_cx_
+                                 : (std::string(what) == "seekf") ? seek_f_cx_
+                                 : (std::string(what) == "seekb") ? seek_b_cx_
+                                 : (std::string(what) == "next") ? next_cx_
+                                 : -1.0f;
+                if (tx >= 0.0f && trans_cy_ > 0.0f) {
+                    brls::Logger::info("自检：正在播放页点击 {}（{:.0f},{:.0f}）",
+                                       what, tx, trans_cy_);
+                    handleTap(tx, trans_cy_);
+                } else {
+                    brls::Logger::warning("自检：未知的点击目标 {}", what);
+                }
+            }
+        }
     }
 
 private:
@@ -271,6 +297,7 @@ private:
     float seek_b_cx_ = 0;
     float seek_f_cx_ = 0;
     std::chrono::steady_clock::time_point t0_;
+    bool tap_selftest_done_ = false;
 };
 
 NowPlayingActivity::NowPlayingActivity() = default;
