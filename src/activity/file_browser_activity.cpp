@@ -755,6 +755,21 @@ brls::View* FileBrowserActivity::createContentView() {
                     // 版本号是 Store 审核要核对的内容，此前从未被检查过
                     //（第 216 轮）。
                     this->showAboutDialog();
+                } else if (kind == "qr") {
+                    // 手机扫码配置对话框（二维码）。
+                    //
+                    // 第 202 轮修过「二维码里没有访问令牌 → 扫码全 401」，
+                    // 但只验了源码与日志，**没人看过这个对话框渲染出来什么样**
+                    //（第 227 轮）。QRCodeView 是纯自绘（模块矩阵），
+                    // 渲染失败/尺寸错/盖不住画面都不可见。
+                    WebPortal::getInstance().start(8888);
+                    std::string url = WebPortal::getInstance().getPortalUrlWithToken();
+                    brls::Logger::info("自检：打开门户二维码（带令牌={}）",
+                                       url.find("token=") != std::string::npos ? "是" : "否");
+                    QRCodeView::showDialog(
+                        i18n::tr("lib.qr_short", "手机扫码配置"), url,
+                        i18n::tr("lib.qr_hint", "手机连接同一 Wi-Fi 后扫码即可管理配置与插件\n") +
+                            WebPortal::getInstance().getPortalUrl());
                 } else if (kind == "network") {
                     // 打开网络存储浏览页（WebDAV/NAS）。
                     // 此前**没有任何 UI 检查**打开过 `NetworkBrowserActivity`

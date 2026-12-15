@@ -2760,15 +2760,79 @@ def main():
         ft_code = "\n".join(
             ln for ln in ft.splitlines()
             if not ln.lstrip().startswith("//"))
-        idx = ft_code.find("QRCodeView::showDialog")
-        seg = ft_code[max(0, idx - 1500):idx + 200] if idx > 0 else ""
-        ok_tok = "getPortalUrlWithToken()" in seg
-        check("门户二维码 URL 带访问令牌", ok_tok,
-              "" if ok_tok else "二维码仍在用不带 token 的 URL（扫码后全 401）")
-        # 讲解文字里不该写 token（屏幕会被拍、截图会外传）
-        ok_show = "getPortalUrl()" in seg or "shown" in seg
+        # **每个调用点都要查。**
+        #
+        # 原来只找第一个 `QRCodeView::showDialog`。第 227 轮给自动化加了
+        # 一个 `qr` 测试钩子（也调 showDialog，但不带提示文案），
+        # 结果检查只看到钩子那处、看不到真正入口的 `shown`/getPortalUrl()
+        # → 把写对的代码判成失败。
+        # 现在对**所有**调用点逐一判断：
+        #   · 二维码 URL 必须来自 getPortalUrlWithToken()
+        #   · 提示文案不得出现带 token 的 URL
+        calls = [m.start() for m in re.finditer(r"QRCodeView::showDialog", ft_code)]
+        bad_tok, bad_show = [], []
+
+        def call_args(text, start):
+            """取 showDialog( ... ) 的实参列表（按括号配对 + 字符串字面量）。
+
+            **不能简单 split(",")**：实参里有 `i18n::tr("a", "b")`，
+            那个逗号会把一个实参切成两段。必须按括号深度与引号状态扫描。
+            """
+            i = text.find("(", start)
+            if i < 0:
+                return []
+            depth, j = 1, i + 1
+            in_str, esc, args, cur = False, False, [], []
+            while j < len(text) and depth > 0:
+                ch = text[j]
+                if in_str:
+                    cur.append(ch)
+                    if esc:
+                        esc = False
+                    elif ch == "\\":
+                        esc = True
+                    elif ch == '"':
+                        in_str = False
+                elif ch == '"':
+                    in_str = True
+                    cur.append(ch)
+                elif ch == "(":
+                    depth += 1
+                    cur.append(ch)
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        args.append("".join(cur).strip())
+                        break
+                    cur.append(ch)
+                elif ch == "," and depth == 1:
+                    args.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(ch)
+                j += 1
+            return args
+
+        for i in calls:
+            # 令牌变量在调用点**之前**赋值（`std::string url = ...WithToken()`），
+            # 所以窗口向前取 800。
+            seg = ft_code[max(0, i - 800):i + 200]
+            if "getPortalUrlWithToken()" not in seg:
+                bad_tok.append(seg.splitlines()[0][:40])
+            # **看第三个实参（提示文案）实际传了什么。**
+            # 反向验证：把 `+ shown` 改成 `+ url` 时，旧判据仍通过，
+            # 因为它只检查窗口里有没有 `shown` 这个赋值行。
+            parts = call_args(ft_code, i)
+            hint_arg = parts[2] if len(parts) >= 3 else ""
+            # 提示文案里不得出现带 token 的变量 url / getPortalUrlWithToken()
+            if " getPortalUrlWithToken()" in hint_arg or "+ url" in hint_arg \
+                    or "url)" in hint_arg.replace("getPortalUrl()", ""):
+                bad_show.append(hint_arg[:40])
+        check("门户二维码 URL 带访问令牌", not bad_tok,
+              "二维码仍在用不带 token 的 URL（扫码后全 401）" if bad_tok else "")
+        ok_show = not bad_show
         check("门户 URL 展示文案不含令牌", ok_show,
-              "" if ok_show else "提示文字可能直接显示带 token 的 URL")
+              "提示文字可能直接显示带 token 的 URL" if not ok_show else "")
 
     # ── 含凭据的配置文件必须仅属主可读（0600）──────────────
     #

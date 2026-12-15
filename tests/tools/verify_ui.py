@@ -2880,6 +2880,54 @@ def check_dialog(tmpdir, media):
                    float(img_d.std()) > 8.0,
                    f"std={float(img_d.std()):.1f}")
 
+    # ── 手机扫码配置（门户二维码）对话框 ──
+    #
+    # 第 202 轮修过「二维码里没有访问令牌 → 扫码全 401」，但只验了源码
+    # 与日志，**没人看过这个对话框渲染出来什么样**（第 227 轮）。
+    # `QRCodeView` 是纯自绘模块矩阵；渲染失败、尺寸错、被底栏盖住
+    # 都只有抓帧能发现。
+    rc_q, log_q, f_q = grab(
+        tmpdir, "dlg_qr",
+        {"MUVIK_START_TAB": "1",
+         "MUVIK_OPEN_DIALOG": "qr",
+         "MUVIK_FRAMEGRAB_AT_MS": "3000"})
+    rec_q = re.search(r"自检：打开门户二维码（带令牌=(是|否)）", log_q)
+    record("对话框", "门户二维码带访问令牌", bool(rec_q) and rec_q.group(1) == "是",
+           rec_q.group(0) if rec_q else "日志里没有二维码自检行")
+    if f_q:
+        import numpy as np
+        a_q = load_ppm(f_q[0]).astype(float)
+        g_q = a_q.mean(axis=2)
+        h_q, w_q = g_q.shape
+        # 二维码是**白底黑块**：中央区域应当同时有大量很亮与很暗的像素，
+        # 且横向跨度不小（260x260 的方形）。
+        mid = g_q[int(h_q * 0.25):int(h_q * 0.75),
+                  int(w_q * 0.30):int(w_q * 0.70)]
+        bright = float((mid > 200).mean() * 100)
+        dark = float((mid < 60).mean() * 100)
+        record("对话框", "二维码模块矩阵已渲染（白底黑块）",
+               bright > 5.0 and dark > 5.0,
+               f"中央亮 {bright:.1f}% / 暗 {dark:.1f}%")
+        # 对话框面板应压暗背景。
+        # **基线必须是同一页面（文件页 tab 1）** —— 上面 f_off 是媒体库
+        # 页（tab 0），拿它对比会把「换页」也算成差异。
+        rc_qb, _, f_qb = grab(
+            tmpdir, "dlg_qr_base",
+            {"MUVIK_START_TAB": "1",
+             "MUVIK_FRAMEGRAB_AT_MS": "3000"})
+        if f_qb:
+            base_q = load_ppm(f_qb[0])
+            cd_q = center_diff(base_q, load_ppm(f_q[0]))
+            e_off, _ = edge_center(base_q)
+            e_on, _ = edge_center(load_ppm(f_q[0]))
+            record("对话框", "二维码对话框盖在文件页上",
+                   e_on < e_off * 0.85 and cd_q > 6.0,
+                   f"边缘 {e_off:.1f}→{e_on:.1f}，中心差异 {cd_q:.1f}")
+        else:
+            record("对话框", "二维码对话框盖在文件页上", False, "基线抓帧失败")
+    else:
+        record("对话框", "二维码模块矩阵已渲染（白底黑块）", False, "抓帧失败")
+
 
 def check_search(tmpdir, media):
     """搜索必须同时命中「刮削标题」和「原文件名」。
