@@ -2409,6 +2409,34 @@ def main():
               "" if right_method
               else "文档没说明如何核实「未生成 AVX2 指令」")
 
+    # ── 门户二维码必须带访问令牌 ────────────────────────────
+    #
+    # 实测（第 202 轮）：`getPortalUrlWithToken()` 定义了**从未被调用**，
+    # 二维码用的是 `getPortalUrl()`（不带 token）。而门户的 /api/* 全部
+    # 要求令牌、前端从 `?token=` 取令牌写 Cookie —— 扫码进去页面能开
+    # （首页免鉴权），但所有接口 401，页面显示「请重新扫描二维码
+    # （地址里需带 token 参数）」，死循环。
+    #
+    # 判据：二维码的 qr_text 必须是 getPortalUrlWithToken()。
+    print("\n── 门户二维码 ──")
+    fbr = ROOT / "src" / "activity" / "file_browser_activity.cpp"
+    if fbr.exists():
+        ft = fbr.read_text(encoding="utf-8", errors="ignore")
+        # **去注释后再查** —— 注释里也写着 `getPortalUrlWithToken()`，
+        # 不去会被注释命中（反向验证时才发现，改回 getPortalUrl 仍通过）。
+        ft_code = "\n".join(
+            ln for ln in ft.splitlines()
+            if not ln.lstrip().startswith("//"))
+        idx = ft_code.find("QRCodeView::showDialog")
+        seg = ft_code[max(0, idx - 1500):idx + 200] if idx > 0 else ""
+        ok_tok = "getPortalUrlWithToken()" in seg
+        check("门户二维码 URL 带访问令牌", ok_tok,
+              "" if ok_tok else "二维码仍在用不带 token 的 URL（扫码后全 401）")
+        # 讲解文字里不该写 token（屏幕会被拍、截图会外传）
+        ok_show = "getPortalUrl()" in seg or "shown" in seg
+        check("门户 URL 展示文案不含令牌", ok_show,
+              "" if ok_show else "提示文字可能直接显示带 token 的 URL")
+
     # ── 含凭据的配置文件必须仅属主可读（0600）──────────────
     #
     # 实测（第 199 轮）：`network_sources.json`（WebDAV 密码）、

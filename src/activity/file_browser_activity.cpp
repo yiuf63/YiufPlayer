@@ -957,9 +957,21 @@ void FileBrowserActivity::renderSourcesContent() {
         web_portal_cell->setChevron(true);
         web_portal_cell->registerClickAction([](brls::View*) {
             WebPortal::getInstance().start(8888);
-            std::string url = WebPortal::getInstance().getPortalUrl();
+            // **二维码必须用带令牌的地址。**
+            //
+            // 门户的 `/api/*` 全部要求令牌；前端从 `location.search` 的
+            // `?token=` 取出后写 Cookie。而这里原来用的是 `getPortalUrl()`
+            // —— 二维码里没有 token，手机扫码打开页面后所有接口都是 401，
+            // 页面直接显示「未授权：请重新扫描掌机上的二维码（地址里需带
+            // token 参数）」—— 一个死循环（第 202 轮发现）。
+            //
+            // `getPortalUrlWithToken()` 一直存在且从未被调用过。
+            std::string url = WebPortal::getInstance().getPortalUrlWithToken();
+            // 显示/讲解文字里**不写 token**（屏幕会被拍、截图会外传），
+            // 二维码本身带即可。
+            const std::string shown = WebPortal::getInstance().getPortalUrl();
             QRCodeView::showDialog(i18n::tr("lib.qr_short", "手机扫码配置"), url,
-                                   i18n::tr("lib.qr_hint", "手机连接同一 Wi-Fi 后扫码即可管理配置与插件\n") + url);
+                                   i18n::tr("lib.qr_hint", "手机连接同一 Wi-Fi 后扫码即可管理配置与插件\n") + shown);
             return true;
         });
         list->addView(web_portal_cell);

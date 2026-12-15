@@ -1360,37 +1360,81 @@ def check_network(tmpdir, media):
     env["MUVIK_WINDOW"] = "1280x720"
     env["MUVIK_PORTAL"] = "1"     # 让 WebPortal 也起来，检查它是否有出站
     env.pop("MUVIK_FRAMEGRAB", None)
-    proc = sp.Popen([str(BIN)], cwd=str(BIN.parent), env=env,
-                    stdin=sp.DEVNULL, stdout=sp.DEVNULL,
-                    stderr=sp.DEVNULL)
-    try:
-        _time.sleep(6)           # 给足启动 + 可能的"上报"时间
-        out = sp.run(["lsof", "-a", "-p", str(proc.pid), "-i", "-n", "-P"],
-                     stdout=sp.PIPE, stderr=sp.DEVNULL,
-                     text=True, timeout=20).stdout
-        lines = [ln for ln in out.splitlines()[1:] if ln.strip()]
-        # 只看「已建立」的连接 —— LISTEN 是服务端，不是出站
-        established = [ln for ln in lines
-                       if "ESTABLISHED" in ln or "SYN_SENT" in ln
-                       or "->" in ln and "LISTEN" not in ln]
-        record("网络", "没有出站连接（隐私声明）", not established,
-               "" if not established
-               else f"发现 {len(established)} 条：" +
-                    established[0][:70])
-        # WebPortal 应当只有监听
-        listens = [ln for ln in lines if "LISTEN" in ln]
-        record("网络", "WebPortal 仅有监听（无外连）", bool(listens),
-               f"{len(listens)} 个监听端口" if listens
-               else "未监听（MUVIK_PORTAL=1 应开启）")
-    finally:
+    # 需要读日志里的访问令牌 → stdout 不能是 DEVNULL。
+    # 用文件重定向（不是管道）：Popen 读管道时若进程没退出，
+    # 内容会留在缓冲里；文件随写随读。
+    logf = Path(tmpdir) / "net_portal.log"
+    with open(logf, "w") as _lf:
+        proc = sp.Popen([str(BIN)], cwd=str(BIN.parent), env=env,
+                        stdin=sp.DEVNULL, stdout=_lf,
+                        stderr=sp.STDOUT)
         try:
-            proc.terminate()
-            proc.wait(timeout=8)
-        except Exception:              # noqa: BLE001
+            _time.sleep(6)       # 给足启动 + 可能的"上报"时间
+            out = sp.run(["lsof", "-a", "-p", str(proc.pid), "-i", "-n", "-P"],
+                         stdout=sp.PIPE, stderr=sp.DEVNULL,
+                         text=True, timeout=20).stdout
+            lines = [ln for ln in out.splitlines()[1:] if ln.strip()]
+            # 只看「已建立」的连接 —— LISTEN 是服务端，不是出站
+            established = [ln for ln in lines
+                           if "ESTABLISHED" in ln or "SYN_SENT" in ln
+                           or "->" in ln and "LISTEN" not in ln]
+            record("网络", "没有出站连接（隐私声明）", not established,
+                   "" if not established
+                   else f"发现 {len(established)} 条：" +
+                        established[0][:70])
+            # WebPortal 应当只有监听
+            listens = [ln for ln in lines if "LISTEN" in ln]
+            record("网络", "WebPortal 仅有监听（无外连）", bool(listens),
+                   f"{len(listens)} 个监听端口" if listens
+                   else "未监听（MUVIK_PORTAL=1 应开启）")
+
+            # ── 门户鉴权真的生效（第 202 轮）──
+            #
+            # 之前只查了「只有监听」。但门户对 LAN 提供插件配置读写 /
+            # 按键注入 / 插件安装 —— 必须验证**无令牌被拒、有令牌可通**，
+            # 否则「加了鉴权」只是一句声明。
+            #
+            # 令牌从日志里取（`访问令牌: <32 hex>`）—— 这也是为什么
+            # 日志必须 0600（第 200 轮）。
+            log_net = logf.read_text(encoding="utf-8", errors="replace")
+            import re as _re2
+            m_tok = _re2.search(r"访问令牌:\s*([0-9a-f]{32})", log_net)
+            m_port = _re2.search(r"WebPortal 局域网配置服务已启动: "
+                                 r"http://[^:]+:(\d+)", log_net)
+            port_net = int(m_port.group(1)) if m_port else 8888
+            if m_tok:
+                tok = m_tok.group(1)
+                try:
+                    code_no = sp.run(
+                        ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+                         "--max-time", "3",
+                         f"http://127.0.0.1:{port_net}/api/status"],
+                        stdout=sp.PIPE, stderr=sp.DEVNULL, text=True,
+                        timeout=10).stdout.strip()
+                    record("网络", "门户无令牌被拒", code_no == "401",
+                           f"HTTP {code_no}")
+                    code_yes = sp.run(
+                        ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+                         "--max-time", "3", "-H", f"X-Auth-Token: {tok}",
+                         f"http://127.0.0.1:{port_net}/api/status"],
+                        stdout=sp.PIPE, stderr=sp.DEVNULL, text=True,
+                        timeout=10).stdout.strip()
+                    record("网络", "门户带令牌可通", code_yes == "200",
+                           f"HTTP {code_yes}")
+                except Exception as _e2:       # noqa: BLE001
+                    record("网络", "门户鉴权可测", False, str(_e2))
+            else:
+                record("网络", "门户日志含访问令牌", False,
+                       "日志里没有「访问令牌: <32 hex>」")
+        finally:
             try:
-                proc.kill()
-            except Exception:          # noqa: BLE001
-                pass
+                proc.terminate()
+                proc.wait(timeout=8)
+            except Exception:              # noqa: BLE001
+                try:
+                    proc.kill()
+                except Exception:          # noqa: BLE001
+                    pass
 
 
 def check_crashlog(tmpdir, media):
