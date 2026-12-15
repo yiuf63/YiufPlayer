@@ -401,6 +401,22 @@ def main():
     print()
     print("── 宣传片（Valve 发版必需）──")
     trailer = ROOT / "docs/store-assets/trailer/yiufplayer-trailer.mp4"
+    # **宣传片必须比截图新** —— 它是由 12 张截图合成的。
+    #
+    # 实测（第 195 轮）：12 张截图在 11:30 全部重拍（修掉 `/Users/yiuf`
+    # 与「未检测到创意工坊」），但宣传片还是 05:21 用旧截图生成的 ——
+    # 视频里仍带着 `/Users/yiuf/Movies`。截图检查只看截图，
+    # 宣传片检查只看规格，**没人看两者谁新**。
+    if trailer.exists():
+        newest_shot = max((f.stat().st_mtime for f in SHOTS.glob("*.png")),
+                          default=0.0)
+        if newest_shot > 0 and trailer.stat().st_mtime < newest_shot - 1.0:
+            lag_h = (newest_shot - trailer.stat().st_mtime) / 3600.0
+            ok = False
+            print(f" ✗ 宣传片比截图旧 {lag_h:.1f} 小时 —— "
+                  f"它由截图合成，请重跑 gen_store_trailer.py")
+        elif newest_shot > 0:
+            print(f" ✓ 宣传片不旧于截图（旧 {max(0.0, (newest_shot - trailer.stat().st_mtime)) / 3600:.1f} 小时）")
     if not trailer.exists():
         ok = False
         print(" ✗ 缺少宣传片 docs/store-assets/trailer/yiufplayer-trailer.mp4")

@@ -1356,11 +1356,19 @@ def check_store_check_count():
     # 统计 script 里宣传片段的检查数：`("label", cond, detail)` 三元组
     stxt = sc.read_text(encoding="utf-8", errors="ignore")
     idx = stxt.find("宣传片（Valve 发版必需）")
-    seg = stxt[idx:idx + 4000] if idx > 0 else stxt
+    # **窗口要够长。** 原 4000 字符只到「转场无重影」前面一点（它在 +4172），
+    # 于是 `if "转场无重影" in seg` 恒 False —— 实际 8 项只数出 7 项，
+    # 再新增一项后数出 8 项。加到 7000 才覆盖到转场检查。
+    seg = stxt[idx:idx + 7000] if idx > 0 else stxt
     n_checks = len(re.findall(r'\("(?:分辨率|16:9|帧率|码率|H\.264|含 AAC|时长|转场)[^"]*",',
                               seg))
     # 转场检查是单独一段（不在 checks 列表里），算 1
     if "转场无重影" in seg:
+        n_checks += 1
+    # **宣传片新鲜度**（不旧于截图）同样是单独一段（第 195 轮新增）。
+    # 它在 trailer.exists() 里提前判断、单独 print，不在 checks 列表里 ——
+    # 不加这里，文档写 8 项而统计得 7 项，检查自己会报错。
+    if "不旧于截图" in seg:
         n_checks += 1
     for name, claimed in claimed_map.items():
         check(f"{name} 的宣传片校验项数与实际一致", claimed == n_checks,

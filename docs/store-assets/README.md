@@ -13,14 +13,14 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 | 文件 | `trailer/yiufplayer-trailer.mp4` | `.mp4`/`.mov`/`.wmv` |
 | 分辨率 | 1920×1080 | 最高 1920×1080 |
 | 帧率 | 30 fps | 30/29.97 或 60/59.94 |
-| 码率 | 5485 Kbps | 5,000+ Kbps |
+| 码率 | 5414 Kbps | 5,000+ Kbps |
 | 编码 | H.264 + AAC | 首选 |
 | 时长 | 31.6 秒 | — |
 
 生成方式：`python3 scripts/gen_store_trailer.py`（用 12 张截图各 3 秒 +
 缓慢推近 + 淡入淡出，补静音音轨）。**程序化产出、可复现**。
 
-规格校验已并入 `scripts/check_store_assets.py`（8 项：规格 7 + 转场无重影）。
+规格校验已并入 `scripts/check_store_assets.py`（9 项：规格 7 + 转场无重影 + 不旧于截图）。
 
 > ⚠️ 这是「界面演示片」而非「操作录屏」。Valve 未强制要求录屏，
 > 但评审可能更希望看到真实操作 —— 有条件时应替换。
