@@ -496,6 +496,39 @@ def main():
             got = [n for n in names if f"{root}/resources/{sub}/" in n]
             record(f"{stem} 资源 {sub}/", len(got) >= min_n, f"{len(got)} 个")
 
+        # 4.5 **depot 构成数字（文档 vs 实测）**
+        #
+        # 实测（第 233 轮）：`STEAM-RELEASE-REQUIREMENTS.md` 写
+        # `resources/ 60 个文件 0.6 MB`，而 tar 里实际是 **59 个文件
+        # 16.5 MB**（0.6 MB 漏算了字体，差 27 倍）。
+        # 这类「实测值」随每次打包过期，且没人核对。
+        if "steamos" in stem:
+            _docs = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
+            if _docs.exists():
+                _dt = _docs.read_text(encoding="utf-8", errors="ignore")
+                _m = _re.search(
+                    r"resources/\s+(\d+) 个文件\s+([\d.]+) MB", _dt)
+                if _m:
+                    _claimed_n = int(_m.group(1))
+                    _claimed_mb = float(_m.group(2))
+                    _res_files = [
+                        n for n in names
+                        if f"{root}/resources/" in n
+                        and tf.getmember(n).isfile()]
+                    _actual_n = len(_res_files)
+                    _actual_mb = sum(
+                        tf.getmember(n).size for n in _res_files) / (
+                        1024 * 1024)
+                    record(f"{stem} depot resources 文件数与文档一致",
+                           _claimed_n == _actual_n,
+                           f"文档 {_claimed_n} / 实测 {_actual_n}")
+                    record(f"{stem} depot resources 体积与文档一致",
+                           abs(_claimed_mb - _actual_mb) <= max(2.0, _actual_mb * 0.1),
+                           f"文档 {_claimed_mb} MB / 实测 {_actual_mb:.1f} MB")
+                else:
+                    record(f"{stem} depot resources 文件数与文档一致", False,
+                           "文档里找不到 resources/ N 个文件 X MB 的构成表")
+
         # 5. 不该有的
         bad = [n for n in names
                if any(seg in n for seg in

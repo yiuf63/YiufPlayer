@@ -100,7 +100,7 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 **本项目状态：✅ 已生成** —— `docs/store-assets/trailer/yiufplayer-trailer.mp4`
 
     分辨率  1920×1080      帧率  30 fps
-    码率    5414 Kbps      编码  H.264 + AAC
+    码率    5530 Kbps      编码  H.264 + AAC
     时长    31.6 秒        容器  .mp4（16:9）
 
 由 `scripts/gen_store_trailer.py` **程序化生成**：把 12 张 1920×1080
@@ -208,7 +208,7 @@ Valve 的定义：
 | :--- | :--- | :--- |
 | 通过 Steam 启动跑满 5 分钟 | ❌ 未做 | 需要先上传 depot，再实测 |
 | 至少 5 张宽屏截图 | ✅ 已准备（12 张，均 1920×1080） | 其中 5 张已指定归类为 gameplay，见 [`store-assets/README.md`](store-assets/README.md)。**仍需在 Steamworks 后台逐张设置类别标签** —— 那是后台操作，图片本身已就绪 |
-| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5414 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
+| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5530 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
 | 商店宣传图（含 logo） | ✅ 8 张 capsule + **12 张截图**（截图均 1920×1080，其中 5 张标注为 gameplay） | 见 `docs/store-assets/` |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
@@ -416,15 +416,17 @@ steamcmd +login <账号> +run_build steampipe/scripts/app_build.vdf +quit
 
 ```
 lib/             356 项（184 个文件 + 172 个符号链接）  213 MB
-resources/        60 个文件                             0.6 MB
+resources/        59 个文件                              17 MB
 yiufplayer                                              7.6 MB
 run.sh                                                   ~0 MB
 ```
 
-> 第 167 轮重新实测：此前写「resources/ 80 个文件 18.0 MB」
-> 「yiufplayer 7.3 MB」，与当前包不符（可能混入了 romfs 或旧构建）。
-> `lib/` 的 356 是 `ls` 计数 —— 里面 172 个是指向同名实体的符号链接，
-> 拆开写更准确。
+> 第 233 轮从 tar 包重新实测（按成员 size 求和）：
+> `lib/` 212.8 MB（356 项 = 184 文件 + 172 符号链接）、
+> `resources/` **16.5 MB / 59 个文件**、`yiufplayer` 7.62 MB，
+> 合计 237.1 MB。此前 `resources/` 写「60 个文件 / 0.6 MB」——
+> **文件数差 1、体积差 27 倍**（0.6 MB 只是 xml/i18n/icon 那些小文件，
+> 漏算了占 16 MB 的字体 `font.ttf` / `font-bold.ttf` / `switch_font.ttf`）。
 
 总计约 238 MB。Steam 对 depot 无体积上限，这个量级正常
 （Steam Linux Runtime 提供 glibc/ALSA/Vulkan，但**不含 libmpv 与 FFmpeg**，

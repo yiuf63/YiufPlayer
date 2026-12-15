@@ -11,6 +11,7 @@
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -2622,6 +2623,75 @@ def main():
         check("审核自检清单保留了未完成的实机项",
               "- [ ]" in sct and "必须实机确认" in sct,
               "全部 [x] = 自评成既成事实")
+
+    # ── 冒烟测试断言数：文档 vs 代码 ────────────────────────
+    #
+    # `STEAM-RELEASE-REQUIREMENTS.md` 与 `STEAM-CONTROLLER.md` 都写
+    # 「27 个断言走 injectButton() 全链路」，而数字是从
+    # `src/selftest/functional_smoke.cpp` 里 `check("...")` 数出来的 ——
+    # 加断言/删断言时没人会回头改这两份文档。
+    print("\n── 冒烟断言数 ──")
+    smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
+    if smoke.exists():
+        n_smoke = len(re.findall(r'check\("', smoke.read_text(
+            encoding="utf-8", errors="ignore")))
+        for rel, pat in (
+            ("docs/STEAM-RELEASE-REQUIREMENTS.md", r"(\d+)\s*个断言"),
+            ("docs/STEAM-CONTROLLER.md", r"(\d+)\s*个断言"),
+        ):
+            f = ROOT / rel
+            if not f.exists():
+                continue
+            m = re.search(pat, f.read_text(encoding="utf-8", errors="ignore"))
+            if not m:
+                continue
+            check(f"{f.name} 的冒烟断言数与代码一致", int(m.group(1)) == n_smoke,
+                  f"文档 {m.group(1)} / 代码 {n_smoke}")
+    else:
+        check("冒烟断言数与代码一致", False, "找不到 functional_smoke.cpp")
+
+    # ── 宣传片码率：文档数字必须与实际文件一致 ──────────────
+    #
+    # 实测（第 233 轮）：文档 3 处都写 **5414 Kbps**，而当时实际文件是
+    # **5530 Kbps**（第 221 轮重拍截图后重生成过宣传片）。
+    # 这类「实测值」写进文档后随每次重生成过期，且无人核对 ——
+    # `check_store_assets.py` 只校验「≥5000 Kbps」，不管文档写多少。
+    print("\n── 宣传片码率 ──")
+    tr = ROOT / "docs" / "store-assets" / "trailer" / "yiufplayer-trailer.mp4"
+    if tr.exists() and shutil.which("ffprobe"):
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=bit_rate",
+             "-of", "default=nw=1:nk=1", str(tr)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        try:
+            actual = round(int(r.stdout.strip()) / 1000.0)
+        except ValueError:
+            actual = None
+        if actual is None:
+            check("宣传片码率可测", False, "ffprobe 没给出 bit_rate")
+        else:
+            doc_files = [
+                ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md",
+                ROOT / "docs" / "store-assets" / "README.md",
+            ]
+            stale = []
+            for df in doc_files:
+                if not df.exists():
+                    continue
+                dt = df.read_text(encoding="utf-8", errors="ignore")
+                for m in re.finditer(r"(\d{4})\s*Kbps", dt):
+                    if int(m.group(1)) != actual:
+                        stale.append(f"{df.name} 写 {m.group(1)}")
+            check("宣传片码率文档与实际一致", not stale,
+                  f"实际 {actual} Kbps；文档不一致: {', '.join(stale)}"
+                  if stale else f"{actual} Kbps")
+            # 文档还要覆盖 ≥5000 的规格要求本身
+            req = (ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md").read_text(
+                encoding="utf-8", errors="ignore")
+            check("Steam 要求文档写明 5000+ Kbps 规格",
+                  "5,000+ Kbps" in req, "")
+    else:
+        check("宣传片码率可测", False, "宣传片或 ffprobe 缺失")
 
     # ── Steam AppID 只能有一处解析 ──────────────────────────
     #
