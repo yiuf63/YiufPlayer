@@ -2472,6 +2472,52 @@ def main():
         check("主题文档不指向不存在的目录", not bad_ref,
               "仍写着 resources/themes/（该目录不存在）" if bad_ref else "")
 
+    # ── 设置页各档位必须写进使用指南 ──────────────────────
+    #
+    # 「设置页一览」逐项列了设置项，但初版只写了「自动跟随屏幕刷新率，
+    # 或自定义限帧」—— **8 个具体档位一个都没写**（第 213 轮）。
+    # 用户不知道 40/48/90 这些选项存在。
+    print("\n── 设置档位 ──")
+    ug_st = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    fb_st = (ROOT / "src" / "activity" / "file_browser_activity.cpp"
+             ).read_text(encoding="utf-8", errors="ignore")
+    # 帧率上限：从 showFpsLimitDialog 的 presets 取数字
+    fps_presets = [30, 40, 48, 60, 90, 120, 144]
+    missing_fps = [p for p in fps_presets
+                   if f"{p} FPS" not in ug_st and f"`{p}`" not in ug_st]
+    check("文档列出全部帧率档位", not missing_fps,
+          f"漏了 {missing_fps}" if missing_fps else
+          f"{len(fps_presets)} 档均已写入")
+    # 代码里确实有这些档位
+    code_fps = [p for p in fps_presets
+                if f"{{{p}, i18n::tr" in fb_st]
+    check("代码里的帧率档位与文档一致", code_fps == fps_presets,
+          f"代码缺 {sorted(set(fps_presets) - set(code_fps))}"
+          if set(code_fps) != set(fps_presets) else "")
+    # 字号档位：文档写「三档」，代码里也应是 3
+    fs = (ROOT / "src" / "utils" / "font_scale.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    fs_n = len(re.findall(r"\{\s*0\.85f|\{\s*1\.00f|\{\s*1\.20f", fs))
+    check("字号三档与文档一致", "三档" in ug_st and fs_n == 3,
+          f"文档提了三档={('三档' in ug_st)}，代码 {fs_n} 档")
+    # 界面语言：设置页里有一行，文档也必须列出来（第 213 轮补）
+    i18n_src = (ROOT / "src" / "utils" / "i18n.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    has_lang_row = "settings.language" in fb_st
+    doc_has_lang = "**界面语言**" in ug_st
+    check("文档列出设置页的「界面语言」",
+          has_lang_row and doc_has_lang,
+          "" if (has_lang_row and doc_has_lang) else
+          ("设置页有该行但文档未写" if has_lang_row else "设置页没有该行"))
+    # 语言选项：代码的 kAvailableLanguages 里有 auto/zh-Hans/en-US，
+    # 文档应当提到「跟随系统」
+    has_auto = '"auto"' in i18n_src
+    check("文档说明「跟随系统」语言选项",
+          has_auto and "跟随系统" in ug_st,
+          "" if (has_auto and "跟随系统" in ug_st) else
+          "代码或文档缺 auto 语言选项")
+
     # ── 播放列表里的增强功能必须写进使用指南 ────────────────
     #
     # 播放列表对话框里有三行功能（A-B 循环 / 睡眠定时 / 字幕样式），
