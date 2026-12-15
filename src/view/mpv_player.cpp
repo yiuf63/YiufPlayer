@@ -14,6 +14,7 @@
 #include "ui/design.hpp"
 #include "ui/icons.hpp"
 #include "utils/playback_history.hpp"
+#include "utils/pixel_format.hpp"
 #include "utils/url_redact.hpp"
 #include "utils/scanner.hpp"
 #include "utils/i18n.hpp"
@@ -2886,7 +2887,11 @@ void MPVPlayerView::updateFormatBadges() {
     // （`p010`）。只查前者的话 `10-BIT` 徽标**永远不出现** —— 默认就是
     // hwdec=auto-safe，等于对绝大多数用户不显示。
     //
-    // 软解时 pixfmt=`yuv420p10`、hw-pixelformat=null；两者拼起来判断即可。
+    // **但别用子串匹配。** 第 204 轮用「拼起来找 "10"/"12"」实现，
+    // 结果硬解 8-bit H.264 时读到 `videotoolbox` + `nv12`，
+    // **"nv12" 里的 12 被当成位深** → 8-bit 片源一律显示 `10-BIT`
+    // （实测 2026-12-15：`720P|10-BIT|AVC|24 FPS|HW ACCEL`，而软解正确）。
+    // 现在走 `pixelFormatDepth()` 按 FFmpeg 命名规则解析（单测覆盖）。
     char* pixfmt = mpv_get_property_string(mpv_, "video-params/pixelformat");
     char* hwpixfmt = mpv_get_property_string(mpv_, "video-params/hw-pixelformat");
     bool is_hdr = false;
@@ -2898,10 +2903,13 @@ void MPVPlayerView::updateFormatBadges() {
     if (is_hdr) {
         format_badges_.push_back({"HDR", true});
     } else {
-        std::string pf = std::string(pixfmt ? pixfmt : "") +
-                         std::string(hwpixfmt ? hwpixfmt : "");
-        if (pf.find("10") != std::string::npos ||
-            pf.find("12") != std::string::npos) {
+        // 硬件解码器名（videotoolbox 等）不是像素格式，depth=0；
+        // 取两者较大的位深：copy 回放时 pixelformat 是 8-bit 输出格式、
+        // hw-pixelformat 才是片源位深（p010），应以后者为准。
+        const int d1 = pixelFormatDepth(pixfmt ? pixfmt : "");
+        const int d2 = pixelFormatDepth(hwpixfmt ? hwpixfmt : "");
+        const int depth = d1 > d2 ? d1 : d2;
+        if (depth >= 10) {
             format_badges_.push_back({"10-BIT", false});
         }
     }

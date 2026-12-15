@@ -244,12 +244,33 @@ def main():
         else:
             hashes[h] = p.name
         # 非空检查：全黑或单色的图没有信息量
+        #
+        # **std 不够。** 第 221 轮重生成截图时抓到一张 `10-audio-tracks.png`
+        # 是整屏均匀的 rgb(17,17,17)（界面已清屏但尚未绘制），
+        # std=7.5 > 5.0 —— 旧的 `std < 5` 判据直接放行。
+        # 加两条：唯一颜色数太少 / 大面积单色（主色占比过高）也算空白。
         if a.std() < 5.0:
             print(f" ✗ {p.name:26s} 几乎是单色图（std={a.std():.1f}）")
             ok = False
-        else:
-            print(f" ✓ {p.name:26s} {im.size} std={a.std():.0f}")
-            n_shots += 1
+            continue
+        # 唯一颜色数：正常界面截图有几百种以上（抗锯齿/渐变）。
+        # 整屏单色只有 1 种；即使有极少量噪声也远低于 32。
+        flat = a.reshape(-1, 3)
+        uniq = len(np.unique(flat, axis=0))
+        if uniq < 32:
+            print(f" ✗ {p.name:26s} 只有 {uniq} 种颜色（空白帧 / 未绘制）")
+            ok = False
+            continue
+        # 主色占比：正常界面不会有一种颜色占 95% 以上。
+        vals, counts = np.unique(flat, axis=0, return_counts=True)
+        dom = float(counts.max()) / float(flat.shape[0])
+        if dom > 0.95:
+            print(f" ✗ {p.name:26s} 主色占 {dom * 100:.0f}%（几乎空白）")
+            ok = False
+            continue
+        print(f" ✓ {p.name:26s} {im.size} std={a.std():.0f} "
+              f"色数={uniq}")
+        n_shots += 1
         del a, im
 
     # ── Valve 2026-11 新规：≥5 张 gameplay 截图 ──

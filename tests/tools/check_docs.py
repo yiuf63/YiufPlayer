@@ -2430,6 +2430,14 @@ def main():
         check("10-BIT 徽标同时读取 hw-pixelformat", ok_both,
               "" if ok_both else
               "只读 pixelformat，硬解下徽标永远不显示")
+        # **不得退回「拼字符串找数字」的判定**（第 221 轮 8-bit 误标 10-BIT）。
+        # 判据：该段必须调用 pixelFormatDepth(，且不得出现
+        # `find("10")` / `find("12")` 这种子串匹配。
+        no_substr = ('pixelFormatDepth(' in seg
+                     and 'find("10")' not in seg and 'find("12")' not in seg)
+        check("10-BIT 判定按格式解析而非子串匹配", no_substr,
+              "" if no_substr else
+              "回到子串匹配会把 nv12（8-bit）判成 10-bit")
         ok_hdr_branch = "is_hdr" in seg and "else" in seg
         check("HDR 与 10-BIT 是互斥分支", ok_hdr_branch,
               "" if ok_hdr_branch else "HDR 与 10-BIT 判断结构异常")

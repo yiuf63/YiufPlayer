@@ -1448,6 +1448,42 @@ def check_hdr(tmpdir, media):
         else:
             record("HDR", f"{tag} 画面已渲染", False, "抓帧失败")
 
+    # ── 反例：8-bit 片源**不能**显示 10-BIT / HDR ──
+    #
+    # 第 221 轮：重新生成商店截图时发现 8-bit H.264 硬解显示
+    # `720P|10-BIT|AVC|24 FPS|HW ACCEL`。原因是第 204 轮修「硬解下徽标
+    # 不出现」时用了**字符串拼接找 "12"** —— 硬解 `hw-pixelformat=nv12`，
+    # nv12 是 8-bit，但名字里的 12 被当成了位深。
+    #
+    # 只测 10-bit 正例是抓不到这个的：10-bit 两个分支都能过。
+    # 必须有一个 8-bit 反例。
+    clip8 = Path(tmpdir) / "sdr8.mp4"
+    if not clip8.exists():
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+             "-i", "testsrc2=duration=4:size=960x540:rate=10",
+             "-c:v", "libx264", "-preset", "ultrafast",
+             "-pix_fmt", "yuv420p", str(clip8)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=60)
+    if clip8.exists() and clip8.stat().st_size > 0:
+        cfg8 = Path(tmpdir) / "cfg_sdr8"
+        cfg8.mkdir(parents=True, exist_ok=True)
+        rc8, log8, _ = grab(
+            tmpdir, "sdr8",
+            {"XDG_CONFIG_HOME": str(cfg8),
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_FRAMEGRAB_AT_MS": "1800"},
+            args=[str(clip8)])
+        badge8 = next((ln.strip() for ln in log8.splitlines()
+                       if "格式徽标" in ln), "")
+        # 硬解下（默认 auto-safe）最容易踩到；软解也一起验
+        record("HDR", "sdr8 8-bit 不标 10-BIT/HDR",
+               bool(badge8) and "10-BIT" not in badge8 and "HDR" not in badge8,
+               badge8 if badge8 else "日志里没有格式徽标行")
+    else:
+        record("HDR", "生成 sdr8 素材", False, "ffmpeg 未产出文件")
+
 
 def check_screens(tmpdir, media):
     """多种窗口尺寸下的布局一致性（不假定屏幕尺寸）。"""

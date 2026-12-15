@@ -166,6 +166,7 @@ PLUGIN_FLAGS="$BOREALIS_INC $QUICKJS_INC $FMT_LIB $QUICKJS_LIB $CURL_LIBS -ldl -
 TESTS=(
     "app_paths|tests/unit/test_app_paths.cpp|src/utils/app_paths.cpp|"
     "ab_loop|tests/unit/test_ab_loop.cpp|src/utils/ab_loop.cpp|"
+    "pixel_format|tests/unit/test_pixel_format.cpp|src/utils/pixel_format.cpp|"
     "sleep_timer|tests/unit/test_sleep_timer.cpp|src/utils/sleep_timer.cpp|"
     "subtitle_style|tests/unit/test_subtitle_style.cpp|src/utils/subtitle_style.cpp|src/utils/ui_settings.cpp src/utils/app_paths.cpp|"
     "ui_settings|tests/unit/test_ui_settings.cpp|src/utils/ui_settings.cpp|src/utils/app_paths.cpp|"
