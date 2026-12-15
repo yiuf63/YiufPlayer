@@ -2,6 +2,7 @@
 #include <string>
 #include "view/now_playing_bar.hpp"
 #include "activity/now_playing_activity.hpp"
+#include <borealis/core/touch/tap_gesture.hpp>
 #include "utils/scanner.hpp"
 #include "utils/i18n.hpp"
 #include "ui/design.hpp"
@@ -30,6 +31,10 @@ NowPlayingBar::NowPlayingBar(brls::AppletFrame* frame) {
         brls::Application::pushActivity(new NowPlayingActivity());
         return true;
     });
+    // 触屏也要能点进「正在播放」。
+    // `registerClickAction` 只挂 BUTTON_A 手柄动作；手指点它不会触发，
+    // 必须配 TapGestureRecognizer（第 189 轮核对，同 ToolButton）。
+    this->addGestureRecognizer(new brls::TapGestureRecognizer(this));
 
     // 必须用**绝对定位**贴在底部。
     //

@@ -66,10 +66,17 @@ ViewSheet::ViewSheet(std::function<void()> on_change, std::function<void()> on_c
     this->setJustifyContent(brls::JustifyContent::FLEX_END);
     this->setAlignItems(brls::AlignItems::CENTER);
     // 点击遮罩空白处关闭。panel 自己吃掉点击，否则点面板也会关闭。
+    //
+    // **同时要挂 TapGestureRecognizer。**
+    // `registerClickAction` 只注册 BUTTON_A 手柄动作；触屏点击由
+    // TapGestureRecognizer 派发（见 application.cpp 的
+    // gestureRecognizerRequest）。只挂 ClickAction 的话，手指点遮罩
+    // 什么也不会发生（第 189 轮核对：ToolButton 与 ViewSheet 都漏了）。
     this->registerClickAction([this](brls::View*) {
         this->hide();
         return true;
     });
+    this->addGestureRecognizer(new brls::TapGestureRecognizer(this));
     this->registerAction(i18n::tr("common.close", "关闭"), brls::ControllerButton::BUTTON_B,
                          [this](brls::View*) {
                              this->hide();

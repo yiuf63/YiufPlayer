@@ -4,6 +4,7 @@
 // 无缩略图时收成一条紧凑行 —— 这不是降级方案，是为 thin 包做的**第一等状态**。
 
 #include "view/resume_hero.hpp"
+#include <borealis/core/touch/tap_gesture.hpp>
 
 #include <algorithm>
 
@@ -69,6 +70,11 @@ ResumeHero::ResumeHero(ResumeHeroSpec spec) : spec_(std::move(spec)) {
     has_art_ = ui::sceneImageFileExists(art_.thumb_path);
 
     setFocusable(true);
+    // 触屏也要能点这张「继续观看」卡。
+    // `registerClickAction`（调用点在 file_browser_activity）只挂
+    // BUTTON_A 手柄动作；没有 TapGestureRecognizer 的话，手指点上去
+    // 不触发（第 189 轮核对）。
+    this->addGestureRecognizer(new brls::TapGestureRecognizer(this));
     setHeight(has_art_ ? HEIGHT : COMPACT_H);
 }
 

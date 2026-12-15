@@ -52,6 +52,16 @@ ToolButton::ToolButton(std::string text, ui::Icon icon, float fontSize)
     this->setHideHighlight(true);   // 焦点由我们自己画
     this->setHeight(HEIGHT);
     this->setWidth(widthFor(text_, icon_, false, false));
+    // **触屏也要能点。**
+    //
+    // 工具行里的「搜索」「视图与排序」、视图菜单里的选项 chip 都是
+    // ToolButton。它们只调了 `registerClickAction`（那只挂 BUTTON_A
+    // 手柄动作），**没有 TapGestureRecognizer** —— 手指点上去不会触发。
+    //
+    // `MediaCell` / `MediaGridCard` 都装了它（见各自构造函数），
+    // 所以列表能点、工具按钮不能点，是个盲区。
+    // UI-DESIGN 硬性规则 2：任何操作都必须有触屏路径。
+    this->addGestureRecognizer(new brls::TapGestureRecognizer(this));
 }
 
 void ToolButton::setText(std::string text) {

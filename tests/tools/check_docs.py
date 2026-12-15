@@ -395,6 +395,53 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_clickable_views_have_tap():
+    """可点击的自绘视图必须装 TapGestureRecognizer，否则触屏点不动。
+
+    实测（第 189 轮）：`ToolButton` 只调了 `registerClickAction`
+    —— 那只挂 BUTTON_A **手柄动作**，没有 `TapGestureRecognizer`，
+    所以手指点「搜索」「视图与排序」和视图菜单里的 chip 都不触发。
+
+    对比：`MediaCell` / `MediaGridCard` / `MediaFolderCard` 都装了
+    （见各自构造函数），所以列表能点、工具按钮不能点 —— 是个盲区。
+
+    UI-DESIGN 硬性规则 2：「任何操作都必须有触屏路径」。
+
+    判据：所有调用 `registerClickAction` 的自绘视图类（在 src/view/ 下
+    且有 registerClickAction 的 .cpp），其构造函数所在文件必须出现
+    `addGestureRecognizer` 与 `TapGestureRecognizer`。
+    """
+    views = ROOT / "src" / "view"
+    if not views.is_dir():
+        return
+    bad = []
+    checked = 0
+    for f in sorted(views.glob("*.cpp")):
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        if "registerClickAction" not in txt:
+            continue
+        checked += 1
+        # 有手势文件里的名字或 `this` 上挂了 ClickAction 才算「本类可点」
+        has_tap = ("addGestureRecognizer" in txt
+                   and "TapGestureRecognizer" in txt)
+        if has_tap:
+            continue
+        # **`registerClickAction` 只挂在自带手势的控件上 = 不算缺失。**
+        #
+        # `track_menu.cpp` 写的是 `cell->registerClickAction(...)`，
+        # 而 cell 是 `MediaCell` —— 它自己的构造函数里已装
+        # TapGestureRecognizer（media_cell.cpp:27）。本文件不用再装。
+        # 判据：这个文件里**没有**对本类 this 或裸 Box 调 ClickAction。
+        only_subview = bool(re.search(
+            r"cell->registerClickAction|card->registerClickAction", txt)) \
+            and not re.search(r"this->registerClickAction", txt)
+        if only_subview:
+            continue
+        bad.append(f.name)
+    check("调 registerClickAction 的视图都有触屏手势", not bad,
+          f"缺 TapGestureRecognizer：{bad}" if bad else f"{checked} 个文件均具备")
+
+
 def check_touch_target_minimum():
     """UI-DESIGN 的硬性规则「触控目标最小 44」必须真的成立。
 
@@ -1529,6 +1576,7 @@ def main():
     check_ui_design_constants()
     check_ui_design_osd_formulas()
     check_touch_target_minimum()
+    check_clickable_views_have_tap()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
