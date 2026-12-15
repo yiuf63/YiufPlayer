@@ -29,6 +29,18 @@ public:
     // 确保某个目录存在，返回是否成功
     static bool ensureDir(const std::string& dir);
 
+    // **把文件权限收紧为「仅属主可读写」（0600）。**
+    //
+    // 为什么需要：`network_sources.json` 存 WebDAV 密码、`plugin_config.dat`
+    // 存插件 API key、`history.dat` 存播放记录。默认 umask 022 下它们是
+    // 0644 —— **同机其他用户可读**（第 199 轮实测确认）。
+    //
+    // 只对含凭据的文件调用；普通配置文件（库列表、缓存）保持默认权限
+    // 也无妨，但统一收紧更省心。
+    //
+    // 失败不致命（只读文件系统 / 不支持的平台）—— 返回 false，调用方忽略。
+    static bool restrictToOwner(const std::string& path);
+
     // 把绝对路径里的主目录缩写成 `~`，便于在界面里显示。
     //
     // 例：/home/deck/.config/yiufplayer/plugins

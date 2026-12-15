@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "utils/playback_history.hpp"
+#include "utils/app_paths.hpp"
 #include "utils/url_redact.hpp"
 
 namespace {
@@ -76,7 +77,6 @@ std::string unescapeField(const std::string& in) {
 }
 
 }  // namespace
-#include "utils/app_paths.hpp"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -210,6 +210,9 @@ void PlaybackHistory::save() {
                 << rec.aid << "|"
                 << (rec.completed ? 1 : 0) << "\n";
     }
+    outfile.close();
+    // 播放历史含本地路径与（已脱敏的）网络源地址 —— 也收紧为仅属主可读。
+    AppPaths::restrictToOwner(filepath);
 }
 
 // 断点续播判定 —— 唯一一处定义。

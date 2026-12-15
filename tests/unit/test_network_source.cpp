@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <sys/stat.h>
 
 using namespace muvik;
 
@@ -53,6 +54,23 @@ int main() {
     CHECK_EQ(store.getSources().size(), 1, "重新加载后恢复源数据");
     CHECK_TRUE(store.getSource("net_test_1", found), "恢复后查找到指定源");
     CHECK_EQ(found.name, std::string("群晖 NAS (修改)"), "持久化数据一致");
+
+    // ── 凭据文件权限必须是 0600 ──
+    //
+    // **实测（第 199 轮）**：`network_sources.json` / `plugin_config.dat` /
+    // `history.dat` 都是默认 umask 下的 0644 —— 同机其他用户能读到
+    // NAS 密码与插件 API key。
+    //
+    // 判据：save() 之后 stat 文件的 mode，组与其他用户位必须为 0。
+    TEST_BEGIN("网络源模型 / 凭据文件权限收紧");
+    {
+        struct stat st{};
+        const std::string f = "/tmp/muvik_test_netsrc/yiufplayer/network_sources.json";
+        CHECK_TRUE(::stat(f.c_str(), &st) == 0, "配置文件存在");
+        const bool owner_only = (st.st_mode & (S_IRWXG | S_IRWXO)) == 0;
+        CHECK_TRUE(owner_only, "network_sources.json 仅属主可读写（无组/其他权限）");
+        CHECK_TRUE((st.st_mode & S_IRUSR) != 0, "属主可读");
+    }
 
     // 删除源
     CHECK_TRUE(store.removeSource("net_test_1"), "删除源成功");

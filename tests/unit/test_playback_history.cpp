@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <sys/stat.h>
 
 using namespace muvik;
 
@@ -174,6 +175,18 @@ int main() {
                    "history.dat 里没有 query 密钥");
         CHECK_TRUE(all.find("token=***") != std::string::npos,
                    "query 密钥已脱敏");
+    }
+
+    TEST_BEGIN("播放历史 / 历史文件权限收紧");
+    {
+        // 播放历史含本地路径与网络源地址，同样收为 0600（第 199 轮）。
+        h.updateProgress("/m/perm-test.mp4", 30, 60, 1, 1);
+        struct stat st{};
+        const std::string f =
+            "/tmp/muvik_test_history/yiufplayer/history.dat";
+        CHECK_TRUE(::stat(f.c_str(), &st) == 0, "history.dat 存在");
+        const bool owner_only = (st.st_mode & (S_IRWXG | S_IRWXO)) == 0;
+        CHECK_TRUE(owner_only, "history.dat 仅属主可读写");
     }
 
     TEST_BEGIN("播放历史 / 基础读写");

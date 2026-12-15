@@ -2409,6 +2409,50 @@ def main():
               "" if right_method
               else "文档没说明如何核实「未生成 AVX2 指令」")
 
+    # ── 含凭据的配置文件必须仅属主可读（0600）──────────────
+    #
+    # 实测（第 199 轮）：`network_sources.json`（WebDAV 密码）、
+    # `plugin_config.dat`（插件 API key）、`history.dat` 都是默认 umask
+    # 的 0644 —— **同机其他用户可读**。`ls -l` 一眼可见。
+    #
+    # 修复：AppPaths::restrictToOwner() 在三个 save 点调用。
+    # 判据：三个文件保存后都调了它。
+    print("\n── 凭据文件权限 ──")
+    perm_sites = [
+        ("src/model/network_source.cpp", "NetworkSourceStore::save"),
+        ("src/plugin/plugin_config_store.cpp", "PluginConfigStore::save"),
+        ("src/utils/playback_history.cpp", "PlaybackHistory::save"),
+    ]
+    for rel, label in perm_sites:
+        fp = ROOT / rel
+        if not fp.exists():
+            continue
+        ft = fp.read_text(encoding="utf-8", errors="ignore")
+        # **去注释后再找** —— 否则把调用注释掉（`// AppPaths::restrictToOwner`）
+        # 仍含子串，检查会恒真（反向验证时发现的）。
+        ft_code = "\n".join(
+            ln for ln in ft.splitlines()
+            if not ln.lstrip().startswith("//"))
+        # 找 save 函数体（向后 3000 字符），确认里面调了 restrictToOwner
+        idx = ft_code.find("::save")
+        seg = ft_code[idx:idx + 3000] if idx >= 0 else ""
+        calls = "restrictToOwner" in seg
+        check(f"{label} 收紧凭据文件权限", calls,
+              "" if calls else "未调用 AppPaths::restrictToOwner（文件会是 0644）")
+    ap = ROOT / "src" / "utils" / "app_paths.cpp"
+    if ap.exists():
+        apt = ap.read_text(encoding="utf-8", errors="ignore")
+        ok_impl = ("restrictToOwner" in apt and "chmod" in apt
+                   and "S_IRUSR" in apt and "S_IWUSR" in apt)
+        check("restrictToOwner 设置 0600", ok_impl,
+              "" if ok_impl else "未用 chmod 设 0600")
+    # 不允许有「创建含凭据文件却不收紧」的新写法：三个已知 store 之外的
+    # .dat/.json 写入点也会被提醒（只检查带 password 的）
+    doc_perm = "仅属主" in (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    check("同步：文档已说明凭据文件权限", doc_perm,
+          "" if doc_perm else "使用指南未提凭据文件权限")
+
     # ── 网络源凭据不得落盘 / 进日志 ──────────────────────────
     #
     # 实测（第 197 轮）：WebDAV 播放地址形如

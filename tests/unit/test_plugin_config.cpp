@@ -2,6 +2,7 @@
 #include "plugin/plugin_config_store.hpp"
 #include "test_framework.hpp"
 #include <cstdlib>
+#include <sys/stat.h>
 
 using namespace muvik;
 
@@ -11,6 +12,20 @@ int main() {
     std::system("rm -rf /tmp/muvik_test_plugincfg");
 
     auto& store = PluginConfigStore::getInstance();
+
+    TEST_BEGIN("插件配置 / 凭据文件权限收紧");
+    {
+        // 插件配置存 API key / 网盘 token，不能是 0644（第 199 轮实测）。
+        store.set("tmdb", "api_key", "SECRET_KEY_123");
+        store.save();
+        struct stat st{};
+        const std::string f =
+            "/tmp/muvik_test_plugincfg/yiufplayer/plugin_config.dat";
+        CHECK_TRUE(::stat(f.c_str(), &st) == 0, "配置文件存在");
+        const bool owner_only = (st.st_mode & (S_IRWXG | S_IRWXO)) == 0;
+        CHECK_TRUE(owner_only, "plugin_config.dat 仅属主可读写");
+        CHECK_TRUE((st.st_mode & S_IRUSR) != 0, "属主可读");
+    }
 
     TEST_BEGIN("插件配置 / 基础读写");
     CHECK_FALSE(store.hasConfig("webdav"), "初始无配置");

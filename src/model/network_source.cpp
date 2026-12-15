@@ -99,7 +99,11 @@ void NetworkSourceStore::save() {
         std::ofstream file(path, std::ios::trunc);
         if (file.is_open()) {
             file << j.dump(2);
+            file.close();
         }
+        // **含 WebDAV 密码，收紧为仅属主可读写**（默认 umask 下是 0644，
+        // 同机其他用户能读到 NAS 账号密码 —— 第 199 轮实测）。
+        AppPaths::restrictToOwner(path);
     } catch (const std::exception& e) {
         brls::Logger::error("NetworkSourceStore 保存失败: {}", e.what());
     }

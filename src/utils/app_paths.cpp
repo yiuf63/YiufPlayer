@@ -1,7 +1,11 @@
-#include <vector>
+#include <algorithm>
 #include <cstdlib>
 #include <string>
-#include <algorithm>
+#include <vector>
+
+#include <sys/stat.h>
+#include <sys/types.h>
+
 #include "utils/app_paths.hpp"
 
 #if defined(ANDROID)
@@ -101,6 +105,20 @@ bool AppPaths::ensureDir(const std::string& dir) {
     std::error_code ec;
     if (fs::exists(dir, ec)) return fs::is_directory(dir, ec);
     return fs::create_directories(dir, ec) && !ec;
+}
+
+bool AppPaths::restrictToOwner(const std::string& path) {
+#if !defined(_WIN32)
+    // POSIX：0600 = 属主读写，组与其他用户无权限。
+    // 先 chmod 再确认 —— 有些文件系统（如某些 FUSE 挂载）会静默忽略。
+    if (::chmod(path.c_str(), S_IRUSR | S_IWUSR) != 0) return false;
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0) return false;
+    return (st.st_mode & (S_IRWXG | S_IRWXO)) == 0;
+#else
+    (void)path;
+    return false;
+#endif
 }
 
 bool AppPaths::isTrimUI() {

@@ -205,6 +205,9 @@ void PluginConfigStore::save() const {
         fs::copy_file(tmp, target, fs::copy_options::overwrite_existing, ec2);
         fs::remove(tmp, ec2);
     }
+    // **含插件凭据（API key / 网盘 token），收紧为仅属主可读写。**
+    // 写在 rename 之后（rename 保留 tmp 的权限，而 tmp 是新建的 0644）。
+    AppPaths::restrictToOwner(target);
 }
 
 } // namespace muvik
