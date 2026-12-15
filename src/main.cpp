@@ -317,12 +317,26 @@ int main(int argc, char* argv[]) {
                                 std::string p2 = it->path().string();
                                 if (p2 != startup_file) {
                                     std::string e2 = it->path().extension().string();
-                                    if (muvik::MediaScanner::isSupportedVideoFormat(e2) && item.type == muvik::MediaType::Video) {
+                                    // **同类文件才进队列**：音频只收音频、视频只收视频。
+                                    //
+                                    // 原来条件写死「只收视频且启动文件是视频」——
+                                    // 命令行打开一堆 mp3 时队列永远只有 1 首，
+                                    // 「一首播完自动播下一首」（使用指南）在
+                                    // 这条路径上不成立（第 223 轮实测）。
+                                    // 媒体库点播走 playPlaylist，本来就有队列，
+                                    // 两条路径行为不一致。
+                                    const bool is_video_start =
+                                        item.type == muvik::MediaType::Video;
+                                    const bool match =
+                                        is_video_start
+                                            ? muvik::MediaScanner::isSupportedVideoFormat(e2)
+                                            : muvik::MediaScanner::isSupportedAudioFormat(e2);
+                                    if (match) {
                                         muvik::MediaItem sib;
                                         sib.path = p2;
                                         sib.name = it->path().filename().string();
                                         sib.extension = e2;
-                                        sib.type = muvik::MediaType::Video;
+                                        sib.type = item.type;
                                         siblings.push_back(sib);
                                     }
                                 }
@@ -337,7 +351,8 @@ int main(int argc, char* argv[]) {
                           });
                 playlist.insert(playlist.end(), siblings.begin(), siblings.end());
                 if (!siblings.empty())
-                    brls::Logger::info("同目录另有 {} 个视频，已加入播放列表", siblings.size());
+                    brls::Logger::info("同目录另有 {} 个{}，已加入播放列表", siblings.size(),
+                                       item.type == muvik::MediaType::Audio ? "音频" : "视频");
             }
         }
 

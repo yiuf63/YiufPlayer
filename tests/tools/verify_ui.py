@@ -969,6 +969,45 @@ def check_now_playing(tmpdir, media):
     record("正在播放", "状态条不盖住底部按键提示", float(footer.mean()) < 1.0,
            f"footer 平均差 {footer.mean():.2f}")
 
+    # ── 命令行启动音频时：同目录队列 + 播完自动下一首 ──
+    #
+    # 使用指南：「一手播完自动播下一首」。媒体库点播走 `playPlaylist`
+    # （有队列），但**命令行打开音频文件**时 `main.cpp` 收集同目录文件
+    # 的条件写死「只收视频」—— 队列永远只有 1 首，播完就停（第 223 轮）。
+    # 这里用 3 秒的短音频验证：第一首播完应自动切到第二首。
+    import shutil as _sh
+    import subprocess as _sp
+    aud_dir = Path(tmpdir) / "audio_queue"
+    aud_dir.mkdir(parents=True, exist_ok=True)
+    q1, q2 = aud_dir / "01-first.mp3", aud_dir / "02-second.mp3"
+    if not q1.exists():
+        for path, freq in ((q1, "440"), (q2, "660")):
+            _sp.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                 "-i", f"sine=frequency={freq}:duration=3",
+                 "-c:a", "libmp3lame", "-q:a", "4", str(path)],
+                stdin=_sp.DEVNULL, stdout=_sp.DEVNULL,
+                stderr=_sp.DEVNULL, timeout=30)
+    if q1.exists() and q2.exists():
+        cfg_q = Path(tmpdir) / "cfg_audio_queue"
+        cfg_q.mkdir(parents=True, exist_ok=True)
+        rc_q, log_q, _ = grab(
+            tmpdir, "audio_queue",
+            {"XDG_CONFIG_HOME": str(cfg_q),
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_FRAMEGRAB_AT_MS": "9000"},
+            args=[str(q1)])
+        sib = "同目录另有" in log_q and "音频" in log_q
+        titles = re.findall(r"音频状态: pos=\d+s dur=\d+s playing=\S+ title=(\S+)",
+                            log_q)
+        advanced = ("02-second.mp3" in titles) and ("01-first.mp3" in titles)
+        record("正在播放", "命令行启动音频时同目录音频进队列", sib,
+               "日志有「同目录另有 N 个音频」" if sib else "队列只收了视频")
+        record("正在播放", "一首播完自动播下一首", advanced,
+               f"出现曲目: {sorted(set(titles))[:3]}")
+    else:
+        record("正在播放", "生成短音频素材", False, "ffmpeg 未产出文件")
+
     # 曲名要出现在条上。
     #
     # **不能直接数「条带里亮像素占比」。** 带内原本就有列表行/滚动内容
