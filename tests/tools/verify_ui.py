@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -2203,6 +2204,106 @@ def check_network(tmpdir, media):
                         p_api.kill()
                     except Exception:  # noqa: BLE001
                         pass
+
+    # ── 网络存储浏览页（WebDAV / NAS 的界面入口）──
+    #
+    # `NetworkBrowserActivity`：标题 `[WebDAV] 名称` + 目录列表 + 底栏提示。
+    # 此前**没有任何 UI 检查打开过它**（第 226 轮）—— 单元测试只测
+    # `WebDAVClient`（协议层），「连接成功后界面长什么样」没人看过。
+    # 这里起一个本地 WebDAV 服务，预置 network_sources.json，
+    # 再用 MUVIK_OPEN_DIALOG=network 打开浏览页。
+    dav_root = Path(tmpdir) / "dav_ui_root"
+    (dav_root / "电影").mkdir(parents=True, exist_ok=True)
+    (dav_root / "电视剧").mkdir(parents=True, exist_ok=True)
+    dav_port = 18092
+    dav_proc = None
+    dav_tool = ROOT / "tests" / "tools" / "dav_test_server.py"
+    if dav_tool.exists():
+        try:
+            dav_proc = subprocess.Popen(
+                [sys.executable, str(dav_tool), str(dav_root),
+                 str(dav_port), "u", "p"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL)
+            # 等服务就绪
+            ready = False
+            for _ in range(20):
+                try:
+                    r = subprocess.run(
+                        ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+                         "--max-time", "3", "-X", "PROPFIND",
+                         "-H", "Depth: 1", "-u", "u:p",
+                         f"http://127.0.0.1:{dav_port}/"],
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                        text=True, timeout=8)
+                    if r.stdout.strip() == "207":
+                        ready = True
+                        break
+                except Exception:      # noqa: BLE001
+                    pass
+                time.sleep(0.25)
+            if ready:
+                cfg_dav = Path(tmpdir) / "cfg_navbrowser"
+                app_dav = cfg_dav / "yiufplayer"
+                app_dav.mkdir(parents=True, exist_ok=True)
+                (app_dav / "network_sources.json").write_text(
+                    '[{"id":"dav_ui","name":"本地测试库",'
+                    '"type":"WebDAV",'
+                    f'"url":"http://127.0.0.1:{dav_port}/",'
+                    '"username":"u","password":"p",'
+                    '"root_path":"/","insecure_tls":false}]',
+                    encoding="utf-8")
+                rc_nb, log_nb, f_nb = grab(
+                    tmpdir, "navbrowser",
+                    {"XDG_CONFIG_HOME": str(cfg_dav),
+                     "MUVIK_OPEN_DIALOG": "network",
+                     "MUVIK_START_TAB": "1",
+                     "MUVIK_FRAMEGRAB_AT_MS": "4000"})
+                opened = "自检：打开网络存储浏览" in log_nb
+                record("网络", "网络存储浏览页能打开", opened,
+                       "日志有「自检：打开网络存储浏览」" if opened
+                       else "钩子没生效")
+                if f_nb:
+                    import numpy as np
+                    a_nb = load_ppm(f_nb[0])
+                    # **必须与「没开浏览页」的基线帧对比。**
+                    # 反向验证时发现：把钩子关掉后「亮像素 > 0.5%」仍成立
+                    #（底下文件页本身有 2.37% 亮像素，比带列表的浏览页还高）。
+                    # 改为「这帧与文件页基线明显不同」（实测 15.2）。
+                    rc_b0, _, f_b0 = grab(
+                        tmpdir, "navbrowser_base",
+                        {"XDG_CONFIG_HOME": str(cfg_dav),
+                         "MUVIK_START_TAB": "1",
+                         "MUVIK_FRAMEGRAB_AT_MS": "4000"})
+                    if f_b0:
+                        b_nb = load_ppm(f_b0[0])
+                        if b_nb.shape == a_nb.shape:
+                            d_nb = float(np.abs(a_nb - b_nb).mean())
+                            record("网络", "浏览页与文件页明显不同",
+                                   d_nb > 5.0, f"平均差 {d_nb:.1f}")
+                        else:
+                            record("网络", "浏览页与文件页明显不同", False,
+                                   "尺寸不一致")
+                    g_nb = a_nb.mean(axis=2)
+                    record("网络", "浏览页有内容（目录列表已渲染）",
+                           float((g_nb > 120).mean() * 100) > 0.5,
+                           f"亮像素 {(g_nb > 120).mean() * 100:.2f}%")
+                else:
+                    record("网络", "浏览页与文件页明显不同", False, "抓帧失败")
+            else:
+                record("网络", "本地 WebDAV 服务就绪", False,
+                       f"端口 {dav_port} 未响应")
+        finally:
+            if dav_proc is not None:
+                try:
+                    dav_proc.terminate()
+                    dav_proc.wait(timeout=5)
+                except Exception:      # noqa: BLE001
+                    try:
+                        dav_proc.kill()
+                    except Exception:  # noqa: BLE001
+                        pass
+
 
 def check_crashlog(tmpdir, media):
     """崩溃处理器真的能捕获崩溃并写日志。

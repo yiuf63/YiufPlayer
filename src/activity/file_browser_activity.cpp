@@ -755,6 +755,21 @@ brls::View* FileBrowserActivity::createContentView() {
                     // 版本号是 Store 审核要核对的内容，此前从未被检查过
                     //（第 216 轮）。
                     this->showAboutDialog();
+                } else if (kind == "network") {
+                    // 打开网络存储浏览页（WebDAV/NAS）。
+                    // 此前**没有任何 UI 检查**打开过 `NetworkBrowserActivity`
+                    //（第 226 轮）：它是网盘/自建 NAS 的入口，
+                    // 连接失败、空目录、标题都没在界面上验过。
+                    // 取第一个已保存的源（测试里由脚本预置 network_sources.json）。
+                    auto sources = NetworkSourceStore::getInstance().getSources();
+                    if (!sources.empty()) {
+                        brls::Logger::info("自检：打开网络存储浏览: {}",
+                                           sources.front().name);
+                        brls::Application::pushActivity(
+                            new NetworkBrowserActivity(sources.front()));
+                    } else {
+                        brls::Logger::warning("network: 没有已保存的网络存储源");
+                    }
                 } else if (kind == "theme" || kind == "language" ||
                            kind == "fps" || kind == "keymap" ||
                            kind == "scraper") {
