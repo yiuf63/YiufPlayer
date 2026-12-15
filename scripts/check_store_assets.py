@@ -346,6 +346,52 @@ def main():
         if bad_grid:
             ok = False
 
+    # ── 手柄配置模板（steam/gamepad_template.vdf）───────────────
+    #
+    # 实测（第 172 轮）：`STEAM-CONTROLLER.md` 写着模板「格式校验通过
+    #（括号平衡、必需键齐全）」—— 但**仓库里根本没有这样的检查**。
+    # 这是一个「声称有校验、其实没有」的声明。
+    #
+    # 另核对出：模板缺 controller_type / export_type / revision 等
+    # Steam Input 用来匹配设备的字段（真实模板都有）。文档已如实改为「部分」。
+    #
+    # 判据：括号平衡 + 有 version / title / group / preset；
+    # 并记录「缺设备匹配字段」这一已知差距（不算失败，但必须显式输出）。
+    print()
+    print("── 手柄配置模板（steam/gamepad_template.vdf）──")
+    tmpl = ROOT / "steam" / "gamepad_template.vdf"
+    if not tmpl.exists():
+        ok = False
+        print(" ✗ 缺少 steam/gamepad_template.vdf")
+    else:
+        tv = tmpl.read_text(encoding="utf-8", errors="ignore")
+        depth = 0
+        balanced = True
+        for ch in tv:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth < 0:
+                    balanced = False
+                    break
+        balanced = balanced and depth == 0
+        has_top = all(k in tv for k in
+                      ('"controller_mappings"', '"version"', '"title"',
+                       '"group"', '"preset"'))
+        print(f" {'✓' if balanced else '✗'} 括号平衡  {'深度 %d' % depth}")
+        print(f" {'✓' if has_top else '✗'} 顶层键齐全（controller_mappings/version/title/group/preset）")
+        if not (balanced and has_top):
+            ok = False
+        missing_dev = [k for k in ("controller_type", "export_type", "revision")
+                       if f'"{k}"' not in tv]
+        if missing_dev:
+            print(f" ⚠ 缺设备匹配字段：{missing_dev}")
+            print("   （文档已标为「部分」；直接当官方配置上传可能不被接受，")
+            print("    需在 Steam 里手工建一个再导出对照）")
+        else:
+            print(" ✓ 含设备匹配字段（controller_type / export_type / revision）")
+
     # ── 宣传片（Valve 发版必需项）──
     #
     # 官方原文（[Trailers]）："As part of the release process on Steam,

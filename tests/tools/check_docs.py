@@ -395,6 +395,42 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_soft_keyboard_call_count():
+    """文档里的「N 处输入点」必须与 `openForText` 的实际调用数一致。
+
+    实测（第 172 轮）：`STEAM-CONTROLLER.md` 两处写「14 处」，
+    `STEAM-RELEASE-REQUIREMENTS.md` 写「13 处」—— 实测
+    `grep openForText src/`（排除定义与声明）是 **13**。
+    同一个数字在两份文档里各写一遍，就会各错各的。
+
+    判据：两份文档里出现的「N 处输入点 / N 处调用点 / N 处调用」
+    必须等于源码中的实际调用点数。
+    """
+    # 数源码：openForText 的调用点（排除 virtual_keyboard.cpp 里的定义）
+    n_calls = 0
+    for f in (ROOT / "src").rglob("*.cpp"):
+        if f.name == "virtual_keyboard.cpp":
+            continue
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        for ln in txt.splitlines():
+            s = ln.strip()
+            if s.startswith("//") or s.startswith("*"):
+                continue
+            if "openForText(" in ln and "muvik::view::openForText" in ln:
+                n_calls += 1
+    for docf in (ROOT / "docs" / "STEAM-CONTROLLER.md",
+                 ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"):
+        if not docf.exists():
+            continue
+        d = docf.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r"(\d+)\s*处(?:输入点|调用点|调用|输入)", d):
+            claimed = int(m.group(1))
+            check(f"{docf.name} 的输入点计数与实际一致（{claimed}→{n_calls}）",
+                  claimed == n_calls,
+                  f"文档写 {claimed} / 实测 {n_calls}"
+                  if claimed != n_calls else f"{n_calls} 处")
+
+
 def check_steam_launch_evidence_distinction():
     """「Steam 启动」的实测证据必须区分「快捷方式」与「真实 depot」。
 
@@ -835,6 +871,7 @@ def main():
     check_font_size_claims()
     check_code_line_refs()
     check_steam_launch_evidence_distinction()
+    check_soft_keyboard_call_count()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
