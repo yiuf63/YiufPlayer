@@ -831,7 +831,7 @@ brls::View* FileBrowserActivity::createContentView() {
                     }
                 } else if (kind == "theme" || kind == "language" ||
                            kind == "fps" || kind == "keymap" ||
-                           kind == "scraper") {
+                           kind == "scraper" || kind == "folder_scraper") {
                     // 设置页的四个选择对话框（主题 / 语言 / 帧率 / 按键图标）
                     // 与「默认刮削源」。它们是设置页最常点的入口，
                     // 此前从未被打开过（第 225 轮）：
@@ -842,6 +842,18 @@ brls::View* FileBrowserActivity::createContentView() {
                     else if (kind == "language") this->showLanguageDialog(nullptr);
                     else if (kind == "fps") this->showFpsLimitDialog(nullptr);
                     else if (kind == "keymap") this->showKeymapDialog(nullptr);
+                    else if (kind == "folder_scraper") {
+                        // 目录级刮削源（跟随默认 / 关闭刮削 / 各刮削器）。
+                        // 此前从未被任何 UI 检查打开过（第 241 轮）。
+                        auto folders = MediaLibrary::getInstance().getFolders();
+                        if (!folders.empty()) {
+                            brls::Logger::info("自检：打开目录刮削设置 {}",
+                                               folders.front().path);
+                            this->showFolderScraperDialog(folders.front().path);
+                        } else {
+                            brls::Logger::warning("folder_scraper: 库里没有目录");
+                        }
+                    }
                     else this->showDefaultScraperDialog();
                 } else {
                     brls::Logger::warning("未知的 MUVIK_OPEN_DIALOG: {}", kind);
@@ -3433,6 +3445,10 @@ void FileBrowserActivity::showFolderScraperDialog(const std::string& path) {
         opts.push_back(std::move(o));
     }
 
+    // 可观测：目录刮削设置里有多少选项（跟随默认 / 关闭 / 各插件）。
+    // 没有插件时是 2 项；装了带 scraper 能力的插件后应多出插件行。
+    brls::Logger::info("自检：目录刮削设置选项数={}（bind={}）",
+                       opts.size(), current_raw);
     showSelectionDialog(
         i18n::tr("scraper.folder_title", "该目录的刮削源"),
         opts,

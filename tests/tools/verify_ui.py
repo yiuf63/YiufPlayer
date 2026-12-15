@@ -3424,6 +3424,90 @@ def check_dialog(tmpdir, media):
         record("对话框", "「影片信息」空态对话框能打开（有元数据钩子）",
                False, "缺少测试素材")
 
+    # ── 目录级刮削源（folder_scraper）──
+    #
+    # `showFolderScraperDialog` 是设置页「默认刮削源」之外的第二条
+    # 选择对话框路径，本轮（第 241 轮）才加钩子打开它。
+    # 选项：跟随默认 / 关闭刮削 / 每个已装刮削器；当前项带「当前」徽标。
+    # 判据：
+    #   · 日志有 `自检：打开目录刮削设置`
+    #   · 无刮削器时只有 2 个选项；装了带 scraper 能力的 JS 插件后
+    #     对话框画面明显不同（多出插件行）
+    fs_dir = Path(tmpdir) / "folderscraper_media"
+    fs_dir.mkdir(parents=True, exist_ok=True)
+    fs_vid = fs_dir / "Clip.mp4"
+    if not fs_vid.exists() and media and media.get("color"):
+        import shutil as _sh3
+        _sh3.copy2(str(media["color"]), str(fs_vid))
+    if fs_vid.exists():
+        cfg_fs0 = Path(tmpdir) / "cfg_folder_scraper0"
+        (cfg_fs0 / "yiufplayer").mkdir(parents=True, exist_ok=True)
+        (cfg_fs0 / "yiufplayer" / "libraries.dat").write_text(
+            f"{fs_dir}|目录刮削测试|1|1700000000|\n", encoding="utf-8")
+        rc_f0, log_f0, f_f0 = grab(
+            tmpdir, "dlg_folder_scraper0",
+            {"XDG_CONFIG_HOME": str(cfg_fs0),
+             "MUVIK_START_TAB": "0",
+             "MUVIK_OPEN_DIALOG": "folder_scraper",
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_FRAMEGRAB_AT_MS": "3500"})
+        record("对话框", "目录刮削源对话框能打开", "自检：打开目录刮削设置" in log_f0,
+               "日志有「自检：打开目录刮削设置」"
+               if "自检：打开目录刮削设置" in log_f0 else "钩子没生效")
+
+        # 装一个带 scraper 能力的插件，选项应多一行
+        cfg_fs1 = Path(tmpdir) / "cfg_folder_scraper1"
+        plug_dst = cfg_fs1 / "yiufplayer" / "plugins" / "demo_js_plugin"
+        plug_dst.mkdir(parents=True, exist_ok=True)
+        demo_p2 = ROOT / "examples" / "demo_js_plugin"
+        if demo_p2.is_dir():
+            for f in demo_p2.iterdir():
+                if f.is_file():
+                    import shutil as _sh4
+                    _sh4.copy2(f, plug_dst / f.name)
+        (cfg_fs1 / "yiufplayer" / "libraries.dat").write_text(
+            f"{fs_dir}|目录刮削测试|1|1700000000|\n", encoding="utf-8")
+        rc_f1, log_f1, f_f1 = grab(
+            tmpdir, "dlg_folder_scraper1",
+            {"XDG_CONFIG_HOME": str(cfg_fs1),
+             "MUVIK_START_TAB": "0",
+             "MUVIK_OPEN_DIALOG": "folder_scraper",
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_FRAMEGRAB_AT_MS": "3500"})
+        # **判据落在「选项数」日志上，不靠像素。**
+        #
+        # 走过两版像素判据都抓不住「插件行没出现」：
+        #   1. 「钩子生效且有抓帧」—— 把插件标题清空仍通过
+        #   2. 「面板亮像素更多 >8%」—— 标题清空后那行还在（有路径副标题），
+        #      亮像素几乎不变（5536→6334 仍 > 8%），还是通过
+        #
+        # 真正的语义是「选项数 = 2 + 刮削器插件数」。
+        # 在 `showFolderScraperDialog` 里加了日志：
+        #   自检：目录刮削设置选项数=2（bind=）
+        m_fs0 = re.search(r"自检：目录刮削设置选项数=(\d+)", log_f0)
+        m_fs1 = re.search(r"自检：目录刮削设置选项数=(\d+)", log_f1)
+        record("对话框", "目录刮削设置无插件时 2 个选项",
+               bool(m_fs0) and int(m_fs0.group(1)) == 2,
+               f"选项数={m_fs0.group(1)}" if m_fs0 else "日志里没有选项数")
+        record("对话框", "装了带 scraper 能力的插件后多一个选项",
+               bool(m_fs1) and int(m_fs1.group(1)) >= 3,
+               f"选项数={m_fs1.group(1)}" if m_fs1 else "日志里没有选项数")
+        if f_f0 and f_f1:
+            i0 = load_ppm(f_f0[0]).astype(float)
+            i1 = load_ppm(f_f1[0]).astype(float)
+            if i0.shape == i1.shape:
+                d_fs = float(np.abs(i0 - i1).mean())
+                record("对话框", "无插件与有插件时目录刮削面板不同",
+                       d_fs > 2.0, f"平均差 {d_fs:.1f}")
+            else:
+                record("对话框", "无插件与有插件时目录刮削面板不同", False,
+                       "尺寸不一致")
+        else:
+            record("对话框", "无插件与有插件时目录刮削面板不同", False,
+                   "抓帧失败")
+    else:
+        record("对话框", "目录刮削源对话框能打开", False, "缺少测试素材")
+
     # ── 设置页的四个选择对话框 + 默认刮削源 ──
     #
     # 主题 / 语言 / 帧率 / 按键图标 / 默认刮削源 —— 设置页最常点的入口，
