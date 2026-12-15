@@ -395,6 +395,40 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_ui_design_constants():
+    """UI-DESIGN 的常量表必须与 `mpv_player.cpp` 的 `namespace osd` 一致。
+
+    实测（第 186 轮）：文档的常量表写 `BOTTOM_H = 238`、布局图写
+    「底栏 238px」、还标「两行布局（238 → 168）**未落地**」——
+    而代码早已是 `BOTTOM_H = 168`，设置行与主控行同一 y（已落地）。
+
+    这类「文档抄一份常量表」最容易在改布局时漏更新。
+    判据：表里每个 `| \`NAME\` | 数值 |` 都与代码的 `constexpr` 值比对。
+    """
+    doc = ROOT / "docs" / "UI-DESIGN.md"
+    mp = ROOT / "src" / "view" / "mpv_player.cpp"
+    if not (doc.exists() and mp.exists()):
+        return
+    ct = mp.read_text(encoding="utf-8", errors="ignore")
+    # 收集 namespace osd 里的 constexpr 数值
+    vals = {}
+    for m in re.finditer(r"constexpr\s+float\s+(\w+)\s*=\s*([0-9.]+)f?\s*;", ct):
+        vals[m.group(1)] = m.group(2)
+    dt = doc.read_text(encoding="utf-8", errors="ignore")
+    bad = []
+    n = 0
+    for m in re.finditer(r"^\|\s*`(\w+)`\s*\|\s*([0-9.]+)\s*\|", dt, re.M):
+        name, claimed = m.group(1), m.group(2)
+        # 只比对 OSD 的那几个（BAR_H / BOTTOM_H / TRANSPORT_D…）
+        if name not in vals:
+            continue
+        n += 1
+        if float(claimed) != float(vals[name]):
+            bad.append(f"{name}: 文档 {claimed} / 代码 {vals[name]}")
+    check("UI-DESIGN 的 OSD 常量表与代码一致", not bad,
+          f"{bad[:3]}" if bad else f"{n} 个常量一致")
+
+
 def check_touch_lock_description():
     """触控锁的「双击 A」只能用于**解锁**，不能写成开启方式。
 
@@ -1359,6 +1393,7 @@ def main():
     check_release_pipeline_blocker_documented()
     check_scraper_description_matches_implementation()
     check_touch_lock_description()
+    check_ui_design_constants()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
