@@ -1692,6 +1692,31 @@ def check_network(tmpdir, media):
                         timeout=10).stdout.strip()
                     record("网络", "门户带令牌可通", code_yes == "200",
                            f"HTTP {code_yes}")
+
+                    # ── 遥控按键：手机上点方向键，掌机真的收到 ──
+                    #
+                    # `/api/remote/input` 接受 action（A/B/X/Y/UP/DOWN/
+                    # LEFT/RIGHT）或 text。此前**从没验证过它真的会
+                    # 把按键注入进去** —— 只测了鉴权（401/200）。
+                    #
+                    # 判据：POST action=A 之后日志出现 `[inject] button=`。
+                    # 光看接口返回 {"ok":true} 不够 —— 返回 ok 只说明
+                    # 请求解析成功，按键可能根本没注入（映射表写错、
+                    # brls::sync 没送到主线程……）。
+                    before = logf.read_text(encoding="utf-8",
+                                            errors="replace").count("[inject]")
+                    sp.run(
+                        ["curl", "-s", "-o", "/dev/null", "--max-time", "3",
+                         "-X", "POST", "-H", f"X-Auth-Token: {tok}",
+                         "-H", "Content-Type: application/json",
+                         "-d", '{"action":"A"}',
+                         f"http://127.0.0.1:{port_net}/api/remote/input"],
+                        stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=10)
+                    _time.sleep(1.0)
+                    after = logf.read_text(encoding="utf-8",
+                                          errors="replace").count("[inject]")
+                    record("网络", "遥控按键真的注入（日志有 [inject]）",
+                           after > before, f"[inject] {before} → {after}")
                 except Exception as _e2:       # noqa: BLE001
                     record("网络", "门户鉴权可测", False, str(_e2))
             else:

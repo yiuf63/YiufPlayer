@@ -2472,6 +2472,43 @@ def main():
         check("主题文档不指向不存在的目录", not bad_ref,
               "仍写着 resources/themes/（该目录不存在）" if bad_ref else "")
 
+    # ── 遥控按键：文档说支持哪些键，代码就得支持哪些 ────────
+    #
+    # 第 208 轮：`使用指南` 写「方向键 / A / B」，而门户 HTML 实际有
+    # A/B/X/Y 四个字母键 + 四个方向键，后端也都接了。
+    # 文档少写了 X/Y —— 用户不知道能用。
+    #
+    # 判据：文档里列出的按键集合，必须等于后端 action 分支里出现的集合。
+    print("\n── 遥控按键 ──")
+    ug_rc = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    wp_rc = (ROOT / "src" / "network" / "web_portal.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    if "遥控按键" in ug_rc:
+        # 后端支持的 action（`action == "X"` 的分支）
+        import re as _re3
+        backend = set(_re3.findall(
+            r'action == "([A-Z]+)"', wp_rc))
+        doc_line = next((ln for ln in ug_rc.splitlines()
+                         if "遥控按键" in ln), "")
+        # 文档用「方向键」概括四个箭头，这里只比字母键
+        letters = sorted(a for a in backend if len(a) == 1)
+        missing = [a for a in letters if f"/ {a}" not in doc_line
+                   and f"{a} /" not in doc_line and f"/ {a} /" not in doc_line]
+        check("文档列出全部遥控字母键", not missing,
+              f"后端支持 {letters}，文档漏了 {missing}" if missing else
+              f"{letters} 均已列出")
+        check("后端支持方向键", all(d in backend for d in
+              ("UP", "DOWN", "LEFT", "RIGHT")),
+              "" if all(d in backend for d in
+              ("UP", "DOWN", "LEFT", "RIGHT")) else "缺方向键分支")
+        # 门户页面上的按钮与后端一致
+        html_actions = set(_re3.findall(r"sendButton\('([A-Z]+)'\)", wp_rc))
+        check("门户页面按钮与后端一致", html_actions <= backend,
+              f"页面有后端不认的键：{sorted(html_actions - backend)}"
+              if html_actions - backend else
+              f"页面 {len(html_actions)} 个键均被后端支持")
+
     # ── 视图与排序浮层必须写进按键表 ────────────────────────
     #
     # 空状态文案写着「按 BACK 打开视图与排序」，但 `使用指南` 的按键表里
