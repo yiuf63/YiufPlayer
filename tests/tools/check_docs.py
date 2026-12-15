@@ -395,6 +395,35 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_trap_count_references():
+    """文档里写死的「N 条陷阱」必须与 AGENTS.md 的实际条数一致。
+
+    实测（第 176 轮）：`docs/HANDOVER.md` 两处写「**26 条**陷阱清单」，
+    而 `AGENTS.md` 的 `### N.` 小标题实际有 **35** 条。
+    这跟「16 组单元测试」「N 项检查」是同一类过期数字 ——
+    每加一条陷阱，没人回头改引用它的文档。
+
+    判据：任何文档（除 AGENTS.md 自身外）里出现的「N 条陷阱」，
+    必须等于 AGENTS.md 中 `### N.` 标题的数量。
+    """
+    agents = ROOT / "AGENTS.md"
+    if not agents.exists():
+        return
+    at = agents.read_text(encoding="utf-8", errors="ignore")
+    n_traps = len(re.findall(r"^### \d+\. ", at, re.M))
+    bad = []
+    for f in list((ROOT / "docs").rglob("*.md")) + [ROOT / "README.md"]:
+        if not f.exists() or f.name == "AGENTS.md":
+            continue
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r"(\d+)\s*条陷阱", txt):
+            claimed = int(m.group(1))
+            if claimed != n_traps:
+                bad.append(f"{f.name}: 写 {claimed} 条 / 实际 {n_traps}")
+    check("「N 条陷阱」的说法与实际条数一致", not bad,
+          f"{bad[:3]}" if bad else f"实际 {n_traps} 条")
+
+
 def check_packaging_mode_docs():
     """LINUX-BUILD 里写的打包默认模式必须与脚本一致。
 
@@ -994,6 +1023,7 @@ def main():
     check_soft_keyboard_call_count()
     check_readme_bilingual_consistency()
     check_packaging_mode_docs()
+    check_trap_count_references()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
