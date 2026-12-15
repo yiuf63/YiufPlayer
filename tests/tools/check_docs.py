@@ -2472,6 +2472,42 @@ def main():
         check("主题文档不指向不存在的目录", not bad_ref,
               "仍写着 resources/themes/（该目录不存在）" if bad_ref else "")
 
+    # ── 文档声称的「默认帧率」必须与代码一致 ─────────────────
+    #
+    # 实测（第 220 轮）：`使用指南` 两处写「默认按 60 FPS 运行」/「（默认 60）」，
+    # 而 `DisplayMode::getTargetFps()` 的默认是 **0**（自动跟随屏幕刷新率）。
+    # 60 是更早版本的默认值，改成自动后文档没跟着改。
+    # 这类「默认值」错得隐蔽：用户以为被锁在 60，实际 OLED 跑 90。
+    print("\n── 默认帧率 ──")
+    ug_fps = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    dm = (ROOT / "src" / "utils" / "display_mode.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    # getTargetFps() 的默认返回：找函数体里最后一个 return 的数字
+    m_fps = re.search(r"int DisplayMode::getTargetFps\(\)\s*\{(.*?)\n\}",
+                      dm, re.S)
+    body = m_fps.group(1) if m_fps else ""
+    # 去掉注释再找 return（注释里也可能有数字）
+    body_nc = "\n".join(ln for ln in body.splitlines()
+                        if not ln.strip().startswith("//"))
+    defaults = re.findall(r"return\s+(\d+)\s*;", body_nc)
+    code_default = int(defaults[-1]) if defaults else None
+    check("能读出 getTargetFps 的默认值", code_default is not None,
+          f"默认 = {code_default}" if code_default is not None else "解析失败")
+    if code_default is not None:
+        # 文档不得声称「默认 60」（除非代码默认真是 60）
+        claims_60 = re.findall(r"[（(]默认\s*60[）)]|默认按\s*60\s*FPS", ug_fps)
+        ok = (code_default == 60) or not claims_60
+        check("文档的默认帧率说法与代码一致", ok,
+              f"代码默认 {code_default}，文档仍写默认 60（{len(claims_60)} 处）"
+              if not ok else f"代码默认 {code_default}，文档一致")
+        # 文档应当说明「自动跟随屏幕」是默认
+        if code_default == 0:
+            check("文档说明默认自动跟随屏幕",
+                  "自动跟随屏幕" in ug_fps or "跟随屏幕刷新率" in ug_fps,
+                  "" if ("自动跟随屏幕" in ug_fps or "跟随屏幕刷新率" in ug_fps)
+                  else "代码默认 0（自动），文档没说")
+
     # ── 设置页各档位必须写进使用指南 ──────────────────────
     #
     # 「设置页一览」逐项列了设置项，但初版只写了「自动跟随屏幕刷新率，
