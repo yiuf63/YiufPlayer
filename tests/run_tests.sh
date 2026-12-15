@@ -146,7 +146,7 @@ FMT_LIB="$(_find_lib 'borealis/lib/extern/fmt/libfmt.a')"
 QUICKJS_LIB="$(_find_lib 'quickjs/libquickjs.a')"
 [ -z "$QUICKJS_LIB" ] && QUICKJS_LIB="$(_find_lib 'libquickjs.a')"
 
-PLUGIN_SRCS="src/plugin/plugin_manager.cpp src/plugin/plugin_config_store.cpp src/plugin/js_plugin.cpp src/plugin/js_runtime.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp src/utils/media_name_parser.cpp src/utils/network_utils.cpp"
+PLUGIN_SRCS="src/plugin/plugin_manager.cpp src/plugin/plugin_config_store.cpp src/plugin/js_plugin.cpp src/plugin/js_runtime.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp src/utils/media_name_parser.cpp src/utils/network_utils.cpp src/utils/url_redact.cpp"
 # curl 链接参数：优先 pkg-config，失败时退回 -lcurl。
 #
 # 为什么需要兜底：`$(pkg-config --libs libcurl)` 失败时**静默返回空串**，
@@ -191,7 +191,7 @@ TESTS=(
     "workshop_dlc|tests/unit/test_workshop_dlc.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
     "scraper|tests/unit/test_scraper.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
     "js_plugin|tests/unit/test_js_plugin.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
-    "network_source|tests/unit/test_network_source.cpp|src/model/network_source.cpp src/utils/webdav_client.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp|$BOREALIS_INC $CURL_LIBS -DTESTING_WITHOUT_BOREALIS"
+    "network_source|tests/unit/test_network_source.cpp|src/model/network_source.cpp src/utils/webdav_client.cpp src/utils/url_redact.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp|$BOREALIS_INC $CURL_LIBS -DTESTING_WITHOUT_BOREALIS"
 )
 
 PASS=0

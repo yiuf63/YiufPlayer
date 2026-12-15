@@ -2424,8 +2424,15 @@ def main():
           "" if red.exists() else "缺 src/utils/url_redact.cpp")
     if red.exists():
         rt2 = red.read_text(encoding="utf-8", errors="ignore")
-        check("脱敏实现保留主机与路径",
-              '"***@"' in rt2 and 'url.substr' in rt2, "")
+        ok_shape = '"***@"' in rt2 and ".substr(" in rt2
+        check("脱敏实现保留主机与路径", ok_shape,
+              "" if ok_shape else "脱敏实现未保留主机与路径")
+        # **query 里的密钥也要脱敏**（第 198 轮）：插件直链把 api_key /
+        # token / sign 放在 query 里，只脱 `user:pass@` 是漏的。
+        check("URL 脱敏覆盖 query 密钥",
+              "isSensitiveParam" in rt2 and "api_key" in rt2
+              and "redactQuery" in rt2,
+              "只脱 authority，query 里的 api_key/token 会进日志与历史")
     hp = ROOT / "src" / "utils" / "playback_history.cpp"
     if hp.exists() and red.exists():
         ht = hp.read_text(encoding="utf-8", errors="ignore")
@@ -2445,6 +2452,25 @@ def main():
         ok_log = "redactUrlCredentials" in seg
         check("播放器日志脱敏凭据", ok_log,
               "" if ok_log else "「打开文件」日志仍直接打印 path")
+
+    # **插件 HTTP 日志里的 URL 也要脱敏。**
+    # 插件常把 `?api_key=` 写进 URL，原样打日志等于把密钥发出去。
+    pm_log = ROOT / "src" / "plugin" / "plugin_manager.cpp"
+    if pm_log.exists():
+        pt = pm_log.read_text(encoding="utf-8", errors="ignore")
+        # 三处宿主 HTTP 日志都应在**同一条语句**里用 redactUrlCredentials。
+        # 语句可能跨行（`Logger::warning(...,\n redactUrlCredentials(url))`），
+        # 所以按「以 ; 结尾的表达式」切，而不是按行。
+        raw = 0
+        total = 0
+        for stmt in pt.split(';'):
+            if "Logger::warning" in stmt and "url" in stmt:
+                total += 1
+                if "redactUrlCredentials" not in stmt:
+                    raw += 1
+        check("插件 HTTP 日志脱敏 URL", raw == 0,
+              f"{raw} / {total} 处日志仍直接打 url" if raw else
+              f"{total} 处均脱敏")
 
     # ── 出站 HTTP 客户端不得无条件关闭 TLS 证书校验 ──────────
     #

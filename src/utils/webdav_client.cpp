@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include "utils/webdav_client.hpp"
+#include "utils/url_redact.hpp"
 #include "utils/crypto_utils.hpp"
 
 #if !defined(TESTING_WITHOUT_BOREALIS)
@@ -155,7 +156,7 @@ void applyTlsPolicy(CURL* curl, const NetworkSource& source) {
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
         brls::Logger::warning(
             "WebDAV: 该网络源开启了「允许自签名证书」，已跳过 TLS 校验: {}",
-            source.url);
+            muvik::redactUrlCredentials(source.url));
     } else {
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);

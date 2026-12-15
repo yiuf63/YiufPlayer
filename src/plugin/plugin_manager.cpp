@@ -9,6 +9,7 @@
 #include "plugin/js_plugin.hpp"
 #include "plugin/muvik_plugin_abi.h"
 #include "utils/app_paths.hpp"
+#include "utils/url_redact.hpp"
 #include "plugin/plugin_config_store.hpp"
 #include <borealis/core/logger.hpp>
 #include <dlfcn.h>
@@ -101,13 +102,15 @@ muvik_status host_http_request(const char* method, const char* url,
     // 但本地媒体浏览/播放不受影响。
     // 返回明确的错误码，让插件 UI 显示「不支持」而不是静默超时。
     (void)method; (void)headers; (void)body;
-    brls::Logger::warning("Android：网络请求不可用（未链接 libcurl）: {}", url);
+    brls::Logger::warning("Android：网络请求不可用（未链接 libcurl）: {}",
+                          redactUrlCredentials(url));
     return MUVIK_ERR_NOT_AVAILABLE;
 #else
 
     // 安全限制：只允许 http/https，避免插件读取本地文件（file://）等
     if (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0) {
-        brls::Logger::warning("插件 HTTP 请求被拒绝（仅允许 http/https）: {}", url);
+        brls::Logger::warning("插件 HTTP 请求被拒绝（仅允许 http/https）: {}",
+                              redactUrlCredentials(url));
         return MUVIK_ERR_GENERIC;
     }
 
@@ -168,7 +171,9 @@ muvik_status host_http_request(const char* method, const char* url,
     curl_easy_cleanup(curl);
 
     if (rc != CURLE_OK) {
-        brls::Logger::warning("插件 HTTP 失败 ({}): {}", url, curl_easy_strerror(rc));
+        brls::Logger::warning("插件 HTTP 失败 ({}): {}",
+                              redactUrlCredentials(url),
+                              curl_easy_strerror(rc));
         free(buf.data);
         if (rc == CURLE_OPERATION_TIMEDOUT || rc == CURLE_COULDNT_CONNECT ||
             rc == CURLE_COULDNT_RESOLVE_HOST) {

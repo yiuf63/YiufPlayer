@@ -2,6 +2,7 @@
 // 回归保护：短内容曾被错误标记为已看完，导致永远无法续播。
 
 #include "utils/playback_history.hpp"
+#include "utils/url_redact.hpp"
 #include "test_framework.hpp"
 #include <cstdlib>
 #include <filesystem>
@@ -130,6 +131,49 @@ int main() {
         h.updateProgress("/m/local.mp4", 55, 3600, 1, 1);
         CHECK_TRUE(h.getRecord("/m/local.mp4", rr), "本地路径照常记录");
         CHECK_EQ(rr.position, (int64_t)55, "本地路径位置正确");
+    }
+
+    TEST_BEGIN("URL 脱敏 / query 里的密钥也不留");
+    {
+        // **回归保护：query 里的 api_key / token / sign 同样不能落盘。**
+        // （第 198 轮）
+        //
+        // WebDAV 是 `user:pass@`，而**插件直链**常把密钥放 query：
+        //   `https://api.themoviedb.org/3/search?api_key=ABC123&query=x`
+        //   `https://host/dl?sign=abc&token=xyz&file=a.mkv`
+        // 只脱敏 authority 是漏的 —— 这些 URL 会被当 path 写进 history。
+        struct T { const char* in; const char* want; };
+        T cases[] = {
+            {"https://api.themoviedb.org/3/search/multi?api_key=ABC123&query=x",
+             "https://api.themoviedb.org/3/search/multi?api_key=***&query=x"},
+            {"https://host/dl?sign=abc&token=xyz&file=a.mkv",
+             "https://host/dl?sign=***&token=***&file=a.mkv"},
+            {"https://host/dl?file=a.mkv", "https://host/dl?file=a.mkv"},
+            {"http://u:p@host/x?api_key=k", "http://***@host/x?api_key=***"},
+            {"https://host/x?api_key=k#frag", "https://host/x?api_key=***#frag"},
+            {"http://host/a?access_token=t&x=1",
+             "http://host/a?access_token=***&x=1"},
+            {"/tmp/local.mp4", "/tmp/local.mp4"},
+            {"https://host/path@file.mkv", "https://host/path@file.mkv"},
+        };
+        for (auto& c : cases) {
+            std::string got = muvik::redactUrlCredentials(c.in);
+            // what 必须是 const char*（CHECK_EQ 直接传给 reportPass）
+            const std::string label = std::string("脱敏: ") + c.in;
+            CHECK_EQ(got, std::string(c.want), label.c_str());
+        }
+
+        // 插件直链写进历史：磁盘不能有密钥
+        const std::string plug_url =
+            "https://api.example.com/play?token=TOPSECRET&id=42";
+        h.updateProgress(plug_url, 200, 1800, 1, 1);
+        std::ifstream inf("/tmp/muvik_test_history/yiufplayer/history.dat");
+        std::string all, line;
+        while (std::getline(inf, line)) all += line + "\n";
+        CHECK_TRUE(all.find("TOPSECRET") == std::string::npos,
+                   "history.dat 里没有 query 密钥");
+        CHECK_TRUE(all.find("token=***") != std::string::npos,
+                   "query 密钥已脱敏");
     }
 
     TEST_BEGIN("播放历史 / 基础读写");

@@ -279,7 +279,7 @@ grep -rn "https\?://" src/ --include=*.cpp | grep -vE "w3\.org|xmlns"
 | WebDAV / 网络存储 | 连**用户自己填**的地址；**HTTPS 默认校验证书**（自签名需用户显式勾选才放行） | ❌ |
 | JS 插件 | 连插件声明的地址（已限制 http/https） | ❌ |
 | 刮削元数据 | 用户配置的源 | ❌ |
-| 崩溃处理 | 写本地 `~/.config/yiufplayer/yiufplayer.log`（URL 里的账号密码已脱敏为 `***@`） | ❌ |
+| 崩溃处理 | 写本地 `~/.config/yiufplayer/yiufplayer.log`（URL 里的账号密码与 query 密钥均已脱敏） | ❌ |
 
 **没有崩溃上报、没有统计、没有账号体系。**
 
@@ -441,7 +441,7 @@ Steam 商店对非 Steam 游戏有一项硬性要求：**必须能通过 Steam �
 > ⚠️ **这是「非 Steam 快捷方式」的启动证据，不等于「上传 depot 后的 Steam 启动」。**
 >
 > 证据里的 AppID 是 **`3314141806`**，而本产品的真实 AppID 是 **`3290940`**
-> （`src/plugin/plugin_manager.cpp:218`）。
+> （`src/plugin/plugin_manager.cpp:219`）。
 > `3314141806` 最高位为 1、是 10 位大数 —— 这是 `add_to_steam.py`
 > 用 `crc32(exe 路径 + 应用名) | 0x80000000` **算出来的非 Steam 快捷方式 ID**，
 > 不是 Steamworks 分配的 AppID。

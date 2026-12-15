@@ -16,11 +16,14 @@ namespace muvik {
 //   2. `MPVPlayerView: 打开文件 <url>` 写进 `yiufplayer.log` ——
 //      用户把日志发出来求助时就把密码发出去了
 //
-// 两处都改用本函数脱敏：只保留「协议 + 主机 + 路径」，
-// 把 `user:pass@` 换成 `***@`（保留 @ 前后的结构，便于排障时看出
-// 「这里本来有凭据」）。
+// 两种凭据都要脱敏：
+//   · authority 里的 `user:pass@` → `***@`
+//   · query 里的 `api_key` / `token` / `sign` / `secret` 等 → 值换成 `***`
 //
-// 非 URL（本地路径）原样返回。无凭据的 URL 也原样返回。
+// 第二种是插件直链的常态（TMDB 示例插件就是 `?api_key=`，网盘直链带
+// `?sign=&token=`），只脱 `user:pass@` 是漏的（第 198 轮补）。
+//
+// 非 URL（本地路径）原样返回。无可脱敏内容的 URL 也原样返回。
 std::string redactUrlCredentials(const std::string& url);
 
 } // namespace muvik
