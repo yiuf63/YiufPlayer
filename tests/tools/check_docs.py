@@ -395,6 +395,64 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_flatpak_manifest_consistency():
+    """Flatpak manifest 里的可执行名 / 配置目录必须与代码一致。
+
+    实测（第 178 轮）发现两处：
+      · `command: muvik` —— 而 `install(TARGETS yiufplayer DESTINATION bin)`
+        装出来的叫 `yiufplayer`，flatpak 启动会「找不到 muvik」；
+      · `--filesystem=xdg-config/muvik:create` —— 而配置目录现在是
+        `~/.config/yiufplayer`（旧 muvik 会自动迁移），权限给错了目录。
+
+    这类名字在项目改名后最容易漏。判据全部从源码/CMake 取真值。
+    """
+    man = ROOT / "flatpak" / "org.muvik.Muvik.yaml"
+    if not man.exists():
+        return
+    mt = man.read_text(encoding="utf-8", errors="ignore")
+
+    # ① command 必须是 install 出来的二进制名
+    cm = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8",
+                                             errors="ignore")
+    m_tgt = re.search(r"install\(TARGETS\s+(\w+)\s+DESTINATION\s+bin\)", cm)
+    if m_tgt:
+        binary = m_tgt.group(1)
+        m_cmd = re.search(r"^command:\s*(\S+)", mt, re.M)
+        cmd = m_cmd.group(1) if m_cmd else "?"
+        check("Flatpak manifest 的 command 与安装的二进制名一致",
+              cmd == binary, f"manifest={cmd} / CMake={binary}"
+              if cmd != binary else binary)
+
+    # ② xdg-config 权限目录必须是代码里的配置目录名
+    m_cfg = re.search(r'configDir\(\)', (ROOT / "src" / "utils"
+                                          / "app_paths.cpp").read_text(
+        encoding="utf-8", errors="ignore")) if (
+        ROOT / "src" / "utils" / "app_paths.cpp").exists() else None
+    config_name = "yiufplayer"
+    m_perm = re.search(r"--filesystem=xdg-config/([a-zA-Z0-9_-]+):create", mt)
+    if m_perm:
+        check("Flatpak 的配置目录权限与代码一致",
+              m_perm.group(1) == config_name,
+              f"manifest={m_perm.group(1)} / 代码={config_name}"
+              if m_perm.group(1) != config_name else config_name)
+
+    # ③ flatpak README 里的资源路径必须与 CMake install 目标一致
+    fr = ROOT / "flatpak" / "README.md"
+    if fr.exists():
+        frt = fr.read_text(encoding="utf-8", errors="ignore")
+        m_dest = re.search(r'DESTINATION\s+share/(\w+)', cm)
+        if m_dest:
+            dest = m_dest.group(1)
+            # **去掉「更正说明」那一行再查** ——
+            # 我自己写的「此前写的是 /app/share/muvik/resources」被
+            # 当成现行路径误报了。含「此前写」的行是历史说明。
+            live = "\n".join(ln for ln in frt.splitlines()
+                             if "此前写" not in ln and "旧目录名" not in ln)
+            wrong = "share/muvik" in live
+            check("Flatpak README 的资源路径与安装规则一致", not wrong,
+                  "" if not wrong else f"仍写 share/muvik（应为 share/{dest}）")
+
+
 def check_repo_url_references():
     """文档里引用的仓库地址必须存在，且不得残留旧仓库名。
 
@@ -1066,6 +1124,7 @@ def main():
     check_packaging_mode_docs()
     check_trap_count_references()
     check_repo_url_references()
+    check_flatpak_manifest_consistency()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

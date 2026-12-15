@@ -22,7 +22,11 @@ sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.llvm18
 
-command: muvik
+# **可执行文件名必须是 yiufplayer。**
+# 第 178 轮核对：这里原写 `command: muvik`，而 CMake 装出来的是
+# `install(TARGETS yiufplayer DESTINATION bin)` —— 项目改名后
+# flatpak 启动会报「找不到 muvik」。
+command: yiufplayer
 
 finish-args:
   # --- 显示 ---
@@ -43,7 +47,10 @@ finish-args:
   - --filesystem=/run/media
   - --filesystem=/media
   # --- 插件与配置目录 ---
-  - --filesystem=xdg-config/muvik:create
+  # **目录名是 yiufplayer，不是 muvik。**
+  # `AppPaths::configDir()` 现在是 `~/.config/yiufplayer`
+  #（旧 `muvik/` 会自动迁移过去）。留 `muvik` 会导致配置写不进去。
+  - --filesystem=xdg-config/yiufplayer:create
   # --- 播放时阻止屏幕休眠 ---
   - --talk-name=org.freedesktop.ScreenSaver
   - --talk-name=org.gnome.SessionManager
@@ -98,7 +105,7 @@ modules:
   # --------------------------------------------------------------------------
   # Muvik 本体
   # --------------------------------------------------------------------------
-  - name: muvik
+  - name: yiufplayer
     buildsystem: cmake-ninja
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release

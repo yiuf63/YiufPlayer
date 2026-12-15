@@ -78,5 +78,7 @@ flatpak run --command=sh org.muvik.Muvik -c \
   `/run/media` 等。这减少了沙箱暴露面，但用户若把媒体放在非常规路径，
   需要自行用 Flatseal 等工具授权。
 - 首次启动若字体缺失，检查资源目录是否正确安装到
-  `/app/share/muvik/resources`。程序会在启动日志打印
-  `资源目录: <path>`，可据此排查。
+  `/app/share/yiufplayer/resources`（`CMakeLists.txt` 的
+  `install(DIRECTORY ... DESTINATION share/yiufplayer)`）。
+  程序会在启动日志打印 `资源目录: <path>`，可据此排查。
+  （第 178 轮更正：此前写的是 `/app/share/muvik/resources` —— 旧目录名。）
