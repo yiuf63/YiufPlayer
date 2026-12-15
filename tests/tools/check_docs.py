@@ -3574,6 +3574,38 @@ def main():
         # 允许两种写法：`**glibc 2.36**` 或 `**实际要求 glibc 2.38**`。
         # 第 131 轮把措辞改成了后者（因为发现实际要求更高），
         # 判据要跟着放宽，否则会误报「未标明下限」。
+        # ── 最低配置里的发行版必须真的满足 glibc 下限 ──
+        #
+        # 实测（第 192 轮）：同一份文档自相矛盾 ——
+        #   第 17 行「最低配置 操作系统：SteamOS 3.x / Ubuntu 22.04+ / Debian 12+」
+        #   第 105 行「Debian 12 | 2.36 | ❌」「Ubuntu 22.04 | 2.35 | ❌」
+        #   第 110 行「只能是 SteamOS 3.6+ / Ubuntu 24.04+ / Debian 13+」
+        # Ubuntu 22.04 的 glibc 是 2.35 < 2.36，写进最低配置会让用户装完打不开。
+        #
+        # 判据：从「最低配置」表格的「操作系统」行抽出 Ubuntu/Debian 版本，
+        # 与文档自己声明的 glibc 下限比对；低于下限即报错。
+        _os_glibc = {
+            "20.04": "2.31", "22.04": "2.35", "24.04": "2.39",
+            "11": "2.31", "12": "2.36", "13": "2.41",
+        }
+        m_min = re.search(r"## 最低配置[^\n]*\n(.*?)(?=\n## |\Z)", rt, re.S)
+        m_lb = re.search(r"\*\*(?:实际要求 |发布包要求 )?glibc (2\.\d+)\*\*", rt)
+        if m_min and m_lb:
+            lb = m_lb.group(1)
+            row = m_min.group(1)
+            m_os = re.search(r"\|\s*操作系统\s*\|([^|]+)\|", row)
+            if m_os:
+                bad = []
+                for distro, ver in re.findall(
+                        r"(Ubuntu|Debian)\s*([0-9.]+)", m_os.group(1)):
+                    gv = _os_glibc.get(ver)
+                    if gv and [int(x) for x in gv.split(".")] < \
+                            [int(x) for x in lb.split(".")]:
+                        bad.append(f"{distro} {ver}（glibc {gv} < {lb}）")
+                check("最低配置的操作系统满足 glibc 下限", not bad,
+                      f"低于下限：{bad}" if bad else
+                      f"下限 {lb}，所列系统均满足")
+
         m = re.search(r"\*\*(?:实际要求 |发布包要求 )?glibc (2\.\d+)\*\*", rt)
         if not m:
             check("系统需求标明 glibc 下限", False,

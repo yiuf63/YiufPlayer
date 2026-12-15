@@ -14,7 +14,7 @@ Valve 只要求填得准确、不自相矛盾，不要求是精确的基准测�
 
 | 字段 | 填写内容 | 依据 |
 | :--- | :--- | :--- |
-| 操作系统 | Linux（SteamOS 3.x / Ubuntu 22.04+ / Debian 12+） | 要求 glibc 2.36，见下 |
+| 操作系统 | Linux（SteamOS 3.6+ / Ubuntu 24.04+ / Debian 13+） | glibc 下限 2.36，见下「glibc 要求」；实测 Debian 12（glibc 2.36）也能启动 |
 | 处理器 | 双核 x86-64 | **建议值**。编译基线是 x86-64，未生成 AVX2 指令（`objdump -d lib/*.so | grep -c 'ymm'` 为 0）；实测空闲 CPU 4%、播放 720p 6%。注：部分库的二进制里能搜到 `avx2` 字样（运行时 CPU 特性检测的字符串），不代表需要该指令集 |
 | 内存 | 2 GB | 实测 RSS 152 MB（Deck 空载）/ 197 MB（播放 720p） |
 | 显卡 | 支持 OpenGL 3.3 的集成显卡 | 见「图形要求」 |
@@ -76,39 +76,54 @@ CI 那条的二进制依赖 7 个 `__isoc23_*@GLIBC_2.38` 符号（新版工具�
 `strtol`/`sscanf` 映射到 ISO C23 变体），但**它不会进入发布包** ——
 发布包由 Docker 里的 Debian 12 工具链构建。
 
-所以商店页按 **2.36** 填。写 2.38 会把 Debian 12 / Ubuntu 22.04
-这些**实际能运行**的系统排除在外，白白缩小用户面。
+所以商店页按 **2.36** 填。写 2.38 会把 Debian 12（2.36，实测能启动）
+这类**实际能运行**的系统排除在外，白白缩小用户面。
+（Ubuntu 22.04 是 2.35，本来就低于下限，不在此列 —— 此前把它和
+Debian 12 并列写在这里是错的。）
 
 > ⚠️ 若将来改为用 CI 产物直接发布，这个下限必须同步抬到 2.38。
 
-上面那段脚本只扫了 `lib/*.so`，**漏掉了主程序二进制本身**。实测主程序：
+上面那段脚本只扫了 `lib/*.so`，**漏掉了主程序二进制本身**。
+CI 那条（ubuntu-24.04 工具链）的主程序确实带了 7 个
+`__isoc23_*@GLIBC_2.38` 符号（`strtol`/`sscanf` 的 ISO C23 变体）。
 
-```bash
-nm -u yiufplayer | grep GLIBC_2.38
-    U __isoc23_sscanf@GLIBC_2.38
-    U __isoc23_strtol@GLIBC_2.38
-    U __isoc23_strtoll@GLIBC_2.38
-    U __isoc23_strtoul@GLIBC_2.38
-    U __isoc23_strtoull@GLIBC_2.38
-```
+**但那是 CI 产物，不进发布包。** 发布包由 Docker 里的 Debian 12 工具链构建，
+实测（第 192 轮）发布包整包的最高符号是 **GLIBC_2.36**：
 
-`__isoc23_*` 是 glibc 2.38 引入的 ISO C23 变体函数（新版工具链把
-`strtol`/`sscanf` 等自动映射过去）。共 7 个符号，全部要求 2.38。
+| 文件 | 最高 GLIBC |
+| :--- | :--- |
+| `lib/libarchive.so.13.6.2` | **2.36** |
+| `yiufplayer`（主程序） | 2.35 |
+| `lib/libavcodec.so.59` | 2.35 |
 
-**发布包要求 glibc 2.36**（Docker/Debian 12 构建）。CI 产物要求 2.38，但不用于发布。
+即 **发布包要求 glibc 2.36**（下限；Debian 12 有 2.36，够用）。
+
+### 实测：Debian 12 上能启动（此前误判成「不能」）
+
+第 192 轮在 `debian:bookworm-slim`（glibc 2.36）容器里装齐桌面运行库后，
+`ldd` 无 not found，程序正常输出启动日志（资源目录 / I18N / 日志文件）。
+**发布包在 Debian 12 上能跑。**
+
+此前这张表把 Debian 12 / Ubuntu 22.04 标成 ❌「缺 `__isoc23_*`」——
+那是**拿 CI 产物的符号去推发布包**，结论下错了。
+裸 `debian:bookworm-slim` 缺的是 X11/GL/dbus 等**桌面系统库**（SteamOS 自带），
+不是 glibc 版本问题 —— 一度被误读成「跑不了」。
 
 对应关系：
 
 | 发行版 | glibc | 能否运行 |
 | :--- | :--- | :--- |
 | Ubuntu 24.04 / Debian 13 | 2.39 / 2.41 | ✅ |
-| Debian 12 | 2.36 | ❌ 缺 `__isoc23_*` |
-| Ubuntu 22.04 | 2.35 | ❌ 同样缺 |
+| Debian 12 | 2.36 | ✅（实测能启动） |
+| Ubuntu 22.04 | 2.35 | ❌ glibc 2.35 < 2.36 |
+| SteamOS 3.5 | 2.37 | ✅ glibc 够（2.37 ≥ 2.36） |
 | SteamOS 3.6+ | 2.39 | ✅ |
-| SteamOS 3.5 | 2.37 | ❌ 需核实，可能缺 |
 
-所以「最低配置」的操作系统一栏只能是 **SteamOS 3.6+ / Ubuntu 24.04+ / Debian 13+**，
-写 Ubuntu 22.04 会让用户装完打不开。
+所以「最低配置」的操作系统一栏写
+**SteamOS 3.6+ / Ubuntu 24.04+ / Debian 13+**，是保守写法
+（覆盖了实测过的 SteamOS 3.6+ 与 Ubuntu 24.04+）；Debian 12 实测能启动，
+但 glibc 2.36 正好卡在下限，不建议在商店页把它写成「支持」。
+写 Ubuntu 22.04 会让用户装完打不开（glibc 2.35 不够）。
 
 ## 支持的语言（Steam 商店页要填这一栏）
 
