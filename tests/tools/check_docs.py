@@ -395,6 +395,38 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_build_binary_name_refs():
+    """文档/脚本里的构建产物路径必须用真实二进制名。
+
+    实测（第 179 轮）：项目改名后，多处仍写 `build-linux/muvik`：
+      · `docs/LINUX-BUILD.md` 的「产物：build-linux/muvik」与启动命令
+      · `scripts/setup-wsl2.sh` 的运行提示
+      · `scripts/build-linux.sh` 的 `ls "$BUILD_DIR/muvik"`
+    CMake 构建出的是 `yiufplayer`，`muvik` 只是 POST_BUILD 建的软链；
+    软链一旦缺失（手动拷二进制、归档丢软链），这些命令就会失败。
+
+    判据：`build-linux/muvik` / `build-steamos/muvik` 不得作为**现行**
+    路径出现（说明「旧名/软链」的注释与文档例外）。
+    """
+    targets = [ROOT / "docs" / "LINUX-BUILD.md",
+               ROOT / "scripts" / "setup-wsl2.sh",
+               ROOT / "scripts" / "build-linux.sh"]
+    bad = []
+    for f in targets:
+        if not f.exists():
+            continue
+        for i, ln in enumerate(f.read_text(encoding="utf-8",
+                                           errors="ignore").splitlines(), 1):
+            s = ln.strip()
+            if s.startswith("#") or s.startswith("//"):
+                continue
+            if ("build-linux/muvik" in ln or "build-steamos/muvik" in ln
+                    or '"$BUILD_DIR/muvik"' in ln):
+                bad.append(f"{f.name}:{i}")
+    check("构建产物路径用的是 yiufplayer（不是旧名 muvik）", not bad,
+          f"残留：{bad[:4]}" if bad else "")
+
+
 def check_flatpak_manifest_consistency():
     """Flatpak manifest 里的可执行名 / 配置目录必须与代码一致。
 
@@ -1125,6 +1157,7 @@ def main():
     check_trap_count_references()
     check_repo_url_references()
     check_flatpak_manifest_consistency()
+    check_build_binary_name_refs()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

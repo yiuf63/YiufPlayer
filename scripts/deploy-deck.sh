@@ -25,7 +25,9 @@
 set -euo pipefail
 
 DECK_HOST="${DECK_HOST:-deck@steamdeck.local}"
-REMOTE_DIR="${REMOTE_DIR:-~/muvik}"
+# 远程工作目录：沿用历史名 ~/muvik 会与旧版部署物混淆（且 rsync --delete
+# 会把它当成新目录、旧目录留在原地）。改名为 yiufplayer 与产品一致。
+REMOTE_DIR="${REMOTE_DIR:-~/yiufplayer}"
 RUN_AFTER=0
 [ "${1:-}" = "--run" ] && RUN_AFTER=1
 

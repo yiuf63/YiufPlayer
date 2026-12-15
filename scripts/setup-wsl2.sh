@@ -68,7 +68,7 @@ fi
 echo
 echo "=== 完成 ==="
 echo "构建：./scripts/build-linux.sh"
-echo "运行：./build-linux/muvik"
+echo "运行：./build-linux/yiufplayer"
 echo
 echo "注意：WSLg 的 GL 走 D3D12 翻译（Mesa d3d12 驱动），"
 echo "      与 Steam Deck 的 AMD Mesa 不同。它能验证"

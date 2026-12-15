@@ -13,7 +13,7 @@ docker build --platform linux/amd64 -f Dockerfile.linux -t muvik-linux .
 docker run --rm -v "$PWD:/src" -w /src muvik-linux
 ```
 
-产物：`build-linux/muvik`
+产物：`build-linux/yiufplayer`（另有一个 `muvik` 软链指向它，为兼容旧文档保留）
 
 ## 方式二：在 Linux 主机上直接构建
 
@@ -129,7 +129,7 @@ Steam Deck 是 **1280×800（16:10）**。项目不假设屏幕尺寸，
 调试时可用环境变量指定：
 
 ```bash
-MUVIK_WINDOW=1280x800 ./build-linux/muvik
+MUVIK_WINDOW=1280x800 ./build-linux/yiufplayer
 ```
 
 ### 4. 验证方法

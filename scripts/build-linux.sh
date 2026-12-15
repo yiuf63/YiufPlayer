@@ -83,7 +83,7 @@ cmake --build "$BUILD_DIR" -j"$JOBS"
 
 echo
 echo "=== 完成 ==="
-ls -lh "$BUILD_DIR/muvik" 2>/dev/null || echo "  未找到产物"
+ls -lh "$BUILD_DIR/yiufplayer" 2>/dev/null || echo "  未找到产物"
 echo
 echo "运行前确认 SteamOS 上装有："
 echo "  mpv-libs 或 libmpv, ffmpeg, glfw, libcurl, fmt, tinyxml2"
