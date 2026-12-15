@@ -2472,6 +2472,53 @@ def main():
         check("主题文档不指向不存在的目录", not bad_ref,
               "仍写着 resources/themes/（该目录不存在）" if bad_ref else "")
 
+    # ── 播放列表里的增强功能必须写进使用指南 ────────────────
+    #
+    # 播放列表对话框里有三行功能（A-B 循环 / 睡眠定时 / 字幕样式），
+    # 用户按 ↑ 会直接看到它们 —— 但 `使用指南` 此前**一个字都没提**
+    #（第 212 轮）。用户看到一个不认识的菜单行只能乱按。
+    print("\n── 播放列表增强功能 ──")
+    ug_pl = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    pa = (ROOT / "src" / "activity" / "player_activity.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    for label, key in (("A-B 循环", "player.ab_loop"),
+                       ("睡眠定时", "player.sleep_timer"),
+                       ("字幕样式", "player.sub_style")):
+        in_code = key in pa
+        in_doc = label in ug_pl
+        check(f"文档说明播放列表里的「{label}」", in_code and in_doc,
+              "" if (in_code and in_doc) else
+              ("源码里没有该功能" if not in_code else "文档未提"))
+
+    # 睡眠定时档位：文档与 `SleepTimer::kPresets` 必须一致
+    st = (ROOT / "include" / "utils" / "sleep_timer.hpp").read_text(
+        encoding="utf-8", errors="ignore")
+    m_pre = re.search(r"kPresets\[\]\s*=\s*\{([^}]*)\}", st)
+    if m_pre:
+        presets = [int(x) for x in re.findall(r"\d+", m_pre.group(1))]
+        presets = [p for p in presets if p > 0]
+        doc_presets = re.search(r"`关 → ([0-9 →]+) → 关`", ug_pl)
+        if doc_presets:
+            got = [int(x) for x in re.findall(r"\d+", doc_presets.group(1))]
+            check("文档睡眠定时档位与代码一致", got == presets,
+                  f"文档 {got} / 代码 {presets}" if got != presets else
+                  f"{presets} 分钟")
+        else:
+            check("文档包含睡眠定时档位序列", False, "找不到「关 → … → 关」")
+
+    # A-B 循环「切剧集时清除」和睡眠定时「切剧集后继续」都是行为承诺，
+    # 必须有对应的源码实现（文档这么写，得真这么做了）
+    mpv = (ROOT / "src" / "view" / "mpv_player.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    check("代码里换文件清除 A-B 区间",
+          "切换文件，已清除原区间" in mpv or "ab_loop_.clear" in mpv,
+          "" if ("切换文件，已清除原区间" in mpv or "ab_loop_.clear" in mpv)
+          else "文档承诺的行为在源码里找不到")
+    check("代码里换文件保留睡眠定时",
+          "换文件后继续计时" in mpv,
+          "" if "换文件后继续计时" in mpv else "找不到保留睡眠定时的实现")
+
     # ── 遥控按键：文档说支持哪些键，代码就得支持哪些 ────────
     #
     # 第 208 轮：`使用指南` 写「方向键 / A / B」，而门户 HTML 实际有
