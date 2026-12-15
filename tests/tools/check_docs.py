@@ -2805,6 +2805,33 @@ def main():
           "void AudioPlayer::next()" in ap
           and "void AudioPlayer::previous()" in ap, "")
 
+    # ── 命令行播放列表必须按文件名排序 ──────────────────────
+    #
+    # 实测缺陷（第 238 轮）：从 `a2.mp3` 启动时，队列是 [a2, a1]
+    #（启动文件固定 index 0、同目录其它文件接在后面）。于是
+    # 「上一首」无效（previous() 在 index==0 时 return）、
+    # 「下一首」反而回到 a1 —— 顺序错乱。
+    # 修法：整列表按 name 排序 + 传 startup_index。
+    print("\n── 命令行播放顺序 ──")
+    mn_raw = (ROOT / "src" / "main.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    # **必须先去注释**：反向验证时把排序那行注释掉，注释里仍有原文，
+    # 于是「字符串在不在」的判据照样通过（踩过一次）。
+    mn = "\n".join(ln for ln in mn_raw.splitlines()
+                    if not ln.lstrip().startswith("//"))
+    check("main.cpp 对命令行播放列表按文件名排序",
+          "std::sort(playlist.begin(), playlist.end()" in mn,
+          "" if "std::sort(playlist.begin(), playlist.end()" in mn
+          else "队列没排序（从第 2 首启动时上一首无效）")
+    check("main.cpp 传递 startup_index 而非硬编码 0",
+          "playPlaylist(playlist, startup_index)" in mn
+          and "PlayerActivity(playlist, startup_index)" in mn,
+          "" if ("playPlaylist(playlist, startup_index)" in mn
+                 and "PlayerActivity(playlist, startup_index)" in mn)
+          else "启动索引仍写死 0")
+    check("startup_index 是按路径匹配出来的",
+          "playlist[i].path == startup_file" in mn, "")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():

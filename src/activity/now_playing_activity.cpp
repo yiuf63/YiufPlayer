@@ -269,16 +269,38 @@ public:
         // 所以推迟到下一帧再注入。
         if (!tap_selftest_done_) {
             if (const char* what = std::getenv("MUVIK_NOW_PLAYING_TAP")) {
+                // **进度条点击依赖 duration 已就绪。**
+                //
+                // 首次 draw 时音频可能还没加载完，`st.duration == 0`，
+                // handleTap 里的 `if (st.duration > 0 ...)` 会直接跳过 →
+                // 自检报「点进度条没反应」，实际是时机不对（第 238 轮）。
+                // 等 duration > 0 再注入；其它目标不依赖时长，立即注入。
+                const bool needs_duration = std::string(what) == "bar";
+                if (needs_duration) {
+                    auto st0 = AudioPlayer::getInstance().getState();
+                    if (st0.duration <= 0) return;   // 下一帧再试
+                }
                 tap_selftest_done_ = true;
-                const float tx = (std::string(what) == "play") ? play_cx_
-                                 : (std::string(what) == "seekf") ? seek_f_cx_
-                                 : (std::string(what) == "seekb") ? seek_b_cx_
-                                 : (std::string(what) == "next") ? next_cx_
-                                 : -1.0f;
-                if (tx >= 0.0f && trans_cy_ > 0.0f) {
+                const std::string w = what;
+                float tx = -1.0f, ty = trans_cy_;
+                if (w == "play") tx = play_cx_;
+                else if (w == "seekf") tx = seek_f_cx_;
+                else if (w == "seekb") tx = seek_b_cx_;
+                else if (w == "next") tx = next_cx_;
+                else if (w == "prev") tx = prev_cx_;
+                else if (w == "back") {
+                    // 返回按钮在左上角（`back_hit_`），命中区是矩形
+                    tx = back_hit_.x + back_hit_.w * 0.5f;
+                    ty = back_hit_.y + back_hit_.h * 0.5f;
+                } else if (w == "bar") {
+                    // 进度条：点 70% 位置（期望 seek 到 ~70% 时长）
+                    tx = bar_hit_.x + bar_hit_.w * 0.7f;
+                    ty = bar_hit_.y + bar_hit_.h * 0.5f;
+                }
+                if (tx >= 0.0f && ty > 0.0f) {
                     brls::Logger::info("自检：正在播放页点击 {}（{:.0f},{:.0f}）",
-                                       what, tx, trans_cy_);
-                    handleTap(tx, trans_cy_);
+                                       what, tx, ty);
+                    handleTap(tx, ty);
                 } else {
                     brls::Logger::warning("自检：未知的点击目标 {}", what);
                 }

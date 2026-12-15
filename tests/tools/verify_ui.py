@@ -1284,6 +1284,81 @@ def check_now_playing(tmpdir, media):
         record("正在播放", "点「快进」按钮位置前进约 10 秒",
                bool(poses) and max(poses) >= 9,
                f"最大 pos={max(poses) if poses else '-'}s")
+
+        # 进度条点击 → 跳到 70% 位置（120s 曲目 → ~84s）
+        def tap_run_file(tag, tap, track_idx, at_ms):
+            cfg_t = Path(tmpdir) / f"cfg_np_tap_{tag}"
+            cfg_t.mkdir(parents=True, exist_ok=True)
+            rc_t, log_t, _ = grab(
+                tmpdir, f"np_tap_{tag}",
+                {"XDG_CONFIG_HOME": str(cfg_t),
+                 "MUVIK_WINDOW": "1280x800",
+                 "MUVIK_MUTE": "1",
+                 "MUVIK_OPEN_NOW_PLAYING": "1",
+                 "MUVIK_NOW_PLAYING_TAP": tap,
+                 "MUVIK_FRAMEGRAB_AT_MS": str(at_ms)},
+                args=[str(tap_tracks[track_idx])], start=at_ms)
+            return log_t
+
+        # 进度条依赖 duration 已就绪，自检会等（见 now_playing_activity.cpp）
+        log_bar = tap_run_file("bar", "bar", 0, 3500)
+        bposes = [int(x) for x in re.findall(r"音频状态: pos=(\d+)s", log_bar)]
+        # 60 秒曲目 × 0.7 ≈ 42 秒
+        record("正在播放", "点进度条能跳到约 70% 位置",
+               bool(bposes) and max(bposes) >= 35,
+               f"最大 pos={max(bposes) if bposes else '-'}s")
+
+        # 从第 2 首启动 → 队列按文件名排序 → 「上一首」回到第 1 首。
+        #
+        # **这一步揪出第二个缺陷**：原来启动文件被固定放在 index 0，
+        # 同目录其他文件按名接在后面 → 从 a2 启动队列是 [a2, a1]，
+        # 点「上一首」无效（previous() 在 index==0 时 return），
+        # 点「下一首」反而回到 a1。修法：整列表按文件名排序 + 传 startup_index。
+        log_prev = tap_run_file("prev", "prev", 1, 3500)
+        ptitles = re.findall(
+            r"音频状态: pos=\d+s dur=\d+s playing=\S+ title=(\S+)", log_prev)
+        record("正在播放", "从第 2 首启动时点「上一首」回到第 1 首",
+               bool(ptitles) and ptitles[-1] == "tap1.mp3",
+               f"当前曲目: {ptitles[-1] if ptitles else '?'}")
+
+        # 返回按钮 → 退出全屏正在播放页（回到媒体库，底部状态条可见）
+        #
+        # 判据必须落在**画面**上，不能只看日志行：
+        # 日志只证明「点击被注入了」，不证明 popActivity 生效。
+        # 对比：back 帧 vs 正在播放页帧（差异应很大）/ vs 媒体库帧（应接近）。
+        cfg_bk = Path(tmpdir) / "cfg_np_tap_back"
+        cfg_bk.mkdir(parents=True, exist_ok=True)
+        out_bk = Path(tmpdir) / "np_tap_back.ppm"
+        rc_bk, log_back = run_player({
+            "XDG_CONFIG_HOME": str(cfg_bk),
+            "MUVIK_WINDOW": "1280x800",
+            "MUVIK_MUTE": "1",
+            "MUVIK_OPEN_NOW_PLAYING": "1",
+            "MUVIK_NOW_PLAYING_TAP": "back",
+            "MUVIK_FRAMEGRAB": str(out_bk),
+            "MUVIK_FRAMEGRAB_AT_MS": "3500",
+        }, timeout=60, args=[str(tap_tracks[0])])
+        record("正在播放", "点「返回」按钮退出正在播放页",
+               "自检：正在播放页点击 back" in log_back,
+               "日志有 back 自检行" if "自检：正在播放页点击 back" in log_back
+               else "钩子没生效")
+        if out_bk.exists():
+            g_bk = load_ppm(str(out_bk))
+            h_bk, w_bk = g_bk.shape[:2]
+            # 媒体库页底部有 64px 正在播放条；正在播放页是全屏自绘。
+            # 对比「全屏帧」（f_fs）与「媒体库无音频帧」（b）：back 后应更接近 b。
+            if f_fs and f_b:
+                a_fs0 = load_ppm(f_fs[0]).astype(float)
+                base0 = load_ppm(f_b[0]).astype(float)
+                if a_fs0.shape == g_bk.shape:
+                    d_fs_bk = float(np.abs(g_bk - a_fs0).mean())
+                    d_base_bk = float(np.abs(g_bk - base0).mean())
+                    record("正在播放", "「返回」后画面回到媒体库（不再是全屏页）",
+                           d_fs_bk > 8.0 and d_base_bk < 8.0,
+                           f"与全屏页差 {d_fs_bk:.1f} / 与媒体库差 {d_base_bk:.1f}")
+            else:
+                record("正在播放", "「返回」后画面回到媒体库（不再是全屏页）",
+                       False, "缺少对比帧")
     else:
         record("正在播放", "点「下一首」只前进一首（不跳歌）", False,
                "ffmpeg 未产出音频素材")

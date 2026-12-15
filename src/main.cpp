@@ -299,6 +299,7 @@ int main(int argc, char* argv[]) {
                         ? muvik::MediaType::Audio
                         : muvik::MediaType::Video;
         playlist.push_back(item);
+        size_t startup_index = 0;
 
         // 若同目录下还有其他同类媒体，一并加入播放列表，支持自动连播。
         // 这让「用文件管理器打开某一集」也能顺带播完整季。
@@ -354,6 +355,24 @@ int main(int argc, char* argv[]) {
                 if (!siblings.empty())
                     brls::Logger::info("同目录另有 {} 个{}，已加入播放列表", siblings.size(),
                                        item.type == muvik::MediaType::Audio ? "音频" : "视频");
+                // **整列表按文件名排序**，并记住启动文件的新位置。
+                //
+                // 原来把启动文件固定放在 index 0、同目录其他文件按名接在后面。
+                // 于是从 `a2.mp3` 启动时队列是 [a2, a1]：点「上一首」无效
+                //（`previous()` 在 index==0 时 return），点「下一首」回到 a1 ——
+                // 顺序错乱（第 238 轮实测）。
+                // 排序后队列是 [a1, a2]，启动 index 指向 a2，上一首/下一首
+                // 都按目录里的自然顺序走。
+                std::sort(playlist.begin(), playlist.end(),
+                          [](const muvik::MediaItem& a, const muvik::MediaItem& b) {
+                              return a.name < b.name;
+                          });
+                for (size_t i = 0; i < playlist.size(); ++i) {
+                    if (playlist[i].path == startup_file) {
+                        startup_index = i;
+                        break;
+                    }
+                }
             }
         }
 
@@ -365,7 +384,7 @@ int main(int argc, char* argv[]) {
         // 若错误地交给 PlayerActivity（视频播放器），退出界面音乐就停了。
         if (item.type == muvik::MediaType::Audio) {
             brls::Logger::info("直接播放音频: {}", startup_file);
-            muvik::AudioPlayer::getInstance().playPlaylist(playlist, 0);
+            muvik::AudioPlayer::getInstance().playPlaylist(playlist, startup_index);
             // 测试/深链：直接打开全屏「正在播放」页（NowPlayingActivity）。
             //
             // 它平时只能从底部状态条点进去。**此前没有任何自动检查
@@ -378,7 +397,7 @@ int main(int argc, char* argv[]) {
         } else {
             brls::Logger::info("直接播放视频: {}", startup_file);
             brls::Application::pushActivity(
-                new muvik::PlayerActivity(playlist, 0));
+                new muvik::PlayerActivity(playlist, startup_index));
         }
     } else if (std::getenv("MUVIK_SEED_META")) {
         // 测试用：预置一条刮削元数据，验证视频库是否正确显示
