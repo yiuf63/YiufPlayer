@@ -444,6 +444,64 @@ def check_basic_render(tmpdir, media):
         record("基础渲染", "英文界面有内容", False, "抓帧失败")
 
 
+def check_theme(tmpdir, media):
+    """三套内置主题（深色 / OLED 真黑 / 浅色）必须真的改变渲染结果。
+
+    `test_theme.cpp` 有单测 —— 它们验证 `parseThemeJson`、`resolveThemeId`、
+    `hex` 解析等**纯逻辑**。但「切主题之后画面到底变没变」是端到端的，
+    单测覆盖不到：`applyMuvikTheme()` 里把 `ui::setPalette()` 写错了、
+    或者 `applyPaletteTo` 忘了调用，单测依然全绿，画面却还是旧主题。
+
+    **此前没有任何端到端主题检查**（第 214 轮）。
+
+    判据（用亮度，不是「有内容」）：
+      · 深色 vs 浅色：平均亮度差必须 > 50（实测 30 vs 240）
+      · 深色 vs OLED：OLED 更黑（平均亮度更低，实测 13 vs 30）
+      · 三张两两不同（防止「切主题没生效」）
+    """
+    section("主题切换")
+    import numpy as np
+
+    frames = {}
+    for name, env_theme in (("dark", "dark"),
+                            ("oled", "oled"),
+                            ("light", "light")):
+        cfg = Path(tmpdir) / f"cfg_theme_{name}"
+        cfg.mkdir(parents=True, exist_ok=True)
+        rc, log, files = grab(
+            tmpdir, f"theme_{name}",
+            {"XDG_CONFIG_HOME": str(cfg),
+             "MUVIK_THEME": env_theme,
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+        if not files:
+            record("主题", f"抓帧 {name}", False, "没有抓帧")
+            continue
+        frames[name] = load_ppm(files[0]).astype(float)
+
+    if len(frames) < 3:
+        record("主题", "三套主题都渲染", False,
+               f"只抓到 {list(frames)}")
+        return
+
+    means = {k: float(v.mean()) for k, v in frames.items()}
+    record("主题", "浅色主题明显更亮（> 深色 +50）",
+           means["light"] > means["dark"] + 50,
+           f"浅色 {means['light']:.0f} / 深色 {means['dark']:.0f}")
+    record("主题", "OLED 主题比深色更黑",
+           means["oled"] < means["dark"] - 5,
+           f"OLED {means['oled']:.0f} / 深色 {means['dark']:.0f}")
+    # 两两不同（切主题真的生效，不是同一张图）
+    diffs = {
+        "dark/oled": float(np.abs(frames["dark"] - frames["oled"]).mean()),
+        "dark/light": float(np.abs(frames["dark"] - frames["light"]).mean()),
+        "oled/light": float(np.abs(frames["oled"] - frames["light"]).mean()),
+    }
+    same = [k for k, v in diffs.items() if v < 3.0]
+    record("主题", "三套主题两两画面不同", not same,
+           f"平均差 {', '.join(f'{k}={v:.1f}' for k, v in diffs.items())}")
+
+
 def check_font(tmpdir, media):
     """字体格式必须满足 nanoVG / stb_truetype 的要求。
 
@@ -3978,6 +4036,7 @@ def check_steam_paths(tmpdir, media):
 
 CHECKS = {
     "font": check_font,
+    "theme": check_theme,
     "osd": check_osd,
     "basic": check_basic_render,
     "tabs": check_tabs,
