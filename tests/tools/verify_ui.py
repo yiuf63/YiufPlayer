@@ -2399,13 +2399,28 @@ def check_input_and_font(tmpdir, media):
     # ── 2.5 按住期间列表重建（真实崩溃场景）──
     # 这是「点视频库闪退」的确切成因：按下时保存 View*，
     # 按住期间扫描完成触发 clearViews，抬起时复用已释放指针。
+    #
+    # **这一条此前是空跑的。**（第 191 轮发现）
+    # 旧写法 `MUVIK_START_TAB=0`（媒体库页），而钩子操作的是
+    # `sources_container_` —— 那是「文件」页的容器，媒体库页下为 nullptr，
+    # 于是 `if (!container) return;` 直接返回：**三行「复现：…」一句都没打**，
+    # 退出码当然是 0，检查恒真。
+    # 另外 `FRAMEGRAB_START=900`（帧数）在快机上约 0.7 秒就退出，
+    # 来不及走完钩子的 150+400+300ms 三步。
+    #
+    # 现在：START_TAB=1（文件页）+ 墙钟 4s，并且**断言钩子真的跑完**
+    # （日志里出现「复现：抬起」），不再只看退出码。
     rc, log, _ = grab(tmpdir, "touch_rebuild",
                       {"MUVIK_TOUCH_REBUILD": "1",
-                       "MUVIK_START_TAB": "0",
-                       "MUVIK_FRAMEGRAB_START": "900"}, start=900)
+                       "MUVIK_START_TAB": "1",
+                       "MUVIK_FRAMEGRAB_AT_MS": "4000"}, start=4000)
     record("稳定性", "按住期间重建列表不崩溃",
            rc not in (139, -11, 134, -6),
            f"rc={rc}")
+    ran = ("复现：按下" in log and "复现：按住期间重建列表" in log
+           and "复现：抬起" in log)
+    record("稳定性", "按住重建钩子真的执行了",
+           ran, "三步日志齐全" if ran else "钩子没跑（容器为空或提前退出）")
 
     # ── 2.6 越界标签索引（曾 100% 必崩）──
     # TabFrame::selectTab 内部走 Sidebar::getItem，
