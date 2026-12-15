@@ -100,8 +100,8 @@ windowScale   = 物理宽 / 1280
 | 音乐并入媒体库（分段，不是混排），独立音乐页删除 | 已落地 |
 | 设置页收纳「重新扫描 / 清空缓存 / 插件管理 / 关于」 | 已落地 |
 | 媒体库文件夹层 + 四宫格目录卡 + 最近添加 | 已落地（`MediaFolderCard`） |
-| 视图呼出菜单（分组 / 内容 / 排序 / 筛选） | 未落地，仍在原型 |
-| 网格视图（「全部平铺」的四列缩略图墙） | 未落地，仍在原型 |
+| 视图呼出菜单（分组 / 内容 / 排序 / 筛选） | **已落地**（`ViewSheet`，`view_sheet.cpp`） |
+| 网格视图（「全部平铺」的四列缩略图墙） | **已落地**（`MediaGridCard` + `renderLibraryFlat`） |
 | 字幕面板（轨道列表 / 加载外挂 / 延时） | 已落地（`TrackSelectionDialog` + `FilePickerActivity`），形态是对话框而非面板 |
 | 播放页 OSD 两行布局（底栏 238 → 168） | **已落地**（`BOTTOM_H = 168`，设置行与主控行同一 y） |
 
@@ -406,15 +406,19 @@ Steam Deck OLED、TrimUI Smart Pro 等 AMOLED 设备上，`#000000` 的像素完
 竖直定位全部**自底部往上**排，避免再出现「进度条被主控行盖住」：
 
 ```
-barCenterY       = y + h - 66
-timeCenterY      = y + h - 34
-transportCenterY = barCenterY - 64
-settingsCenterY  = transportCenterY - 66
+barCenterY  = y + h - 56      （mpv_player.cpp:105）
+toolCenterY = y + h - 126     （mpv_player.cpp:106）
+time_cy     = bar_cy          （时间并进进度条两端，:1138）
 ```
 
-> **评审台已提案、实机尚未落地的一版**
+> **第 187 轮核对：上面那版「两行布局」提案已落地。**
 >
-> `web/ui-review/` 里正在评审的方案把上面这段改成：
+> 代码现状：`BOTTOM_H = 168`、`barCenterY = h − 56`、`toolCenterY = h − 126`、
+> 设置行与主控行同一 y（`scy = tcy`）、时间并进进度条两端（`time_cy = bar_cy`）。
+> 此前这里写着旧数值（`h − 66` / `h − 34` / `h − 124`）并标注「尚未落地」，
+> 已按代码更正。
+>
+> `web/ui-review/` 里那份评审方案（对照如下）就是现在的实现：
 >
 > | | 现在 | 提案 |
 > | :--- | :--- | :--- |
@@ -428,7 +432,7 @@ settingsCenterY  = transportCenterY - 66
 > 触发原因：原来主控居中、设置右对齐、时间独占一行 —— 三条对齐轴互不相干，
 > 左下角整片空白，观感就是「没对齐」。压成一条轴后底栏矮 70px，画面多露 70px。
 >
-> 落地前上表仍以代码为准；落地后要同步改本节。
+> 已落地 —— 以上对照表记录的是它落地前后的差异。
 
 ### 6.2 控件清单
 

@@ -395,6 +395,47 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_ui_design_osd_formulas():
+    """UI-DESIGN 的 OSD 竖直定位公式必须与代码一致。
+
+    实测（第 187 轮）：文档写
+
+        barCenterY       = y + h - 66
+        timeCenterY      = y + h - 34
+        transportCenterY = barCenterY - 64
+        settingsCenterY  = transportCenterY - 66
+
+    而代码是 `barCenterY = h - 56`、`toolCenterY = h - 126`，
+    且时间已并进进度条两端（`time_cy = bar_cy`）。整节还标着
+    「评审台已提案、实机尚未落地」。
+
+    判据：文档里 `barCenterY = ... h - N` 的 N 必须与
+    `mpv_player.cpp` 的 `barCenterY` 实现一致。
+    """
+    doc = ROOT / "docs" / "UI-DESIGN.md"
+    mp = ROOT / "src" / "view" / "mpv_player.cpp"
+    if not (doc.exists() and mp.exists()):
+        return
+    ct = mp.read_text(encoding="utf-8", errors="ignore")
+    dt = doc.read_text(encoding="utf-8", errors="ignore")
+
+    # 从代码取：barCenterY / toolCenterY 的 h - N
+    for fname in ("barCenterY", "toolCenterY"):
+        m_c = re.search(rf"{fname}\(float y, float h\)\s*\{{\s*return y \+ h - ([0-9.]+)f", ct)
+        if not m_c:
+            continue
+        code_n = float(m_c.group(1))
+        # 文档里对应名字的 h - N
+        m_d = re.search(rf"{fname}\s*=\s*[^\n]*?h\s*-\s*([0-9.]+)", dt)
+        if not m_d:
+            continue
+        doc_n = float(m_d.group(1))
+        check(f"UI-DESIGN 的 {fname} 公式与代码一致",
+              abs(doc_n - code_n) < 0.5,
+              f"文档 h-{doc_n} / 代码 h-{code_n}"
+              if abs(doc_n - code_n) >= 0.5 else f"h - {code_n:g}")
+
+
 def check_ui_design_constants():
     """UI-DESIGN 的常量表必须与 `mpv_player.cpp` 的 `namespace osd` 一致。
 
@@ -1394,6 +1435,7 @@ def main():
     check_scraper_description_matches_implementation()
     check_touch_lock_description()
     check_ui_design_constants()
+    check_ui_design_osd_formulas()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
