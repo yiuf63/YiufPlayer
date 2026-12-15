@@ -17,7 +17,7 @@ Valve 只要求填得准确、不自相矛盾，不要求是精确的基准测�
 | 操作系统 | Linux（SteamOS 3.6+ / Ubuntu 24.04+ / Debian 13+） | glibc 下限 2.36，见下「glibc 要求」；实测 Debian 12（glibc 2.36）也能启动 |
 | 处理器 | 双核 x86-64 | **建议值**。编译基线是 x86-64，未生成 AVX2 指令（`objdump -d lib/*.so | grep -c 'ymm'` 为 0）；实测空闲 CPU 4%、播放 720p 6%。注：部分库的二进制里能搜到 `avx2` 字样（运行时 CPU 特性检测的字符串），不代表需要该指令集 |
 | 内存 | 2 GB | 实测 RSS 152 MB（Deck 空载）/ 197 MB（播放 720p） |
-| 显卡 | 支持 OpenGL 3.3 的集成显卡 | 见「图形要求」 |
+| 显卡 | 支持 OpenGL 3.2 的集成显卡 | 见「图形要求」。程序请求 3.2 core，nanovg 用 GLSL 150（= GL 3.2） |
 | 存储空间 | 400 MB | 压缩包 103 MB + 解包后 238 MB（`du -sm` 实测，2026-12-15 打包） |
 | 附加说明 | 不需要安装 mpv 或 FFmpeg | 依赖已随包分发（`lib/` 下 213 MB） |
 
@@ -36,9 +36,16 @@ Valve 只要求填得准确、不自相矛盾，不要求是精确的基准测�
 `external/borealis/library/lib/platforms/glfw/glfw_video.cpp` 里的上下文提示：
 
 ```cpp
+// external/borealis/library/lib/platforms/glfw/glfw_video.cpp:208
 glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);   // 桌面 GL 路径
-glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 ```
+
+nanovg 的 GL3 后端用的是 GLSL `#version 150 core`（`nanovg_gl.h:529`）——
+GLSL 150 对应 **OpenGL 3.2**。所以下限是 3.2，不是 3.3。
+
+（此前这里写 3.3、引用的代码也写成 `MINOR, 3`，与源码不符 —— 第 193 轮核对。）
 
 Steam Deck 实机日志：
 

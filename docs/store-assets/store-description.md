@@ -73,11 +73,14 @@ QuickJS 沙箱中，有执行超时与协议白名单限制。
 
 ## 系统需求（最低配置）
 
-- 操作系统：SteamOS 3.x（或任意带 glibc 2.36+ 的 64 位 Linux）
-- 处理器：x86-64，双核 1.6 GHz
-- 内存：4 GB
-- 显卡：支持 OpenGL 3.3
+- 操作系统：SteamOS 3.6+ / Ubuntu 24.04+（或任意 glibc ≥ 2.36 的 64 位 Linux）
+- 处理器：x86-64，双核
+- 内存：2 GB
+- 显卡：支持 OpenGL 3.2
 - 存储空间：400 MB（含依赖，实测解包 238 MB）
+
+> 与 [`system-requirements.md`](system-requirements.md) 保持一致；
+> Steam 商店页的「系统需求」栏以该文件为准。
 
 完整说明见 [`system-requirements.md`](system-requirements.md)。
 

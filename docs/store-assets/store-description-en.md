@@ -89,11 +89,14 @@ scraping does not touch the network).
 
 ## System Requirements (Minimum)
 
-- OS: SteamOS 3.x (or any 64-bit Linux with glibc 2.36+)
-- Processor: x86-64, dual-core 1.6 GHz
-- Memory: 4 GB
-- Graphics: OpenGL 3.3 capable
+- OS: SteamOS 3.6+ / Ubuntu 24.04+ (or any 64-bit Linux with glibc >= 2.36)
+- Processor: x86-64, dual-core
+- Memory: 2 GB
+- Graphics: OpenGL 3.2 capable
 - Storage: 400 MB (dependencies included; 238 MB unpacked measured)
+
+> Kept in sync with [`system-requirements.md`](system-requirements.md);
+> the Steam store page's system requirements are taken from that file.
 
 See [`system-requirements.md`](system-requirements.md) for details.
 

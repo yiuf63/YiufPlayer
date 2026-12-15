@@ -2380,6 +2380,40 @@ def main():
               "" if right_method
               else "文档没说明如何核实「未生成 AVX2 指令」")
 
+    # ── 商店描述里的「最低配置」必须与 system-requirements.md 一致 ──
+    #
+    # 实测（第 193 轮）：商店描述写「内存 4 GB / OpenGL 3.3 / 双核 1.6 GHz」，
+    # 而 system-requirements.md 写「2 GB / OpenGL 3.2 / 双核 x86-64」。
+    # Steam 审核会对照「商店描述正文」与「商店页系统需求栏」，两处打架
+    # 会被打回；用户也会看到两套不同配置。
+    #
+    # 判据：内存、OpenGL 版本两处数值必须相同。
+    print("\n── 商店描述的系统需求 ──")
+    srdoc2 = ROOT / "docs" / "store-assets" / "system-requirements.md"
+    descmap = [
+        ("store-description.md", r"内存：\s*([0-9]+)\s*GB",
+         r"\|\s*内存\s*\|\s*([0-9]+)\s*GB"),
+        ("store-description-en.md", r"Memory:\s*([0-9]+)\s*GB",
+         r"\|\s*内存\s*\|\s*([0-9]+)\s*GB"),
+        ("store-description.md", r"显卡：.*?OpenGL\s*([0-9.]+)",
+         r"\|\s*显卡\s*\|.*?OpenGL\s*([0-9.]+)"),
+        ("store-description-en.md", r"Graphics:.*?OpenGL\s*([0-9.]+)",
+         r"\|\s*显卡\s*\|.*?OpenGL\s*([0-9.]+)"),
+    ]
+    for fn, dpat, spat in descmap:
+        df = ROOT / "docs" / "store-assets" / fn
+        if not (df.exists() and srdoc2.exists()):
+            continue
+        dt = df.read_text(encoding="utf-8", errors="ignore")
+        st = srdoc2.read_text(encoding="utf-8", errors="ignore")
+        md = re.search(dpat, dt)
+        ms = re.search(spat, st)
+        if md and ms:
+            check(f"{fn} 的「{dpat.split('：')[0].split(':')[0]}」与系统需求一致",
+                  md.group(1) == ms.group(1),
+                  f"商店描述 {md.group(1)} / 系统需求 {ms.group(1)}"
+                  if md.group(1) != ms.group(1) else f"{md.group(1)}")
+
     # ── 版本号必须来自构建系统，不能硬编码 ────────────────────
     #
     # 实测（第 128 轮）：界面的「关于」页写死 `v1.0.0`，i18n 文件里
@@ -3584,6 +3618,29 @@ def main():
         #
         # 判据：从「最低配置」表格的「操作系统」行抽出 Ubuntu/Debian 版本，
         # 与文档自己声明的 glibc 下限比对；低于下限即报错。
+        # ── 图形要求里的 OpenGL 版本必须与源码一致 ──
+        #
+        # 实测（第 193 轮）：文档写「支持 OpenGL 3.3」，引用的代码也写成
+        # `GLFW_CONTEXT_VERSION_MINOR, 3` —— 而源码是 **3.2**
+        #（glfw_video.cpp:208-209），nanovg 的 GL3 后端用 GLSL 150，
+        # 也是 3.2。抄错版本会让「最低配置」写得比实际高。
+        #
+        # 判据：读源码的 (MAJOR, MINOR) 对，与文档「支持 OpenGL X.Y」比对。
+        _glfw = ROOT / "external" / "borealis" / "library" / "lib" \
+            / "platforms" / "glfw" / "glfw_video.cpp"
+        if _glfw.exists() and srd.exists():
+            gt = _glfw.read_text(encoding="utf-8", errors="ignore")
+            # 取 __linux__ || __APPLE__ 那一支
+            m_gl = re.search(
+                r"#elif defined\(__linux__\) \|\| defined\(__APPLE__\)\s*\n"
+                r"\s*glfwWindowHint\(GLFW_CONTEXT_VERSION_MAJOR, (\d+)\);\s*\n"
+                r"\s*glfwWindowHint\(GLFW_CONTEXT_VERSION_MINOR, (\d+)\);", gt)
+            m_doc = re.search(r"支持 OpenGL (\d+\.\d+)", srt)
+            if m_gl and m_doc:
+                want = f"{m_gl.group(1)}.{m_gl.group(2)}"
+                check("文档的 OpenGL 版本与源码一致", m_doc.group(1) == want,
+                      f"文档 {m_doc.group(1)} / 源码 {want}")
+
         _os_glibc = {
             "20.04": "2.31", "22.04": "2.35", "24.04": "2.39",
             "11": "2.31", "12": "2.36", "13": "2.41",
