@@ -12,6 +12,29 @@ namespace muvik::view {
 TopTabBar::TopTabBar() {
     this->setFocusable(false);
     this->setHeight(64.0f);
+
+    // **点击标签切换页面。**
+    //
+    // 顶部标签栏是自绘控件，原先只接了一个 `on_select_` 回调、也写了
+    // `tabAtPoint()` 命中测试，但**从没安装点击手势、也没人调
+    // `on_select_`** —— 两者都是死代码。后果：点顶部标签毫无反应，
+    // 只有侧栏和 L1/R1 能切页（第 236 轮核对）。
+    //
+    // `file_browser_activity.cpp` 里早就写了
+    //     tabs->setOnSelect([this](int idx){ tab_frame_->focusTab(idx); });
+    // 注释说「点击标签 → 交给 TabFrame 的原有链路」，但那条链路从没接上。
+    //
+    // TapGestureRecognizer 在 END 时才触发；用自定义构造拿到点击坐标
+    //（屏幕坐标，与 getX()/getY() 同一坐标系），再由 tabAtPoint() 命中。
+    this->addGestureRecognizer(new brls::TapGestureRecognizer(
+        [this](brls::TapGestureStatus status, brls::Sound* sound) {
+            if (status.state != brls::GestureState::END) return;
+            const int idx = tabAtPoint(status.position.x - this->getX(),
+                                       status.position.y - this->getY(),
+                                       this->getWidth(), this->getHeight());
+            if (idx < 0 || !on_select_) return;
+            on_select_(idx);
+        }));
 }
 
 void TopTabBar::setTabs(std::vector<Tab> tabs) {
@@ -48,6 +71,28 @@ int TopTabBar::tabAtPoint(float lx, float ly, float width, float height) const {
         cursor += widths[k] + TAB_GAP;
     }
     return -1;
+}
+
+// 某个标签在**控件本地坐标**下的中心点，供自动化点击与命中测试用。
+bool TopTabBar::tabCenterLocal(int index, float& out_x, float& out_y) {
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) return false;
+    std::vector<float> widths;
+    widths.reserve(tabs_.size());
+    float total = 0.0f;
+    NVGcontext* vg = brls::Application::getNVGContext();
+    if (!vg) return false;
+    for (const auto& t : tabs_) {
+        const float tw = ui::textWidth(vg, ui::font::body(), t.label) + TAB_PAD_X * 2.0f;
+        widths.push_back(tw);
+        total += tw;
+    }
+    total += TAB_GAP * (static_cast<float>(tabs_.size()) - 1.0f);
+    const float avail = this->getWidth() - BRAND_W - 220.0f;
+    float cursor = BRAND_W + std::max(0.0f, (avail - total) * 0.5f);
+    for (int k = 0; k < index; ++k) cursor += widths[static_cast<size_t>(k)] + TAB_GAP;
+    out_x = cursor + widths[static_cast<size_t>(index)] * 0.5f;
+    out_y = this->getHeight() * 0.5f;
+    return true;
 }
 
 void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height,

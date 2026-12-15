@@ -715,6 +715,72 @@ def check_tabs(tmpdir, media):
         record("标签页", "两两差异 >2%（不是同一屏）", min_diff > 2.0,
                f"最小差异 {min_diff:.2f}%")
 
+    # ── 点击顶部标签栏切页（第 236 轮）──
+    #
+    # 顶部标签栏是自绘控件：它接了 `on_select_`、也写了 `tabAtPoint()`
+    # 命中测试，但**从没安装点击手势、也没人调 `on_select_`** ——
+    # 两个都是死代码。用户点顶部标签毫无反应（此前只有侧栏和 L1/R1 能切页）。
+    #
+    # 另外 `on_select_` 原来调 `tab_frame_->focusTab(idx)`，它只移焦点、
+    # 不更新 `active_tab_index_` 与标签栏高亮 → 切页后顶部标签仍高亮旧的，
+    # 与内容区矛盾。现在走统一的 `selectTabForTest(idx)`。
+    #
+    # 判据：
+    #   · 日志出现 `自检：点击顶部标签 3（屏幕坐标 ...）`
+    #   · 抓帧与「MUVIK_START_TAB=3」（正常设置页）几乎相同
+    #   · 抓帧与「媒体库首页」明显不同
+    # 尺寸必须与上面 frames[] 一致（那边是默认窗口），否则 shape 不等没法比。
+    rc_c, log_c, files_c = grab(
+        tmpdir, "tabclick3",
+        {"MUVIK_CLICK_TOP_TAB": "3",
+         "MUVIK_FRAMEGRAB_AT_MS": "3000"}, start=300)
+    clicked = "自检：点击顶部标签 3" in log_c
+    record("标签页", "点击顶部标签能触发切页", clicked,
+           "日志有自检行" if clicked else "日志里没有「自检：点击顶部标签」")
+    if files_c and 3 in frames:
+        a_c = load_ppm(files_c[0]).astype(float)
+        base_set = frames[3].astype(float)
+        home = frames[0].astype(float)
+        if a_c.shape == base_set.shape:
+            d_set = float(np.abs(a_c - base_set).mean())
+            d_home = float(np.abs(a_c - home).mean())
+            record("标签页", "点击顶部标签后进入设置页（画面与设置页一致）",
+                   d_set < 8.0 and d_home > 8.0,
+                   f"与设置页差 {d_set:.1f} / 与首页差 {d_home:.1f}")
+            # **顶部标签栏的高亮必须跟着变。**
+            #
+            # 原来 `on_select_` 调的是 `tab_frame_->focusTab(idx)`：内容切了，
+            # 但 `active_tab_index_` 与标签栏高亮没更新 → 同一屏上
+            # 顶部标签高亮「媒体库」、侧栏高亮「设置」、内容区是设置页，
+            # 三处互相矛盾（第 236 轮）。
+            #
+            # 判据：高亮项是白底胶囊。量它在标签栏区域（y 5..55）的
+            # 白色像素 x 重心 —— 媒体库在左（~418）、设置在右（~610）。
+            def _pill_cx(img):
+                gg = img.mean(axis=2)
+                hh, ww = gg.shape
+                reg = gg[int(hh * 0.006):int(hh * 0.069),
+                         int(ww * 0.19):int(ww * 0.60)]
+                ys, xs = np.nonzero(reg > 200)
+                if len(xs) == 0:
+                    return None
+                return float(xs.mean()) + int(ww * 0.19)
+
+            cx_c = _pill_cx(a_c)
+            cx_home = _pill_cx(home)
+            record("标签页", "切页后顶部标签栏高亮同步（不再停在媒体库）",
+                   cx_c is not None and cx_home is not None
+                   and cx_c > cx_home + 80,
+                   f"高亮重心 x：首页 {cx_home:.0f} → 点击后 {cx_c:.0f}"
+                   if cx_c is not None and cx_home is not None
+                   else "找不到高亮胶囊")
+        else:
+            record("标签页", "点击顶部标签后进入设置页（画面与设置页一致）",
+                   False, "尺寸不一致")
+    else:
+        record("标签页", "点击顶部标签后进入设置页（画面与设置页一致）",
+               False, "抓帧失败")
+
 
 def check_video(tmpdir, media):
     """视频画面确实显示在屏幕上（与「只有 UI」的基线对比）。"""

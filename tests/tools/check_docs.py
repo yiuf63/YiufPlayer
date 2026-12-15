@@ -2758,6 +2758,35 @@ def main():
           "、".join(sorted(set(mism))[:4]) if mism
           else f"{len(_zh_flat)} 条已核对")
 
+    # ── L1/R1 与顶部标签点击必须写进使用指南 ──────────────────
+    #
+    # 第 236 轮：使用指南只写「十字键上/下 在左侧标签间移动」，
+    # 完全没提 L1/R1 也能切页（`file_browser_activity.cpp` 里绑了
+    # BUTTON_LB / BUTTON_RB）；也没提「点顶部标签可以切页」——
+    # 而点顶部标签当时**根本不生效**（setOnSelect/tabAtPoint 是死代码）。
+    print("\n── 标签页切换 ──")
+    ug_tab = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    fb_tab = (ROOT / "src" / "activity" / "file_browser_activity.cpp"
+              ).read_text(encoding="utf-8", errors="ignore")
+    ttb = (ROOT / "src" / "view" / "top_tab_bar.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    check("代码绑定了 L1/R1 切页", "BUTTON_LB" in fb_tab and "BUTTON_RB" in fb_tab,
+          "")
+    check("使用指南写明 L1/R1 切页",
+          ("L1 / R1" in ug_tab or "L1/R1" in ug_tab) and "标签页" in ug_tab,
+          "" if ("L1 / R1" in ug_tab or "L1/R1" in ug_tab) else "没写 L1/R1")
+    # 顶部标签栏必须真的接了点击手势（曾接了 on_select_ 却没装手势）
+    check("顶部标签栏装了点击手势",
+          "TapGestureRecognizer" in ttb,
+          "" if "TapGestureRecognizer" in ttb else "setOnSelect 没接上（死代码）")
+    check("顶部标签栏的 on_select_ 被调用", "on_select_(" in ttb,
+          "" if "on_select_(" in ttb else "on_select_ 从未被调用")
+    check("使用指南写明可点击顶部标签",
+          "顶部标签" in ug_tab and "点击" in ug_tab,
+          "" if ("顶部标签" in ug_tab and "点击" in ug_tab)
+          else "没写点顶部标签能切页")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():

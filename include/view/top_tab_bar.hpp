@@ -43,6 +43,10 @@ public:
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override;
 
+    // 某个标签在控件本地坐标下的中心点。自动化点击与命中测试共用同一套
+    // 布局公式，避免两处各算一遍（第 236 轮）。
+    bool tabCenterLocal(int index, float& out_x, float& out_y);
+
 private:
     // 命中测试：返回点击位置对应的标签索引，-1 表示没命中。
     //

@@ -413,9 +413,15 @@ brls::View* FileBrowserActivity::createContentView() {
         tab_list.push_back({i18n::tr("tabs.settings", "设置")});
         tabs->setTabs(tab_list);
         tabs->setActive(0);
-        // 点击标签 → 交给 TabFrame 的原有链路（focusTab 会触发 addTab 里的回调）
+        // 点击标签 → 走与 L1/R1、START、`MUVIK_START_TAB` **同一条**切页路径。
+        //
+        // 原写法是 `tab_frame_->focusTab(idx)`：它只把焦点移到侧栏项，
+        // 触发了内容加载，但**不更新 active_tab_index_ 与顶部标签栏高亮**
+        //（focusTab 不调 selectTab）。实测点击顶部标签后：内容变成设置页、
+        // 侧栏高亮「设置」，而顶部标签仍高亮「媒体库」—— 同一个屏幕上
+        // 两处导航指示互相矛盾（第 236 轮）。
         tabs->setOnSelect([this](int idx) {
-            if (this->tab_frame_) this->tab_frame_->focusTab(idx);
+            this->selectTabForTest(idx);
         });
         tabs->setGrow(1.0f);
         header->addView(tabs);
@@ -625,6 +631,44 @@ brls::View* FileBrowserActivity::createContentView() {
                 if (!alive->load()) return;
                 brls::Logger::info("自检：呼出视图与排序");
                 openViewSheet();
+            });
+        }).detach();
+    }
+
+    // 自检：触摸点击顶部标签栏切换页面（第 236 轮）。
+    //
+    // 顶部标签栏是自绘控件：它接了 on_select_、也写了 tabAtPoint() 命中
+    // 测试，但**两者从没被调用** —— 点顶部标签毫无反应（只有侧栏与 L1/R1
+    // 能切页）。这里走 TapGestureRecognizer 的真实路径点一下。
+    if (const char* tab = std::getenv("MUVIK_CLICK_TOP_TAB")) {
+        const int idx = std::atoi(tab);
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        std::thread([this, alive, idx]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            brls::sync([this, alive, idx]() {
+                if (!alive->load() || !top_tab_bar_) return;
+                float lx = 0.0f, ly = 0.0f;
+                if (!top_tab_bar_->tabCenterLocal(idx, lx, ly)) {
+                    brls::Logger::warning("自检：顶部标签 {} 没有坐标", idx);
+                    return;
+                }
+                const float sx = top_tab_bar_->getX() + lx;
+                const float sy = top_tab_bar_->getY() + ly;
+                brls::Logger::info("自检：点击顶部标签 {}（屏幕坐标 {:.0f},{:.0f}）",
+                                   idx, sx, sy);
+                // **必须先 START 再 END**：TapGestureRecognizer 的
+                // recognitionLoop 初始 state 是 FAILED，只发 END 会被
+                // 提前 return 掉（实测只发 END 时页面不切换）。
+                brls::TouchState ts{};
+                ts.fingerId = 0;
+                ts.position = brls::Point(sx, sy);
+                ts.view = top_tab_bar_;
+                brls::MouseState ms{};
+                ts.phase = brls::TouchPhase::START;
+                top_tab_bar_->gestureRecognizerRequest(ts, ms, top_tab_bar_);
+                ts.phase = brls::TouchPhase::END;
+                top_tab_bar_->gestureRecognizerRequest(ts, ms, top_tab_bar_);
             });
         }).detach();
     }
