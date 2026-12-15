@@ -135,6 +135,58 @@ int main() {
         CHECK_CONTAINS(err, "401", "错误信息包含 401");
     }
 
+    // ── TLS 证书校验：默认必须校验（第 196 轮）──
+    //
+    // 原实现两处无条件 `CURLOPT_SSL_VERIFYPEER=0`，等于对任意证书放行；
+    // WebDAV 请求带 Basic Auth 凭据，中间人可直取账号密码。
+    //
+    // 现在：默认校验；只有 `insecure_tls = true`（用户在添加对话框里
+    // 显式勾选「允许自签名证书」）才跳过。
+    //
+    // 判据用**自签名 HTTPS 测试服务**：同一地址、同一凭据，
+    //   · insecure_tls = false → 必须失败
+    //   · insecure_tls = true  → 必须成功
+    // 两个方向都验，证明「拒绝」不是因为服务没起或地址写错。
+    TEST_BEGIN("WebDAVClient / TLS 证书校验");
+    {
+        const char* tls_env = std::getenv("MUVIK_TEST_DAV_TLS");
+        if (tls_env && tls_env[0]) {
+            NetworkSource tls_src;
+            tls_src.id = "tls_test";
+            tls_src.name = "TLS Test";
+            tls_src.url = tls_env;
+            tls_src.username = "u";
+            tls_src.password = "p";
+            tls_src.insecure_tls = false;
+
+            std::string err;
+            bool strict_ok = WebDAVClient::testConnection(tls_src, err);
+            CHECK_FALSE(strict_ok,
+                        "默认应当拒绝自签名证书（证书校验开启）");
+            // curl 的证书错误码/文案，确认失败原因确实是 TLS 而不是别处
+            CHECK_TRUE(err.find("SSL") != std::string::npos ||
+                       err.find("certificate") != std::string::npos ||
+                       err.find("CERT") != std::string::npos,
+                       "失败原因是证书校验，而不是网络错误");
+
+            tls_src.insecure_tls = true;
+            err.clear();
+            bool loose_ok = WebDAVClient::testConnection(tls_src, err);
+            CHECK_TRUE(loose_ok,
+                       "显式开启 insecure_tls 后能连上自签名服务");
+
+            // 列表接口走的是另一处 curl 调用，同样要受策略控制
+            std::vector<MediaItem> items;
+            tls_src.insecure_tls = false;
+            err.clear();
+            bool strict_list = WebDAVClient::listDirectory(tls_src, "/", items, err);
+            CHECK_FALSE(strict_list, "listDirectory 默认也拒绝自签名证书");
+        } else {
+            // 没有 openssl / 服务没起：不静默跳过，明确打印
+            printf("  [skip] MUVIK_TEST_DAV_TLS 未设置，跳过 TLS 校验用例\n");
+        }
+    }
+
     TEST_END();
     return TEST_SUMMARY();
 }

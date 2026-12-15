@@ -3159,6 +3159,23 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             });
             box->addView(pass_row);
 
+            // 「允许自签名证书」——**默认关闭**。
+            //
+            // WebDAV 请求带 Basic Auth 凭据，跳过 TLS 校验等于把账号密码
+            // 交给任何中间人。第 196 轮发现原实现无条件关了校验。
+            // 家用 NAS 常自签证书，所以留这个显式出口。
+            auto* tls_row = new MediaCell(ui::Icon::Lock,
+                i18n::tr("net.allow_self_signed", "允许自签名证书"),
+                i18n::tr("net.allow_self_signed_hint",
+                         "仅当你的 NAS 使用自签名 HTTPS 证书时勾选（会跳过证书校验）"));
+            tls_row->setCheckState(0);
+            tls_row->registerClickAction([source, tls_row](brls::View*) {
+                source->insecure_tls = !source->insecure_tls;
+                tls_row->setCheckState(source->insecure_tls ? 1 : 0);
+                return true;
+            });
+            box->addView(tls_row);
+
             auto* dialog = new brls::Dialog(box);
             dialog->setCancelable(true);
 
@@ -3175,7 +3192,19 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
                             dialog->close();
                             refresh();
                         } else {
-                            auto* err_dlg = new brls::Dialog(i18n::tr("net.test_failed", "连接测试失败\n\n") + err + i18n::tr("net.save_anyway_q", "\n\n是否仍然强制保存？"));
+                            // 证书校验失败时补一句指引 —— 否则用户只看到
+                            // 一串 curl 错误码，不知道有「允许自签名」这个开关。
+                            std::string tls_hint;
+                            const bool looks_tls =
+                                err.find("SSL") != std::string::npos ||
+                                err.find("certificate") != std::string::npos ||
+                                err.find("CERT") != std::string::npos;
+                            if (looks_tls && !source->insecure_tls) {
+                                tls_hint = "\n\n" + i18n::tr(
+                                    "net.tls_verify_failed_hint",
+                                    "提示：若服务器使用自签名证书，可在本对话框勾选「允许自签名证书」后重试。");
+                            }
+                            auto* err_dlg = new brls::Dialog(i18n::tr("net.test_failed", "连接测试失败\n\n") + err + tls_hint + i18n::tr("net.save_anyway_q", "\n\n是否仍然强制保存？"));
                             err_dlg->addButton(i18n::tr("common.cancel", "取消"), []() {});
                             err_dlg->addButton(i18n::tr("net.save_anyway", "仍然保存"), [this, source, dialog]() {
                                 NetworkSourceStore::getInstance().addSource(*source);

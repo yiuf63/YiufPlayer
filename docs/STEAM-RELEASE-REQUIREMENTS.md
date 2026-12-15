@@ -276,7 +276,7 @@ grep -rn "https\?://" src/ --include=*.cpp | grep -vE "w3\.org|xmlns"
 | :--- | :--- | :--- |
 | 程序本体 | 不联网 | — |
 | 局域网 WebPortal | 绑定 `INADDR_ANY`（局域网可访问），供手机遥控/传插件。**每进程随机 128 位令牌，`/api/*` 全部校验**，见下 | ❌ |
-| WebDAV / 网络存储 | 连**用户自己填**的地址 | ❌ |
+| WebDAV / 网络存储 | 连**用户自己填**的地址；**HTTPS 默认校验证书**（自签名需用户显式勾选才放行） | ❌ |
 | JS 插件 | 连插件声明的地址（已限制 http/https） | ❌ |
 | 刮削元数据 | 用户配置的源 | ❌ |
 | 崩溃处理 | 写本地 `~/.config/yiufplayer/yiufplayer.log` | ❌ |

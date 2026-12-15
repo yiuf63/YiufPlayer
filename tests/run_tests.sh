@@ -276,14 +276,33 @@ for entry in "${TESTS[@]}"; do
     echo "$out" >/dev/null
     # scraper 与 network_source 测试若存在本地 WebDAV 服务则自动启用其浏览用例
     export MUVIK_TEST_DAV=""
+    export MUVIK_TEST_DAV_TLS=""
     if ([ "$name" = "scraper" ] || [ "$name" = "network_source" ]) && [ -f "$ROOT/tests/tools/dav_test_server.py" ]; then
         DAVROOT=$(mktemp -d)
         mkdir -p "$DAVROOT/电影" && : > "$DAVROOT/电影/sample.mp4"
         python3 "$ROOT/tests/tools/dav_test_server.py" "$DAVROOT" 18099 u p >/dev/null 2>&1 &
         DAV_PID=$!
+        # **自签名 HTTPS 服务**：验证客户端默认校验证书（第 196 轮）。
+        # 证书由 openssl 现场生成，只剩 1 天有效期 —— 测试只跑一次，够用。
+        DAVTLS_PID=""
+        DAVTLS_DIR=""
+        if command -v openssl >/dev/null 2>&1; then
+            DAVTLS_DIR=$(mktemp -d)
+            if openssl req -x509 -newkey rsa:2048 -keyout "$DAVTLS_DIR/key.pem" \
+                 -out "$DAVTLS_DIR/cert.pem" -days 1 -nodes \
+                 -subj "/CN=localhost" >/dev/null 2>&1; then
+                python3 "$ROOT/tests/tools/dav_test_server.py" "$DAVROOT" 18098 u p \
+                    --tls "$DAVTLS_DIR/cert.pem" "$DAVTLS_DIR/key.pem" >/dev/null 2>&1 &
+                DAVTLS_PID=$!
+            fi
+        fi
         sleep 1
         if curl -s -o /dev/null -X PROPFIND -H "Depth: 1" -u u:p http://127.0.0.1:18099/ 2>/dev/null; then
             export MUVIK_TEST_DAV="http://127.0.0.1:18099/"
+        fi
+        # HTTPS 用 -k：证书是自签的，这里只验证服务活着
+        if curl -sk -o /dev/null -X PROPFIND -H "Depth: 1" -u u:p https://127.0.0.1:18098/ 2>/dev/null; then
+            export MUVIK_TEST_DAV_TLS="https://127.0.0.1:18098/"
         fi
     fi
 
@@ -296,6 +315,14 @@ for entry in "${TESTS[@]}"; do
         kill "$DAV_PID" 2>/dev/null; wait "$DAV_PID" 2>/dev/null
         rm -rf "$DAVROOT" 2>/dev/null
         DAV_PID=""
+    fi
+    if [ -n "${DAVTLS_PID:-}" ]; then
+        kill "$DAVTLS_PID" 2>/dev/null; wait "$DAVTLS_PID" 2>/dev/null
+        DAVTLS_PID=""
+    fi
+    if [ -n "${DAVTLS_DIR:-}" ]; then
+        rm -rf "$DAVTLS_DIR" 2>/dev/null
+        DAVTLS_DIR=""
     fi
 
     if [ $rc -eq 0 ]; then

@@ -134,6 +134,36 @@ std::string WebDAVClient::urlEncode(const std::string& in) {
     return escaped.str();
 }
 
+namespace {
+
+// **TLS 证书校验策略。**
+//
+// 原来两处都无条件写死：
+//     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+//     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+//
+// 也就是**完全不校验证书**。WebDAV 请求会带 `Authorization: Basic`
+// （用户名:密码 base64），中间人换一张任意证书就能直接拿到凭据。
+// 同仓库的插件 HTTP 客户端（js_runtime.cpp / plugin_manager.cpp）
+// 没关校验，只有这里关 —— 说明是写代码时图省事，不是设计决定。
+//
+// 现在：默认校验；只有在「该网络源显式勾选了允许自签名证书」时
+// 才放行（家用 NAS 常见自签证书，保留这个出口，但必须用户主动选）。
+void applyTlsPolicy(CURL* curl, const NetworkSource& source) {
+    if (source.insecure_tls) {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        brls::Logger::warning(
+            "WebDAV: 该网络源开启了「允许自签名证书」，已跳过 TLS 校验: {}",
+            source.url);
+    } else {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    }
+}
+
+} // namespace
+
 bool WebDAVClient::isCredentialError(const std::string& err) {
     return err.find("401") != std::string::npos ||
            err.find("403") != std::string::npos;
@@ -195,8 +225,7 @@ bool WebDAVClient::testConnection(const NetworkSource& source, std::string& err_
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    applyTlsPolicy(curl, source);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "YiufPlayer/1.0");
 
     CURLcode res = curl_easy_perform(curl);
@@ -287,8 +316,7 @@ bool WebDAVClient::listDirectory(const NetworkSource& source,
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    applyTlsPolicy(curl, source);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "YiufPlayer/1.0");
 
     CURLcode res = curl_easy_perform(curl);

@@ -99,23 +99,43 @@ class DavHandler(http.server.BaseHTTPRequestHandler):
 
 
 def main():
-    if len(sys.argv) < 2:
+    # 可选 TLS：`--tls <cert.pem> <key.pem>`。
+    #
+    # 用于验证「客户端默认校验证书」这条策略（第 196 轮）：
+    # 用自签名证书起服务，客户端默认应当连接失败，
+    # 只有把 insecure_tls 打开才成功。
+    argv = list(sys.argv[1:])
+    cert = key = None
+    if "--tls" in argv:
+        i = argv.index("--tls")
+        cert, key = argv[i + 1], argv[i + 2]
+        del argv[i:i + 3]
+
+    if len(argv) < 1:
         print(__doc__)
         sys.exit(1)
 
-    DavHandler.root = sys.argv[1]
-    port = int(sys.argv[2]) if len(sys.argv) > 2 else 18080
-    if len(sys.argv) > 3:
-        DavHandler.user = sys.argv[3]
-    if len(sys.argv) > 4:
-        DavHandler.password = sys.argv[4]
+    DavHandler.root = argv[0]
+    port = int(argv[1]) if len(argv) > 1 else 18080
+    if len(argv) > 2:
+        DavHandler.user = argv[2]
+    if len(argv) > 3:
+        DavHandler.password = argv[3]
 
     if not os.path.isdir(DavHandler.root):
         print(f"根目录不存在: {DavHandler.root}", file=sys.stderr)
         sys.exit(1)
 
     srv = http.server.HTTPServer(("127.0.0.1", port), DavHandler)
-    print(f"WebDAV 测试服务: http://127.0.0.1:{port} 根={DavHandler.root}")
+    scheme = "http"
+    if cert and key:
+        import ssl
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(certfile=cert, keyfile=key)
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        scheme = "https"
+    print(f"WebDAV 测试服务: {scheme}://127.0.0.1:{port} 根={DavHandler.root}",
+          flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

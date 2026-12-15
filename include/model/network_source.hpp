@@ -23,6 +23,16 @@ struct NetworkSource {
     std::string password;    // 密码（可为空）
     std::string root_path;   // 根子路径（默认为空或 "/"）
 
+    // **是否允许自签名 / 不受信任的 TLS 证书。**
+    //
+    // 默认 false —— 即开启证书校验。WebDAV 会带 Basic Auth 凭据，
+    // 关掉校验等于让中间人直接拿走账号密码（第 196 轮发现原实现
+    // 无条件设了 CURLOPT_SSL_VERIFYPEER=0）。
+    //
+    // 家用 NAS 常自签证书，所以保留这个**按源显式开启**的出口：
+    // 用户在添加对话框里勾选「允许自签名证书」才会跳过校验。
+    bool insecure_tls = false;
+
     std::string typeString() const {
         switch (type) {
             case NetworkSourceType::WebDAV: return "WebDAV";

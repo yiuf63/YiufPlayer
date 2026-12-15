@@ -61,6 +61,7 @@ void NetworkSourceStore::load() {
             src.username = item.value("username", "");
             src.password = item.value("password", "");
             src.root_path = item.value("root_path", "/");
+            src.insecure_tls = item.value("insecure_tls", false);
 
             if (!src.id.empty() && !src.url.empty()) {
                 sources_.push_back(std::move(src));
@@ -88,6 +89,8 @@ void NetworkSourceStore::save() {
             item["username"] = src.username;
             item["password"] = src.password;
             item["root_path"] = src.root_path;
+            // 只在该源确实开启时才写这个字段，避免给所有旧配置加噪音
+            if (src.insecure_tls) item["insecure_tls"] = true;
             j.push_back(item);
         }
     }

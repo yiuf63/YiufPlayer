@@ -2409,6 +2409,72 @@ def main():
               "" if right_method
               else "文档没说明如何核实「未生成 AVX2 指令」")
 
+    # ── 出站 HTTP 客户端不得无条件关闭 TLS 证书校验 ──────────
+    #
+    # 实测（第 196 轮）：`webdav_client.cpp` 两处无条件
+    #   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    #   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    # WebDAV 请求带 Basic Auth（用户名:密码 base64），中间人换任意证书
+    # 就能拿到凭据。同仓库的插件 HTTP 客户端（js_runtime / plugin_manager）
+    # 并没有关校验 —— 只有 WebDAV 关了，是写代码时图省事。
+    #
+    # 现在：默认校验，只有该网络源显式勾选「允许自签名证书」才跳过。
+    #
+    # 判据：全 src/ 里 `SSL_VERIFYPEER, 0L` 必须**只**出现在
+    # `applyTlsPolicy` 的 `if (source.insecure_tls)` 分支里；
+    # 并且 `js_runtime.cpp` / `plugin_manager.cpp` 不能出现任何关校验。
+    print("\n── TLS 证书校验 ──")
+    webdav = ROOT / "src" / "utils" / "webdav_client.cpp"
+    if webdav.exists():
+        wt = webdav.read_text(encoding="utf-8", errors="ignore")
+        # **必须先去掉注释行**：文件里那段说明本身就写着
+        # `// curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);`
+        # 不去注释会被当成真的关闭校验，检查恒红。
+        wt_code = "\n".join(
+            ln for ln in wt.splitlines()
+            if not ln.lstrip().startswith("//"))
+        # **所有 VERIFYPEER=0 都必须落在 applyTlsPolicy 函数体里。**
+        #
+        # 不能只比「第一个 if 在第一个 0L 之前」—— 那会被函数体的
+        # 第一处 0L 满足，而调用点又冒出一处裸的 0L 仍然通过
+        #（反向验证时就是这么漏的）。
+        # 正确判据：全文件 0L 的个数 == 该函数体内的 0L 个数，
+        # 且两个 curl 调用点都调了 applyTlsPolicy。
+        body_start = wt_code.find("void applyTlsPolicy")
+        body_end = wt_code.find("} // namespace", body_start)
+        body = wt_code[body_start:body_end] if body_start >= 0 and body_end > body_start else ""
+        n_off = wt_code.count("CURLOPT_SSL_VERIFYPEER, 0L")
+        n_off_in_body = body.count("CURLOPT_SSL_VERIFYPEER, 0L")
+        n_calls = wt_code.count("applyTlsPolicy(curl, source);")
+        check("WebDAV 的 TLS 校验默认开启",
+              n_off == n_off_in_body and n_calls >= 2,
+              f"全文件 {n_off} 处，函数体内 {n_off_in_body} 处，调用 {n_calls} 处"
+              if (n_off != n_off_in_body or n_calls < 2)
+              else f"{n_off} 处关闭，全在 applyTlsPolicy 内；2 处调用均走策略")
+        check("TLS 校验失败有用户提示",
+              "tls_verify_failed_hint" in
+              (ROOT / "src" / "activity" / "file_browser_activity.cpp")
+              .read_text(encoding="utf-8", errors="ignore"),
+              "")
+        ok_field = "insecure_tls" in wt_code and "applyTlsPolicy" in wt_code
+        check("WebDAV 使用 insecure_tls 字段控制校验", ok_field,
+              "" if ok_field else "缺少按源策略")
+    for f in ("src/plugin/js_runtime.cpp", "src/plugin/plugin_manager.cpp"):
+        fp = ROOT / f
+        if not fp.exists():
+            continue
+        ft = fp.read_text(encoding="utf-8", errors="ignore")
+        raw_off = "CURLOPT_SSL_VERIFYPEER, 0L" in ft or \
+            "CURLOPT_SSL_VERIFYPEER, 0" in ft
+        check(f"{Path(f).name} 未关闭 TLS 校验", not raw_off,
+              "该文件关了证书校验" if raw_off else "")
+    net_model = ROOT / "src" / "model" / "network_source.cpp"
+    if net_model.exists():
+        nt = net_model.read_text(encoding="utf-8", errors="ignore")
+        persisted = 'item.value("insecure_tls"' in nt
+        check("insecure_tls 已接线持久化", persisted,
+              "" if persisted else "反序列化未读取 insecure_tls")
+
     # ── 商店描述里的「最低配置」必须与 system-requirements.md 一致 ──
     #
     # 实测（第 193 轮）：商店描述写「内存 4 GB / OpenGL 3.3 / 双核 1.6 GHz」，
