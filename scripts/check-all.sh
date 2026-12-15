@@ -96,6 +96,10 @@ if [ "$ONLY_UI" -eq 0 ]; then
     # ── 静态检查 ──
     run_check "文档与实现一致性" python3 tests/tools/check_docs.py
     run_check "头文件完整性" python3 scripts/check_includes.py
+    # Python 工具自身：语法、SyntaxWarning、finally 里的 return。
+    # 上一轮往 verify_ui.py 插检查时缩进多 4 格，整段落进 finally ——
+    # Python 只发一条 warning，照跑不误，但 finally 的 return 会吞异常。
+    run_check "Python 工具检查" python3 scripts/check_python_syntax.py
     run_check "字体格式" python3 scripts/check_font.py
     run_check "禁止阻塞式输入" python3 scripts/check_no_blocking_ime.py
     # 平台分支守卫：Android 不链接 libcurl，webdav_client 的桩实现

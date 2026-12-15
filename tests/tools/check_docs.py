@@ -583,7 +583,7 @@ def check_ui_design_constants():
     而代码早已是 `BOTTOM_H = 168`，设置行与主控行同一 y（已落地）。
 
     这类「文档抄一份常量表」最容易在改布局时漏更新。
-    判据：表里每个 `| \`NAME\` | 数值 |` 都与代码的 `constexpr` 值比对。
+    判据：表里每个 `| `NAME` | 数值 |` 都与代码的 `constexpr` 值比对。
     """
     doc = ROOT / "docs" / "UI-DESIGN.md"
     mp = ROOT / "src" / "view" / "mpv_player.cpp"
