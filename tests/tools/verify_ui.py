@@ -4421,6 +4421,97 @@ def check_plugin(tmpdir, media):
            and int(m_l.group(4)) == 1,
            m_l.group(0)[:70] if m_l else "日志里没有 [PLUGIN_SEARCH] 行")
 
+    # ── 插件浏览的三个深链/覆盖钩子（第 245 轮）──
+    #
+    # 此前从未被任何脚本用过：
+    #   · MUVIK_BROWSE_PATH  —— 深链到某个子目录（如 /demo）
+    #   · MUVIK_PLUGINS_DIR  —— 从额外目录加载插件（外置/SD 卡场景）
+    #   · MUVIK_PLUGIN_ID    —— 指定打开哪个视频源插件
+    # 三者都只影响「从哪读、读哪个」，错了画面照样有列表，
+    # 外部断言不了 —— 所以加了 `[PLUGIN_BROWSE] path=... ok=... dirs=.. files=..`
+    # 与 `打开插件浏览: <名> (<id>)` 两条可观测日志。
+    rc_bp, log_bp, _ = grab(
+        tmpdir, "plugin_browsepath",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_OPEN_BROWSER": "1",
+         "MUVIK_BROWSE_PATH": "/demo",
+         "MUVIK_FRAMEGRAB_AT_MS": "3500"}, start=3500)
+    m_bp = re.search(r"\[PLUGIN_BROWSE\] path=(\S*) ok=(\S+) dirs=(\d+) files=(\d+)",
+                     log_bp)
+    record("插件", "MUVIK_BROWSE_PATH 深链生效（直接打开 /demo）",
+           bool(m_bp) and m_bp.group(1) == "/demo" and m_bp.group(2) == "是",
+           m_bp.group(0)[:70] if m_bp else "日志里没有 [PLUGIN_BROWSE] 行")
+    # 默认（不带 BROWSE_PATH）读到的是根路径，与深链不同
+    m_bd = re.search(r"\[PLUGIN_BROWSE\] path=(\S*) ok=(\S+) dirs=(\d+) files=(\d+)",
+                     log_b)
+    record("插件", "默认打开的是插件根目录（不是 /demo）",
+           bool(m_bd) and m_bd.group(1) != "/demo",
+           f"path={m_bd.group(1) if m_bd else '?'}")
+
+    # MUVIK_PLUGIN_ID：同时装两个视频源插件，指定打开第二个
+    cfg_pid = Path(tmpdir) / "cfg_plugin_id"
+    pid_plugins = cfg_pid / "yiufplayer" / "plugins"
+    pid_plugins.mkdir(parents=True, exist_ok=True)
+    for name, pid in (("alpha", "com.test.alpha"), ("beta", "com.test.beta")):
+        pd = pid_plugins / name
+        pd.mkdir(parents=True, exist_ok=True)
+        (pd / "manifest.json").write_text(
+            '{"id":"%s","name":"%s 视频源","version":"1.0.0",'
+            '"capabilities":["media_stream"]}' % (pid, name), encoding="utf-8")
+        (pd / "main.js").write_text(
+            'async function search(k,p){return [];}\n'
+            'async function listDirectory(p){return {directories:[],files:'
+            '[{name:"%s.mp4",path:"/%s.mp4",size:1,type:"video"}]};}\n'
+            'async function resolvePlayUrl(p){return {url:"http://x/%s.mp4"};}\n'
+            % (name, name, name), encoding="utf-8")
+    # **对两个插件各指定一次。**
+    #
+    # 只指定 beta 时反向验证抓不到：目录迭代顺序恰好先加载 beta，
+    # 即使把 `MUVIK_PLUGIN_ID` 过滤条件删掉，`MUVIK_OPEN_BROWSER`
+    # 也会先挑到 beta —— 判据恒真（实测踩过）。
+    # 两个都指定、各断言打开的是自己，无论加载顺序如何至少一个会红。
+    opened_by_id = {}
+    for _pid, _other in (("com.test.alpha", "com.test.beta"),
+                         ("com.test.beta", "com.test.alpha")):
+        rc_id, log_id, _ = grab(
+            tmpdir, f"plugin_id_{_pid.rsplit('.', 1)[-1]}",
+            {"XDG_CONFIG_HOME": str(cfg_pid),
+             "MUVIK_OPEN_BROWSER": "1",
+             "MUVIK_PLUGIN_ID": _pid,
+             "MUVIK_FRAMEGRAB_AT_MS": "3500"}, start=3500)
+        ln_id = next((ln.strip() for ln in log_id.splitlines()
+                      if "打开插件浏览:" in ln), "")
+        opened_by_id[_pid] = (_pid in ln_id and _other not in ln_id, ln_id)
+    ok_id = all(v[0] for v in opened_by_id.values())
+    record("插件", "MUVIK_PLUGIN_ID 精确指定打开哪个视频源插件", ok_id,
+           "；".join(f"{k.rsplit('.', 1)[-1]}→{(v[1] or '无')[:40]}"
+                     for k, v in opened_by_id.items()))
+
+    # MUVIK_PLUGINS_DIR：从额外目录（模拟 SD 卡 / 外置）加载插件
+    ext_dir = Path(tmpdir) / "ext_plugins_dir"
+    ext_plug = ext_dir / "extdemo"
+    ext_plug.mkdir(parents=True, exist_ok=True)
+    (ext_plug / "manifest.json").write_text(
+        '{"id":"com.test.extdemo","name":"外置目录插件","version":"1.0.0",'
+        '"capabilities":["media_stream"]}', encoding="utf-8")
+    (ext_plug / "main.js").write_text(
+        'async function search(k,p){return [];}\n'
+        'async function listDirectory(p){return {directories:[],files:[]};}\n'
+        'async function resolvePlayUrl(p){return {url:"http://x/e.mp4"};}\n',
+        encoding="utf-8")
+    cfg_ext = Path(tmpdir) / "cfg_plugin_extdir"
+    (cfg_ext / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    rc_ex, log_ex, _ = grab(
+        tmpdir, "plugin_extdir",
+        {"XDG_CONFIG_HOME": str(cfg_ext),
+         "MUVIK_OPEN_BROWSER": "1",
+         "MUVIK_PLUGINS_DIR": str(ext_dir),
+         "MUVIK_FRAMEGRAB_AT_MS": "3500"}, start=3500)
+    record("插件", "MUVIK_PLUGINS_DIR 从额外目录加载插件",
+           "外置目录插件" in log_ex and "com.test.extdemo" in log_ex,
+           next((ln.strip() for ln in log_ex.splitlines()
+                 if "外置目录插件" in ln), "日志里没有加载该插件")[:70])
+
     # ── 从插件源点开视频 → resolvePlayUrl → 播放器（第 243 轮）──
     #
     # 这是插件系统最核心的用户路径：插件目录里的视频条目点了要

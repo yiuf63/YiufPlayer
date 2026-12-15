@@ -2924,11 +2924,41 @@ def main():
     vu_txt = "\n".join(ln for ln in vu_raw.splitlines()
                        if not ln.lstrip().startswith("#"))
     for _hook in ("MUVIK_FONT_SCALE_CYCLE", "MUVIK_AUTOPLAY_FIRST_VIDEO",
-                  "MUVIK_OPEN_SETTINGS"):
+                  "MUVIK_OPEN_SETTINGS", "MUVIK_BROWSE_PATH",
+                  "MUVIK_PLUGIN_ID", "MUVIK_PLUGINS_DIR"):
         # 环境变量字典的写法是 `"HOOK": "value"`（带引号 + 冒号）
         used = f'"{_hook}"' in vu_txt
         check(f"{_hook} 被 verify_ui.py 使用", used,
               "" if used else "钩子存在但没有自动检查（只在注释里出现不算）")
+    # **所有 `MUVIK_*` 环境变量都应有归属**：要么被自动测试/脚本引用，
+    # 要么在用户指南里写明（生产开关），要么是显式标注的测试钩子。
+    # 这条只做提示性统计，不算失败项 —— 新增钩子时提醒补引用。
+    import subprocess as _sp_h
+    _src_hooks = set()
+    for _f in (ROOT / "src").rglob("*.cpp"):
+        _src_hooks |= set(re.findall(r'getenv\("(MUVIK_[A-Z_0-9]+)"\)',
+                                     _f.read_text(encoding="utf-8",
+                                                  errors="ignore")))
+    _scripts_txt = ""
+    for _f in (ROOT / "tests" / "tools").glob("*.py"):
+        _scripts_txt += _f.read_text(encoding="utf-8", errors="ignore")
+    for _f in (ROOT / "scripts").glob("*.py"):
+        _scripts_txt += _f.read_text(encoding="utf-8", errors="ignore")
+    # **单元测试也算引用**：`MUVIK_FORCE_TRIMUI` / `MUVIK_ENABLE_NATIVE_PLUGINS`
+    # / `MUVIK_STEAM_APP_ID` 都在 tests/unit/*.cpp 里被 setenv 使用。
+    for _f in (ROOT / "tests" / "unit").glob("*.cpp"):
+        _scripts_txt += _f.read_text(encoding="utf-8", errors="ignore")
+    _ug = (ROOT / "docs" / "使用指南.md").read_text(encoding="utf-8",
+                                                    errors="ignore")
+    # 测试钩子也允许记录在开发者文档里（HANDOVER 的「常用自检环境变量」）
+    _ho = (ROOT / "docs" / "HANDOVER.md").read_text(encoding="utf-8",
+                                                    errors="ignore")
+    _orphan = sorted(h for h in _src_hooks
+                     if f'"{h}"' not in _scripts_txt and h not in _ug
+                     and h not in _ho)
+    check("所有 MUVIK_* 钩子都有引用或文档", not _orphan,
+          "未引用/未文档化: " + "、".join(_orphan[:6]) if _orphan
+          else f"{len(_src_hooks)} 个钩子均已引用或文档化")
 
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"

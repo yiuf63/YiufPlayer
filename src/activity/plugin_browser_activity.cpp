@@ -175,6 +175,22 @@ void PluginBrowserActivity::render() {
             if (!alive->load()) return;   // 活动已销毁
             if (!list_ || !frame_) return;
 
+            // 可观测：从哪个路径读到了多少条目。
+            //
+            // `MUVIK_BROWSE_PATH` 深链（直接打开某子目录）与
+            // `MUVIK_PLUGINS_DIR` / `MUVIK_PLUGIN_ID` 的选择结果此前都
+            // 没有自动化检查（第 245 轮）：路径没生效、插件选错，画面
+            // 只是「看起来有列表」，从外部断言不了。
+            {
+                size_t n_dir = 0, n_file = 0;
+                for (const auto& it : items) {
+                    if (it.is_directory()) ++n_dir;
+                    else ++n_file;
+                }
+                brls::Logger::info("[PLUGIN_BROWSE] path={} ok={} dirs={} files={}",
+                                   path, ok ? "是" : "否", n_dir, n_file);
+            }
+
             loading_ = false;
             list_->clearViews();
 

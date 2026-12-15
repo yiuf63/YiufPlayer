@@ -140,6 +140,10 @@ ffmpeg -y -i /tmp/x.ppm /tmp/x.png
 `MUVIK_CLICK_FIRST_VIDEO`（注入点击第一项）、`MUVIK_SEARCH=关键词`、
 `MUVIK_THEME=dark|oled|light`、`MUVIK_OSD_OFF=1`（像素检查时关 OSD）。
 
+`MUVIK_CLICK_FIRST_VIDEO` 的两个调节参数（只在调试点击时机时用）：
+`MUVIK_CLICK_DELAY=<毫秒>`（默认 120，等扫描完成再点）、
+`MUVIK_CLICK_TIMES=<次数>`（默认 1；2 表示进文件夹后再按一次 A）。
+
 **验证纪律**（AGENTS.md 陷阱 10 的展开）：「功能正常」不能只看退出码和像素统计，
 要抓帧目检 + 走真实输入路径（手柄按键/触摸手势），构造出来的捷径测不到真问题。
 
