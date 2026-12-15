@@ -750,6 +750,11 @@ brls::View* FileBrowserActivity::createContentView() {
                     // 打开目录选择器。它是 4 个「没有显式设置焦点」的
                     // Activity 之一，用来验证框架能自动给出默认焦点。
                     this->promptAddFolder();
+                } else if (kind == "about") {
+                    // 「关于」对话框：7 个条目 + 版本号。
+                    // 版本号是 Store 审核要核对的内容，此前从未被检查过
+                    //（第 216 轮）。
+                    this->showAboutDialog();
                 } else {
                     brls::Logger::warning("未知的 MUVIK_OPEN_DIALOG: {}", kind);
                 }

@@ -2504,6 +2504,40 @@ def check_dialog(tmpdir, media):
     else:
         record("对话框", "插件管理页对话框显示（背景被压暗）", False, "抓帧失败")
 
+    # ── 「关于」对话框 ──
+    #
+    # 7 个条目 + **版本号**（来自构建系统注入，Store 审核会核对）。
+    # 此前从未被检查过（第 216 轮）：`MUVIK_OPEN_DIALOG` 只有
+    # folder_options / media_info / search / folder_picker 四个分支，
+    # 没有 about —— 也就是说没人打开过它。
+    rc, _, ab_off = grab(tmpdir, "dlg_about_off",
+                         {"MUVIK_START_TAB": "3",
+                          "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+    rc, _, ab_on = grab(tmpdir, "dlg_about_on",
+                        {"MUVIK_START_TAB": "3",
+                         "MUVIK_OPEN_DIALOG": "about",
+                         "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+    if ab_off and ab_on:
+        img_off, img_on = load_ppm(ab_off[0]), load_ppm(ab_on[0])
+        a_off, _ = edge_center(img_off)
+        a_on, _ = edge_center(img_on)
+        cd = center_diff(img_off, img_on)
+        # **不要判「亮像素增加」。**
+        #
+        # 实测：设置页本身文字多（亮像素 2.72%），「关于」面板是深色的
+        # （borealis Dialog 的样式：压暗遮罩 + 深色面板），打开后亮像素
+        # 反而降到 1.19%。这说明第一版照抄了「播放器对话框」那套
+        # 「亮像素增加」判据（那边是因为视频画面被盖住、面板更亮）——
+        # 在设置页上方向是反的。
+        #
+        # 与文件浏览器/插件管理页一致：边缘被压暗 + 中心内容真的换了。
+        record("对话框", "「关于」对话框能打开且盖在设置页上",
+               a_on < a_off * 0.85 and cd > 6.0,
+               f"边缘 {a_off:.1f}→{a_on:.1f}（降 {(1 - a_on / max(a_off, 1e-6)) * 100:.0f}%），"
+               f"中心差异 {cd:.1f}")
+    else:
+        record("对话框", "「关于」对话框能打开且盖在设置页上", False, "抓帧失败")
+
 
 def check_search(tmpdir, media):
     """搜索必须同时命中「刮削标题」和「原文件名」。
