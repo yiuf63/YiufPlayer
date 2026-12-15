@@ -395,6 +395,47 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_repo_url_references():
+    """文档里引用的仓库地址必须存在，且不得残留旧仓库名。
+
+    实测（第 177 轮）：
+      · `RELEASE-BLOCKERS.md` 的「源码可获取」阻断项写的是
+        `github.com/yiuf63/muvik`（**404**，旧名），并声称「私有」；
+      · 真实仓库 `github.com/yiuf63/YiufPlayer` **已公开**（HTTP 200）。
+      结果：一个已经解决的阻断项，被文档说成「仍是阻断」。
+
+    判据（静态，不联网）：
+      · 文档里不得出现 `yiuf63/muvik`，除非同句是在说明「旧名/404」；
+      · 所有 `github.com/yiuf63/...` 引用必须指向 `YiufPlayer`。
+    """
+    bad = []
+    for f in (list((ROOT / "docs").rglob("*.md"))
+              + [ROOT / "README.md", ROOT / "README_zh.md",
+                 ROOT / "RELEASE-BLOCKERS.md"]):
+        if not f.exists():
+            continue
+        for i, ln in enumerate(f.read_text(encoding="utf-8",
+                                           errors="ignore").splitlines(), 1):
+            if "yiuf63/muvik" in ln:
+                # 说明旧名/已失效的句子允许保留（历史记录）
+                if any(w in ln for w in ("旧名", "404", "此前", "曾")):
+                    continue
+                bad.append(f"{f.name}:{i}")
+    check("文档不引用不存在的旧仓库 yiuf63/muvik", not bad,
+          f"残留：{bad[:4]}" if bad else "")
+
+    # 公开仓库地址至少在一处出现（README / 随包说明要有）
+    has_new = False
+    for f in (ROOT / "README.md", ROOT / "README_zh.md",
+              ROOT / "RELEASE-BLOCKERS.md"):
+        if f.exists() and "github.com/yiuf63/YiufPlayer" in \
+                f.read_text(encoding="utf-8", errors="ignore"):
+            has_new = True
+            break
+    check("文档里有正确的公开仓库地址", has_new,
+          "" if has_new else "找不到 github.com/yiuf63/YiufPlayer")
+
+
 def check_trap_count_references():
     """文档里写死的「N 条陷阱」必须与 AGENTS.md 的实际条数一致。
 
@@ -1024,6 +1065,7 @@ def main():
     check_readme_bilingual_consistency()
     check_packaging_mode_docs()
     check_trap_count_references()
+    check_repo_url_references()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

@@ -28,7 +28,7 @@
 | :--- | :--- | :---: |
 | 功能实现 | 全部完成并有实测证据 | — |
 | 自动化测试 | 单测 + 端到端 + 文档一致性 + 发布检查 + 目标覆盖（**各项数以脚本自身输出为准**，见下「发布前最后一遍检查」） | — |
-| **源码可获取（GPL-3.0 §6）** | **未公开**（当前是私有仓库） | **是** |
+| **源码可获取（GPL-3.0 §6）** | ✅ **已公开**（`github.com/yiuf63/YiufPlayer`，HTTP 200） | — |
 | **Flatpak 构建** | **未执行**（需 flatpak-builder + 网络） | **是** |
 | **Steam Deck 实机** | **未验证** | **是** |
 | 人工验收 | 未进行 | 是 |
@@ -43,27 +43,32 @@ python3 tests/tools/release_check.py        # 发布模式，退出码 0 才能�
 
 ## 阻断项 1：源码必须可获取（GPL-3.0 §6）【必须】
 
-### 为什么阻断
+### 状态：**已解决**（第 177 轮核实）
 
-GPL-3.0 允许**收费分发**，但要求同时提供完整对应源码。
-当前仓库 `https://github.com/yiuf63/muvik` 是**私有**的，
-外部使用者拿不到源码 —— 只要对外分发二进制就违规。
+GPL-3.0 §6 要求分发二进制时能取得对应源码。当前仓库
+**`https://github.com/yiuf63/YiufPlayer` 已公开**（HTTP 200，无需登录即可访问）。
 
-> 注意：本项目此前是闭源商业授权，这条要求当时不存在；
+> 此前这里写的是「仓库 `yiuf63/muvik` 是**私有**的」——
+> 那是旧名与旧状态：`yiuf63/muvik` 现已 404（第 177 轮实测），
+> 项目改名为 YiufPlayer 后仓库也已公开。
+>
+> GPL-3.0 允许收费分发，但要求同时提供完整对应源码。
+> 本项目此前是闭源商业授权，这条要求当时不存在；
 > 改成 GPL-3.0 之后它才成为发布的前提条件。
 
-### 怎么做
+### 仍然要确认的（每次发版）
 
-```bash
-gh repo edit yiuf63/muvik --visibility public   # 或 --accept-visibility-change-consequences
-```
-
-如果暂时不想公开仓库，就**不要对外分发二进制**，只在内部自测。
+公开仓库地址要让**拿到二进制的人能找到**：随包的 `README.txt` 与
+`THIRD-PARTY-NOTICES.md` 里都写了
+`https://github.com/yiuf63/YiufPlayer`（`package_check` 有检查守着）。
 
 ### 验收标准
 
 ```bash
-gh repo view yiuf63/muvik --json visibility    # 必须是 public
+# 仓库必须公开
+curl -s -o /dev/null -w "%{http_code}" https://github.com/yiuf63/YiufPlayer
+# → 200
+
 # 且产物依赖能在公开的构建里复现：
 python3 tests/tools/license_audit.py                 # 列出产物实际链接的库
 ```

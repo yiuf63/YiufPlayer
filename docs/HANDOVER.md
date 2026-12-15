@@ -157,7 +157,7 @@ ffmpeg -y -i /tmp/x.ppm /tmp/x.png
 
 ### P1 — 真正的发布阻断项（RELEASE-BLOCKERS.md，需要外部条件）
 
-- [ ] **源码公开**（GPL-3.0 §6）：仓库 `github.com/yiuf63/muvik` 还是私有
+- [x] **源码公开**（GPL-3.0 §6）：仓库 `github.com/yiuf63/YiufPlayer` **已公开**（第 177 轮核实，HTTP 200）
 - [ ] **Flatpak 构建**：需要 flatpak-builder + 网络（`flatpak/` 目录已有骨架）
 - [ ] **Steam Deck 实机验证**：无实机，所有 SteamOS 结论是静态推导
 - [ ] **人工验收**：发布前整体过一遍
