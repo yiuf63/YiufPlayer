@@ -57,7 +57,7 @@ flatpak run org.muvik.Muvik
 保留这些选项的理由是让产物依赖更轻、分发义务更简单：
 LGPL 配置的 FFmpeg 只需提供 FFmpeg 自身的源码，不需要按 GPL §6 处理整个依赖链。
 
-Muvik 构建时会调用 `avutil_license()` 打印实际许可证（见
+Yiuf Player 构建时会调用 `avutil_license()` 打印实际许可证（见
 `cmake/license_probe.cpp`）。它现在**只记录、不中止构建**；
 manifest 里不再需要 `-DALLOW_GPL_LINKAGE=OFF`（该开关已随闭源约束一并移除）。
 

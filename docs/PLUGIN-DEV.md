@@ -1,6 +1,6 @@
-# Muvik 插件开发指南 (Plugin Developer Guide)
+# Yiuf Player 插件开发指南 (Plugin Developer Guide)
 
-Muvik 提供了基于 **QuickJS** 的轻量级 JavaScript 插件沙盒系统。无需配置复杂的编译工具链，开发者只需使用简单的 JavaScript 即可编写**自定义视频源**与**影视刮削器（Scraper）**。
+Yiuf Player 提供了基于 **QuickJS** 的轻量级 JavaScript 插件沙盒系统。无需配置复杂的编译工具链，开发者只需使用简单的 JavaScript 即可编写**自定义视频源**与**影视刮削器（Scraper）**。
 
 ---
 
@@ -17,7 +17,7 @@ Muvik 提供了基于 **QuickJS** 的轻量级 JavaScript 插件沙盒系统。�
 
 ## 一、插件基本结构
 
-一个标准的 Muvik JS 插件为一个独立文件夹（或 ZIP 压缩包），其根目录包含两个核心文件：
+一个标准的 Yiuf Player JS 插件为一个独立文件夹（或 ZIP 压缩包），其根目录包含两个核心文件：
 
 ```text
 my_awesome_plugin/
@@ -92,7 +92,7 @@ my_awesome_plugin/
 
 ### 1. `scrapeSearch(query, year)`
 
-当用户触发刮削或进入未匹配影片时，Muvik 会清洗文件名（去除 `1080p`、`x264` 等压制信息），并将搜索词传入该函数。
+当用户触发刮削或进入未匹配影片时，Yiuf Player 会清洗文件名（去除 `1080p`、`x264` 等压制信息），并将搜索词传入该函数。
 
 * **参数**：
   * `query` (string): 搜索关键词（如 `"奥本海默"`）。
@@ -160,7 +160,7 @@ async function scrapeDetail(id) {
 
 ## 四、视频源插件开发 (Video Source)
 
-声明了 `"capabilities": ["video_source"]` 的插件，可以向 Muvik 的“文件 -> 插件视频源”提供远程目录浏览或流媒体解析：
+声明了 `"capabilities": ["video_source"]` 的插件，可以向 Yiuf Player 的“文件 -> 插件视频源”提供远程目录浏览或流媒体解析：
 
 ### 1. `listDirectory(path)`
 * 浏览远程目录树，返回文件夹和文件列表：
@@ -192,7 +192,7 @@ async function resolvePlayUrl(path) {
 
 ## 五、宿主内置 API (Host APIs)
 
-Muvik 为沙盒环境注入了 `host` 全局对象，无需引入任何第三方 npm 包即可直接使用底层 C++ 高性能服务：
+Yiuf Player 为沙盒环境注入了 `host` 全局对象，无需引入任何第三方 npm 包即可直接使用底层 C++ 高性能服务：
 
 ### 1. `host.http(options)` —— 异步 HTTP 请求
 ```javascript
@@ -238,7 +238,7 @@ host.crypto.base64Decode("base64_str");
 ```
 
 ### 5. `console` —— 日志输出
-在控制台及 Muvik 日志输出调试信息：
+在控制台及 Yiuf Player 日志输出调试信息：
 ```javascript
 console.log("调试信息:", value);
 console.error("错误记录:", err);
@@ -249,11 +249,10 @@ console.error("错误记录:", err);
 ## 六、本地调试、打包与安装
 
 ### 1. 本地免安装调试
-开发时无需打包 ZIP，直接将开发文件夹放置在 Muvik 的本地插件目录即可自动识别并热加载：
+开发时无需打包 ZIP，直接将开发文件夹放置在 Yiuf Player 的本地插件目录即可自动识别并热加载：
 
 * **Linux / Steam Deck**: `~/.config/yiufplayer/plugins/<插件名>/`
 * **macOS**: `~/.config/yiufplayer/plugins/<插件名>/`
-* **Windows**: `%APPDATA%/muvik/plugins/<插件名>/`
 
 ### 2. 打包分发
 插件开发完成后，将 `manifest.json` 与 `main.js` 打包为标准 ZIP 文件（注意：`manifest.json` 必须位于 ZIP 包根目录）：
@@ -262,4 +261,4 @@ zip -r my-scraper-v1.0.0.zip manifest.json main.js
 ```
 
 ### 3. 用户安装方式
-用户打开 Muvik -> **设置** -> **插件管理** -> **从 ZIP 包安装插件**，选中制作好的 `.zip` 文件即可一键安装并启用。
+用户打开 Yiuf Player -> **设置** -> **插件管理** -> **从 ZIP 包安装插件**，选中制作好的 `.zip` 文件即可一键安装并启用。

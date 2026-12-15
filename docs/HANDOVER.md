@@ -9,7 +9,7 @@
 
 ## 0. 项目速览
 
-**Muvik**：面向 Steam Deck / 通用掌机 / 桌面的音视频播放器，
+**Yiuf Player**：面向 Steam Deck / 通用掌机 / 桌面的音视频播放器，
 C++17 + [Borealis](https://github.com/xfangfang/borealis) + libmpv。
 GPL-3.0 开源（2026-10-29 起，此前闭源商业），**最终目标是发布**。
 

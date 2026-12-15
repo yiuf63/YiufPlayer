@@ -4147,33 +4147,51 @@ def main():
     # 判据：用户可见的入口文件里不允许出现旧名（技术标识
     # org.muvik.Muvik 与代码里的 muvik 命名空间不在此列）。
     print("\n── 产品名 ──")
-    for rel in ("README.md", "docs/使用指南.md",
-                "flatpak/org.muvik.Muvik.desktop",
-                "flatpak/org.muvik.Muvik.metainfo.xml"):
-        f = ROOT / rel
-        if not f.exists():
-            continue
+    # **范围要覆盖所有文档**，不只是 README + 使用指南。
+    #
+    # 实测（第 217 轮）：`docs/PLUGIN-DEV.md` 的标题还是
+    # 「# Muvik 插件开发指南」，正文 9 处都写 Muvik —— 而 README 直接
+    # 链向这份文件（第三方插件开发者的入口）。
+    # 旧检查只看 4 个文件，所以一直没发现。
+    #
+    # 只查「产品名出现在标题/名称位置」的情况（全文搜旧名会误报：
+    # `$XDG_CONFIG_HOME/muvik/` 是真的、`Keywords=muvik` 是刻意保留的）。
+    doc_files = sorted((ROOT / "docs").glob("*.md"))
+    entry_files = [ROOT / "README.md", ROOT / "README_zh.md",
+                   ROOT / "flatpak/org.muvik.Muvik.desktop",
+                   ROOT / "flatpak/org.muvik.Muvik.metainfo.xml"]
+    for f in [x for x in entry_files + doc_files if x.exists()]:
         txt = f.read_text(encoding="utf-8")
-        # **只查「产品名出现在标题/名称位置」的情况。**
-        #
-        # 第一版是全文搜索旧名，报了三条「失败」，但全是合理引用：
-        #   · `$XDG_CONFIG_HOME/muvik/`  —— 程序真的用这个目录名
-        #   · `./muvik`                —— 构建产物就叫 muvik
-        #   · `Keywords=muvik;...`     —— 保留旧关键字反而利于老用户搜到
-        # 把文档改成 YiufPlayer 会与代码不符，那才是真错误。
-        #
-        # 真正的「改名残留」只发生在两处语义位置：
-        #   1. Markdown 一级标题（# Muvik 使用指南）
-        #   2. XML 的 <name>（软件中心显示的名字）
         bad = []
         for ln in txt.splitlines():
             s = ln.strip()
-            if s.startswith("# ") and "Muvik" in s:
+            # Markdown 标题（任意级别）里出现旧名
+            if s.startswith("#") and "Muvik" in s:
                 bad.append(s)
+            # XML 的 <name>（软件中心显示的名字）
             elif s.startswith("<name>") and "Muvik" in s:
                 bad.append(s)
         check(f"{f.name} 标题/名称无旧名残留", not bad,
               bad[0][:50] if bad else "")
+
+    # PLUGIN-DEV.md 正文里的旧名（不只是标题）
+    #
+    # 这份文档是**第三方插件开发者唯一入口**（README 链接过去）。
+    # 全文写旧名会让他们以为插件要写 `%APPDATA%/muvik/...`。
+    pd = ROOT / "docs" / "PLUGIN-DEV.md"
+    if pd.exists():
+        pd_t = pd.read_text(encoding="utf-8")
+        # 允许出现「旧名」说明行（历史/兼容说明）
+        stale_pd = [ln.strip()[:60] for ln in pd_t.splitlines()
+                    if "Muvik" in ln and "旧名" not in ln
+                    and "兼容" not in ln]
+        check("PLUGIN-DEV.md 正文无旧名残留", not stale_pd,
+              stale_pd[0] if stale_pd else "")
+        # Windows 路径是错的（本项目不支持 Windows，AppPaths 只有
+        # Linux/macOS 的 ~/.config/yiufplayer/plugins）
+        check("PLUGIN-DEV.md 不写不存在的 Windows 路径",
+              "%APPDATA%" not in pd_t,
+              "文档列了 Windows 路径，但本项目不支持 Windows")
 
     failed = [r for r in RESULTS if not r[1]]
     for name, ok, detail in RESULTS:
