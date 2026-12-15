@@ -315,6 +315,26 @@ void FilePickerActivity::renderDirectory() {
             : i18n::tr("fp.subtitle_dot", "字幕文件 · ") + std::to_string(files.size());
         list_->addView(new SectionHeader(header));
 
+        // 可观测：列出哪些文件、哪些判为「与当前片名匹配」。
+        //
+        // 文件模式选择器此前**没有任何日志也没有检查**（第 228 轮）：
+        // 扩展名过滤（.txt 不该出现）、片名匹配排序（同名排最前）都
+        // 无法从外部验证。这行日志让两项都变成可断言的事实。
+        {
+            std::string names;
+            for (const auto& f : files) {
+                const std::string n = fs::path(f).filename().string();
+                if (!names.empty()) names += ", ";
+                names += n;
+                // 日志用 ASCII 标记（i18n 静态检查不允许 activity 层
+                // 出现中文字面量；这是诊断输出不是 UI 文字）。
+                if (matchesPrefix(n, prefer_prefix_)) names += "(match)";
+            }
+            brls::Logger::info("[FILE_PICKER] mode=file dir={} prefix={} files={} [{}]",
+                               current_path_, prefer_prefix_,
+                               files.size(), names);
+        }
+
         if (files.empty()) {
             std::string hint = i18n::tr("fp.no_sub_here", "这个文件夹里没有可用的字幕文件");
             if (!extensions_.empty()) {

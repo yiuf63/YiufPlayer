@@ -80,6 +80,12 @@ public:
     void seek(int64_t seconds_offset);
     void seekTo(int64_t target_seconds);
 
+    // 打开「选择外部字幕文件」选择器（Y 字幕面板里的入口）。
+    // 公开是为了让自动化能验这条路径：`FilePickerActivity::files`
+    // 的文件模式（扩展名过滤 / 片名匹配排序 / 同名徽标）此前没有
+    // 任何 UI 检查（第 228 轮）。
+    void openExternalSubtitlePicker() { promptLoadExternalSubtitle(); }
+
     // 播放倍速 (0.5x ~ 3.0x 循环切换)
     void cyclePlaybackSpeed();
     void setPlaybackSpeed(double speed);

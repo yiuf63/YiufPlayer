@@ -3772,6 +3772,122 @@ def check_sub_dialog(tmpdir, media):
            f"紧贴按钮上方亮像素 {touching}（完整时应为 0）")
 
 
+def check_sub_picker(tmpdir, media):
+    """外部字幕选择器（`FilePickerActivity` 文件模式）。
+
+    Y 字幕面板 →「加载外部字幕文件」会打开它。此前**没有任何 UI 检查
+    打开过文件模式**（第 228 轮）：它只被当成「目录选择器」验过文件夹模式。
+    文件模式独有的逻辑：
+      · 按扩展名过滤（.srt/.ass/.ssa/.vtt/.sup），.txt 等其他文件不出现
+      · 同目录里「与片名匹配」的字幕排最前，带「同名」徽标
+      · 默认停在视频所在目录（而不是 / 根）
+
+    用 `MUVIK_OPEN_EXT_SUB_PICKER` 钩子从播放页真实触发该路径。
+    """
+    section("外部字幕选择器")
+    import numpy as np
+    import subprocess as sp
+    if not media:
+        record("字幕选择器", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+
+    # 造一个独立目录：1 视频 + 2 字幕（一个同名匹配、一个不匹配）+ 1 无关文件
+    d = Path(tmpdir) / "subpicker_dir"
+    d.mkdir(parents=True, exist_ok=True)
+    vid = d / "Movie.mp4"
+    if not vid.exists():
+        sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                "-i", "testsrc2=duration=20:size=640x360:rate=10",
+                "-c:v", "libx264", "-preset", "ultrafast",
+                "-pix_fmt", "yuv420p", str(vid)],
+               stdin=sp.DEVNULL, stdout=sp.DEVNULL,
+               stderr=sp.DEVNULL, timeout=60)
+    sub_a = d / "Movie.chs.srt"
+    # **干扰文件的字母序必须排在匹配文件之前**，否则「同名排最前」这条
+    # 判据验不出排序逻辑（反向验证时把排序去掉仍通过 —— 因为
+    # "Movie.chs.srt" < "Other.srt" 本来就是字母序在前）。
+    sub_b = d / "AAA.srt"
+    if not sub_a.exists():
+        sub_a.write_text("1\n00:00:00,000 --> 00:00:04,000\nhello\n",
+                         encoding="utf-8")
+    if not sub_b.exists():
+        sub_b.write_text("1\n00:00:00,000 --> 00:00:04,000\nhi\n",
+                         encoding="utf-8")
+    (d / "readme.txt").write_text("not a subtitle\n", encoding="utf-8")
+    if not vid.exists():
+        record("字幕选择器", "生成测试视频", False, "ffmpeg 未产出文件")
+        return
+
+    cfg = Path(tmpdir) / "cfg_subpicker"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(
+        tmpdir, "subpicker",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_OPEN_EXT_SUB_PICKER": "1",
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "4000"},
+        args=[str(vid)])
+    opened = "自检：打开外部字幕文件选择器" in log
+    record("字幕选择器", "文件模式选择器能打开", opened,
+           "日志有「自检：打开外部字幕文件选择器」" if opened
+           else "钩子没生效")
+    if not files:
+        record("字幕选择器", "抓帧成功", False, "没有抓帧")
+        return
+
+    a = load_ppm(files[0])
+    g = a.mean(axis=2)
+    # 标题栏显示当前目录名（默认停在视频所在目录）
+    # 判据：页面上半部分有内容（列表已渲染）+ 整帧与「无视频」基线不同
+    record("字幕选择器", "选择器页有内容",
+           float((g > 120).mean() * 100) > 0.3,
+           f"亮像素 {(g > 120).mean() * 100:.2f}%")
+
+    # 与「直接打开视频（不触发选择器）」对比：不能是播放画面
+    cfg_b = Path(tmpdir) / "cfg_subpicker_base"
+    cfg_b.mkdir(parents=True, exist_ok=True)
+    rc_b, log_b, f_b = grab(
+        tmpdir, "subpicker_base",
+        {"XDG_CONFIG_HOME": str(cfg_b),
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "4000"},
+        args=[str(vid)])
+    if f_b:
+        b = load_ppm(f_b[0])
+        if b.shape == a.shape:
+            diff = float(np.abs(a.astype(float) - b.astype(float)).mean())
+            record("字幕选择器", "选择器与播放画面明显不同", diff > 10.0,
+                   f"平均差 {diff:.1f}")
+        else:
+            record("字幕选择器", "选择器与播放画面明显不同", False, "尺寸不一致")
+
+    # ── 用 [FILE_PICKER] 日志断言下面三件「文件模式独有」的事情 ──
+    #
+    # 起初只写「日志里没有 readme」—— 那**恒真**（程序从不打印文件名），
+    # 反向验证时才发现是假检查。为此给 renderDirectory 加了这条日志：
+    #   [FILE_PICKER] mode=file dir=... prefix=Movie files=2 [...]
+    m_fp = re.search(r"\[FILE_PICKER\] mode=file dir=(\S+) prefix=(\S*) "
+                     r"files=(\d+) \[(.*)\]", log)
+    record("字幕选择器", "文件模式输出了可观测日志", bool(m_fp),
+           m_fp.group(0)[:80] if m_fp else "日志里没有 [FILE_PICKER] 行")
+    if m_fp:
+        fp_dir, fp_prefix, fp_n, fp_names = (
+            m_fp.group(1), m_fp.group(2), int(m_fp.group(3)), m_fp.group(4))
+        record("字幕选择器", "默认停在视频所在目录",
+               Path(fp_dir).resolve() == d.resolve(),
+               f"dir={fp_dir}")
+        record("字幕选择器", "扩展名过滤：只列字幕（.txt 被排除）",
+               "readme.txt" not in fp_names and "Movie.chs.srt" in fp_names
+               and "AAA.srt" in fp_names and fp_n == 2,
+               f"files={fp_n} [{fp_names}]")
+        # 同名字幕排最前并带 (同名) 标记
+        first = fp_names.split(",")[0].strip() if fp_names else ""
+        record("字幕选择器", "片名匹配的字幕排最前并标「同名」",
+               first.startswith("Movie.chs.srt") and "(match)" in first
+               and "(match)" not in fp_names.replace(first, ""),
+               f"首个: {first}")
+
+
 def check_gbk_subtitle(tmpdir, media):
     """GBK 编码的外挂中文字幕能正常渲染。
 
@@ -4607,6 +4723,7 @@ CHECKS = {
     "audio_lang": check_audio_lang,
     "gbk_sub": check_gbk_subtitle,
     "subdialog": check_sub_dialog,
+    "subpicker": check_sub_picker,
     "keyboard": check_keyboard,
     "scrape": check_scrape_display,
     "steam": check_steam_paths,

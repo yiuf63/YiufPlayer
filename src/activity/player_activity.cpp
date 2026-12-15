@@ -150,6 +150,27 @@ void PlayerActivity::onContentAvailable() {
         }).detach();
     }
 
+    // 测试钩子：MUVIK_OPEN_EXT_SUB_PICKER=1
+    // 等文件加载完成后打开「选择字幕文件」选择器（`FilePickerActivity::files`）。
+    //
+    // 这是「加载外部字幕」的真实路径（Y 字幕面板 → 加载外部字幕文件）。
+    // 此前**没有任何 UI 检查打开过 FilePickerActivity 的文件模式**
+    //（第 228 轮）：它只被当成「目录选择器」验过文件夹模式。
+    // 文件模式会按扩展名过滤（只列 .srt/.ass/.ssa/.vtt/.sup）、
+    // 把与片名匹配的排最前、标「同名」徽标 —— 全都没人看过。
+    if (std::getenv("MUVIK_OPEN_EXT_SUB_PICKER")) {
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        std::thread([this, alive]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+            brls::sync([this, alive]() {
+                if (!alive->load() || !player_view_) return;
+                brls::Logger::info("自检：打开外部字幕文件选择器");
+                player_view_->openExternalSubtitlePicker();
+            });
+        }).detach();
+    }
+
     playCurrentIndex();
     brls::Application::giveFocus(player_view_);
 }
