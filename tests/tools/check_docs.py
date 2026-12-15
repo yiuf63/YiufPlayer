@@ -2409,6 +2409,43 @@ def main():
               "" if right_method
               else "文档没说明如何核实「未生成 AVX2 指令」")
 
+    # ── 网络源凭据不得落盘 / 进日志 ──────────────────────────
+    #
+    # 实测（第 197 轮）：WebDAV 播放地址形如
+    #   http://alice:s3cret@192.168.1.50:5244/dav/film.mp4
+    # 它会被两处持久化：
+    #   · `history.dat`（PlaybackHistory 以 path 为键）—— 明文密码落盘
+    #   · `yiufplayer.log`（`MPVPlayerView: 打开文件 {}`）—— 发日志求助即泄密
+    #
+    # 现在统一走 `redactUrlCredentials()`：`user:pass@` → `***@`。
+    print("\n── 凭据脱敏 ──")
+    red = ROOT / "src" / "utils" / "url_redact.cpp"
+    check("存在 URL 凭据脱敏工具", red.exists(),
+          "" if red.exists() else "缺 src/utils/url_redact.cpp")
+    if red.exists():
+        rt2 = red.read_text(encoding="utf-8", errors="ignore")
+        check("脱敏实现保留主机与路径",
+              '"***@"' in rt2 and 'url.substr' in rt2, "")
+    hp = ROOT / "src" / "utils" / "playback_history.cpp"
+    if hp.exists() and red.exists():
+        ht = hp.read_text(encoding="utf-8", errors="ignore")
+        ok_key = "redactUrlCredentials" in ht and "historyKey" in ht
+        check("历史记录键经过脱敏", ok_key,
+              "" if ok_key else "historyKey 未调用 redactUrlCredentials")
+        # 四个入口都要归一化（updateProgress / getRecord / removeRecord / load）
+        n_hist_key = ht.count("historyKey(")
+        check("历史记录四个入口均归一化", n_hist_key >= 4,
+              f"只找到 {n_hist_key} 处 historyKey 调用")
+    mp = ROOT / "src" / "view" / "mpv_player.cpp"
+    if mp.exists():
+        mt = mp.read_text(encoding="utf-8", errors="ignore")
+        # 「打开文件」日志必须脱敏
+        idx = mt.find("MPVPlayerView: 打开文件")
+        seg = mt[idx:idx + 200] if idx > 0 else ""
+        ok_log = "redactUrlCredentials" in seg
+        check("播放器日志脱敏凭据", ok_log,
+              "" if ok_log else "「打开文件」日志仍直接打印 path")
+
     # ── 出站 HTTP 客户端不得无条件关闭 TLS 证书校验 ──────────
     #
     # 实测（第 196 轮）：`webdav_client.cpp` 两处无条件

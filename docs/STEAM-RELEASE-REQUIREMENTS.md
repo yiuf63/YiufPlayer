@@ -279,7 +279,7 @@ grep -rn "https\?://" src/ --include=*.cpp | grep -vE "w3\.org|xmlns"
 | WebDAV / 网络存储 | 连**用户自己填**的地址；**HTTPS 默认校验证书**（自签名需用户显式勾选才放行） | ❌ |
 | JS 插件 | 连插件声明的地址（已限制 http/https） | ❌ |
 | 刮削元数据 | 用户配置的源 | ❌ |
-| 崩溃处理 | 写本地 `~/.config/yiufplayer/yiufplayer.log` | ❌ |
+| 崩溃处理 | 写本地 `~/.config/yiufplayer/yiufplayer.log`（URL 里的账号密码已脱敏为 `***@`） | ❌ |
 
 **没有崩溃上报、没有统计、没有账号体系。**
 

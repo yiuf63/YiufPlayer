@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "utils/playback_history.hpp"
+#include "utils/url_redact.hpp"
 
 namespace {
 
@@ -18,6 +19,21 @@ namespace {
 //
 // 与 media_library.cpp 用同一套转义（`\\` → `\\\\`，`|` → `\\|`），
 // 保持两个持久化文件的行为一致。
+// **历史记录里的路径先脱敏再当键。**
+//
+// 网络源（WebDAV）播放时，`item.path` 是带 Basic Auth 的串流 URL：
+//     http://alice:s3cret@192.168.1.50:5244/dav/film.mp4
+// 原实现直接拿它当键写进 `history.dat` —— 明文密码落盘（第 197 轮）。
+//
+// 归一化规则：URL 里的 `user:pass@` 换成 `***@`。这样：
+//   · 磁盘上不出现明文
+//   · 同一个片源每次播放都会归一化成同一个键（凭据变了也命中）
+//     —— 用户在「网络存储」里改了密码，续播记录仍然对得上
+//   · 本地路径（非 URL）完全不受影响
+std::string historyKey(const std::string& path) {
+    return muvik::redactUrlCredentials(path);
+}
+
 std::string escapeField(const std::string& in) {
     std::string out;
     out.reserve(in.size());
@@ -145,7 +161,9 @@ void PlaybackHistory::load() {
             }
         }
         if (f.size() != 7) continue;
-        const std::string path = unescapeField(f[0]);
+        // 旧版本可能已经把带凭据的 URL 写进来了 —— 读到时就地归一化，
+        // 下次 save() 会把明文洗掉。
+        const std::string path = historyKey(unescapeField(f[0]));
         int64_t pos = 0, dur = 0, ts = 0;
         int sid = 1, aid = 1, comp = 0;
         try {
@@ -207,9 +225,11 @@ bool hasProgress(const HistoryRecord& rec) {
     return !rec.completed && rec.position > 0;
 }
 
-void PlaybackHistory::updateProgress(const std::string& path, int64_t position, int64_t duration, int sid, int aid) {
+void PlaybackHistory::updateProgress(const std::string& raw_path, int64_t position, int64_t duration, int sid, int aid) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    if (path.empty()) return;
+    if (raw_path.empty()) return;
+    // 见 historyKey()：URL 凭据不落盘
+    const std::string path = historyKey(raw_path);
 
     auto now = std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
@@ -275,8 +295,9 @@ void PlaybackHistory::updateProgress(const std::string& path, int64_t position, 
     save();
 }
 
-bool PlaybackHistory::getRecord(const std::string& path, HistoryRecord& out_record) const {
+bool PlaybackHistory::getRecord(const std::string& raw_path, HistoryRecord& out_record) const {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    const std::string path = historyKey(raw_path);
     auto it = records_.find(path);
     if (it != records_.end()) {
         out_record = it->second;
@@ -285,9 +306,9 @@ bool PlaybackHistory::getRecord(const std::string& path, HistoryRecord& out_reco
     return false;
 }
 
-void PlaybackHistory::removeRecord(const std::string& path) {
+void PlaybackHistory::removeRecord(const std::string& raw_path) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    if (records_.erase(path) > 0) {
+    if (records_.erase(historyKey(raw_path)) > 0) {
         save();
     }
 }

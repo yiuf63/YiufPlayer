@@ -87,6 +87,51 @@ int main() {
                     "损坏行不会被拼成假路径");
     }
 
+    TEST_BEGIN("播放历史 / 网络源凭据不落盘");
+    {
+        // **回归保护：history.dat 里不能出现明文密码。**（第 197 轮）
+        //
+        // WebDAV 的播放地址是 `http://alice:s3cret@host/dav/film.mp4`，
+        // 原实现直接拿它当键写进 history.dat —— 明文密码落盘。
+        // 这里验证：
+        //   1. 落盘文件里没有 s3cret（已脱敏成 ***@）
+        //   2. 用**带凭据的原 URL** 仍能查到记录（归一化一致）
+        //   3. 用**脱敏后的 URL** 也能查到（跨会话读回时用的是脱敏键）
+        const std::string url =
+            "http://alice:s3cret@192.168.1.50:5244/dav/film.mp4";
+        h.updateProgress(url, 300, 3600, 1, 1);
+
+        // 直接读磁盘文件
+        std::ifstream inf("/tmp/muvik_test_history/yiufplayer/history.dat");
+        std::string all, line;
+        while (std::getline(inf, line)) all += line + "\n";
+        CHECK_TRUE(all.find("s3cret") == std::string::npos,
+                   "history.dat 里没有明文密码");
+        CHECK_TRUE(all.find("***@192.168.1.50:5244") != std::string::npos,
+                   "凭据已脱敏为 ***@ 且主机路径保留");
+
+        h.load();
+        HistoryRecord rr;
+        CHECK_TRUE(h.getRecord(url, rr), "带凭据的原 URL 仍能查到记录");
+        CHECK_EQ(rr.position, (int64_t)300, "位置正确（原 URL）");
+        CHECK_TRUE(h.getRecord(
+                       "http://***@192.168.1.50:5244/dav/film.mp4", rr),
+                   "脱敏后的 URL 也能查到");
+        CHECK_EQ(rr.position, (int64_t)300, "位置正确（脱敏 URL）");
+
+        // 同一台机器、同一路径换了密码 → 仍是同一条记录
+        h.updateProgress(
+            "http://alice:NEWPASS@192.168.1.50:5244/dav/film.mp4",
+            400, 3600, 1, 1);
+        CHECK_TRUE(h.getRecord(url, rr), "改密码后仍命中同一条");
+        CHECK_EQ(rr.position, (int64_t)400, "进度已更新");
+
+        // 本地路径不受影响
+        h.updateProgress("/m/local.mp4", 55, 3600, 1, 1);
+        CHECK_TRUE(h.getRecord("/m/local.mp4", rr), "本地路径照常记录");
+        CHECK_EQ(rr.position, (int64_t)55, "本地路径位置正确");
+    }
+
     TEST_BEGIN("播放历史 / 基础读写");
     h.updateProgress("/m/a.mkv", 120, 3600, /*sid*/2, /*aid*/3);
     HistoryRecord r;

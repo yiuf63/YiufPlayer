@@ -14,6 +14,7 @@
 #include "ui/design.hpp"
 #include "ui/icons.hpp"
 #include "utils/playback_history.hpp"
+#include "utils/url_redact.hpp"
 #include "utils/scanner.hpp"
 #include "utils/i18n.hpp"
 #include "utils/resource_locator.hpp"
@@ -2060,7 +2061,13 @@ void MPVPlayerView::openFile(const std::string& path, const std::string& title, 
     pending_subtitles_ = extra_subtitles;
     if (!mpv_) return;
 
-    brls::Logger::info("MPVPlayerView: 打开文件 {}", path);
+    // **日志里不能出现 URL 凭据。**
+    //
+    // 网络源的播放地址形如 `http://user:pass@host/...`，
+    // 这行日志会写进 `yiufplayer.log`；用户把日志发出来求助时
+    // 就把 NAS 账号密码发出去了（第 197 轮发现）。
+    brls::Logger::info("MPVPlayerView: 打开文件 {}",
+                       redactUrlCredentials(path));
     eof_fired_ = false;      // 新文件：允许再次触发连播
     file_loaded_ = false;    // 在收到 FILE_LOADED 前忽略 eof-reached
 
