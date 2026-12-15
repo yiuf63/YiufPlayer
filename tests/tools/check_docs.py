@@ -2623,6 +2623,36 @@ def main():
               "- [ ]" in sct and "必须实机确认" in sct,
               "全部 [x] = 自评成既成事实")
 
+    # ── 剧集详情页必须写进使用指南 ──────────────────────────
+    #
+    # 用户从文件夹点进一部剧会落到独立的 `SeriesActivity`（剧集详情页），
+    # 但使用指南此前**完全没提**这个页面（第 231 轮）：
+    # 「按 X 播放 / 有记录时从上次那集继续 / 分集进度徽标」这些
+    # 只有打开页面才看得到。
+    print("\n── 剧集详情页 ──")
+    ug_ser = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    # 按小节取：从「剧集详情页」标题到下一个标题。
+    # 按空行分块不行 —— 标题、说明段、项目符号各自是独立块，
+    # 而「继续播放」在项目符号块里、该块不含「剧集」二字。
+    m_ser = re.search(r"### 剧集详情页(.*?)(?=\n##|\Z)", ug_ser, re.S)
+    ser_ctx = m_ser.group(1) if m_ser else ""
+    record_ok = bool(m_ser) and "继续播放" in ser_ctx and "X" in ser_ctx
+    check("使用指南说明剧集详情页", record_ok,
+          "" if record_ok else "剧集详情页没写进使用指南")
+    # 代码里确有该页面与 X 键播放动作
+    sa = (ROOT / "src" / "activity" / "series_activity.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    check("剧集页确实绑定了 X 键播放",
+          "BUTTON_X" in sa and "playEpisode" in sa,
+          "" if ("BUTTON_X" in sa and "playEpisode" in sa)
+          else "剧集页没有 X 键播放")
+    # 「从上次那集继续」的文案走真实集号（不是下标）
+    check("剧集页续播用真实集号",
+          "series.episodeOf" in sa or "episodeOf(" in sa,
+          "" if ("series.episodeOf" in sa or "episodeOf(" in sa)
+          else "剧集页可能用下标当集号")
+
     # ── 顶栏状态条（时间 / Wi-Fi / 电量）必须写进使用指南 ────
     #
     # `StatusStripView` / `attachStatusStrip` 在 6 个页面常驻显示时间、电量，

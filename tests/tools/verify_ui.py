@@ -1221,6 +1221,47 @@ def check_series(tmpdir, media):
     else:
         record("剧集", "观看进度影响分集列表画面", False, "对照组抓帧失败")
 
+    # ── 剧集页按 X 播放（真实按键路径）──
+    #
+    # 页面能打开、徽标会变，但**从剧集页开始看**这件事本身没人验过
+    #（第 231 轮）：按 X 应走 `playEpisode()` 压入 PlayerActivity。
+    # 关键分支：有观看历史时必须播**上次那集**，而不是第一集。
+    cfg_x = Path(tmpdir) / "cfg_series_play"
+    app_x = cfg_x / "yiufplayer"
+    app_x.mkdir(parents=True, exist_ok=True)
+    (app_x / "history.dat").write_text(
+        "# Yiuf Player Playback History\n"
+        f"{eps[1]}|120|1440|1700000000|1|1|0\n", encoding="utf-8")
+    rc_x, log_x, files_x = grab(
+        tmpdir, "series_play",
+        {"XDG_CONFIG_HOME": str(cfg_x),
+         "MUVIK_OPEN_SERIES": str(sd),
+         "MUVIK_SERIES_PLAY": "1",
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "3500"})
+    record("剧集", "剧集页按 X 键进入播放页", "自检：剧集页按 X 播放" in log_x,
+           "日志有按 X 自检" if "自检：剧集页按 X 播放" in log_x
+           else "钩子没生效")
+    record("剧集", "有历史时按 X 播上次那集（第 2 集）",
+           f"打开文件 {eps[1]}" in log_x,
+           f"打开的是 {eps[1].name}" if f"打开文件 {eps[1]}" in log_x
+           else "没有打开预期的那一集")
+
+    # 无历史时：按 X 应播第 1 集
+    cfg_x0 = Path(tmpdir) / "cfg_series_play0"
+    (cfg_x0 / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    rc_x0, log_x0, _ = grab(
+        tmpdir, "series_play0",
+        {"XDG_CONFIG_HOME": str(cfg_x0),
+         "MUVIK_OPEN_SERIES": str(sd),
+         "MUVIK_SERIES_PLAY": "1",
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "3500"})
+    record("剧集", "无历史时按 X 播第 1 集",
+           f"打开文件 {eps[0]}" in log_x0,
+           f"打开的是 {eps[0].name}" if f"打开文件 {eps[0]}" in log_x0
+           else "没有打开第 1 集")
+
 
 def check_history(tmpdir, media):
     """历史标签页要真的把播放记录列出来。

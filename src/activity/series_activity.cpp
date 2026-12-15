@@ -2,6 +2,10 @@
 #include "view/status_strip_view.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <memory>
 #include <vector>
 #include <string>
 #include <thread>
@@ -192,6 +196,24 @@ brls::View* SeriesActivity::createContentView() {
     frame_->setIcon(BRLS_ASSET("icon/icon.png"));
 
     NowPlayingBar::install(frame_);
+
+    // 测试钩子：MUVIK_SERIES_PLAY=1 —— 打开后模拟按 X 键（播放）。
+    //
+    // 剧集页的「播放 / 继续播放」按钮此前只验证过「页面能打开、进度徽标
+    // 随历史变化」，**没验证过按 X 真能进播放页**（第 231 轮）。
+    // 走真实动作注册（`Application::handleAction`），不是直接调 playEpisode。
+    if (std::getenv("MUVIK_SERIES_PLAY")) {
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        std::thread([this, alive]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(600));
+            brls::sync([this, alive]() {
+                if (!alive->load()) return;
+                brls::Logger::info("自检：剧集页按 X 播放");
+                brls::Application::injectButton(brls::BUTTON_X);
+            });
+        }).detach();
+    }
 
     return frame_;
 }
