@@ -90,6 +90,18 @@ void PluginBrowserActivity::onContentAvailable() {
     });
 
     render();
+
+    // 深链/测试：打开后立即搜索一次。
+    //
+    // 必须在 render() 之后 —— `performSearch()` 开头有
+    // `if (!list_ || !frame_) return;`，而 list_ 是 render() 里建的。
+    if (!initial_search_.empty()) {
+        const std::string q = initial_search_;
+        initial_search_.clear();
+        search_query_ = q;
+        is_searching_ = true;
+        performSearch(q);
+    }
 }
 
 std::string PluginBrowserActivity::currentTitle() const {
@@ -374,7 +386,8 @@ void PluginBrowserActivity::performSearch(const std::string& query) {
         bool ok = false;
         bool has_more = false;
 
-        if (PluginManager::getInstance().canSearch(plugin)) {
+        const bool plugin_side = PluginManager::getInstance().canSearch(plugin);
+        if (plugin_side) {
             ok = PluginManager::getInstance().searchVideoSource(plugin, query, 1, results, has_more, current_p);
         } else {
             // 本地模糊过滤
@@ -392,6 +405,14 @@ void PluginBrowserActivity::performSearch(const std::string& query) {
                 ok = true;
             }
         }
+
+        // 可观测：搜索走了哪条路径、命中几条。
+        // 搜索是插件浏览页的独立功能（有 `search` 能力走插件侧，
+        // 否则本地模糊过滤），此前没有任何日志也没有检查（第 218 轮）。
+        brls::Logger::info(
+            "[PLUGIN_SEARCH] query={} path={} ok={} hits={}",
+            query, plugin_side ? "plugin" : "local",
+            ok ? "是" : "否", results.size());
 
         brls::sync([this, alive, ok, results, query]() {
             if (!alive->load()) return;

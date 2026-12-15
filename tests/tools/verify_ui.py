@@ -3188,6 +3188,54 @@ def check_plugin(tmpdir, media):
     else:
         record("插件", "插件浏览页有内容", False, "抓帧失败")
 
+    # ── 插件浏览页的搜索（两条路径）──
+    #
+    # 搜索是插件浏览页的一块独立功能：按 X 打开软键盘输入关键词，
+    # 有 `search` 能力的插件走**插件侧搜索**，否则走**本地目录模糊过滤**。
+    # 此前完全没有自动覆盖（第 218 轮）—— performSearch() 连日志都没有，
+    # 外部完全不可观测。
+    #
+    # 用 `MUVIK_BROWSE_QUERY` 让页面一打开就搜一次，从 `[PLUGIN_SEARCH]`
+    # 日志断言走了哪条路径、命中几条。
+    rc_s, log_s, files_s = grab(
+        tmpdir, "plugin_search",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_OPEN_BROWSER": "1",
+         "MUVIK_BROWSE_QUERY": "大屏",
+         "MUVIK_FRAMEGRAB_AT_MS": "3500"}, start=3500)
+    m_s = re.search(r"\[PLUGIN_SEARCH\] query=(\S*) path=(\w+) ok=(\S+) hits=(\d+)",
+                    log_s)
+    record("插件", "插件侧搜索可用（有 search 能力）",
+           bool(m_s) and m_s.group(2) == "plugin" and m_s.group(3) == "是"
+           and int(m_s.group(4)) >= 1,
+           m_s.group(0)[:70] if m_s else "日志里没有 [PLUGIN_SEARCH] 行")
+
+    # 本地模糊过滤路径：造一个只有 listDirectory、没有 search 的插件
+    cfg_l = Path(tmpdir) / "cfg_pluglocal"
+    loc = cfg_l / "yiufplayer" / "plugins" / "nosearch"
+    loc.mkdir(parents=True, exist_ok=True)
+    (loc / "manifest.json").write_text(
+        '{"id":"com.test.nosearch","name":"无搜索能力插件",'
+        '"version":"1.0.0","capabilities":["storage"]}', encoding="utf-8")
+    (loc / "main.js").write_text(
+        'async function listDirectory(path) {\n'
+        '  return {directories: [], files: [\n'
+        '    {name: "大屏演示视频.mp4", path: "/大屏演示视频.mp4", size: 100, type: "video"},\n'
+        '    {name: "其他视频.mp4", path: "/其他视频.mp4", size: 100, type: "video"}]};\n'
+        '}\n', encoding="utf-8")
+    rc_l, log_l, files_l = grab(
+        tmpdir, "plugin_search_local",
+        {"XDG_CONFIG_HOME": str(cfg_l),
+         "MUVIK_OPEN_BROWSER": "1",
+         "MUVIK_BROWSE_QUERY": "大屏",
+         "MUVIK_FRAMEGRAB_AT_MS": "3500"}, start=3500)
+    m_l = re.search(r"\[PLUGIN_SEARCH\] query=(\S*) path=(\w+) ok=(\S+) hits=(\d+)",
+                    log_l)
+    record("插件", "无 search 能力时走本地模糊过滤",
+           bool(m_l) and m_l.group(2) == "local" and m_l.group(3) == "是"
+           and int(m_l.group(4)) == 1,
+           m_l.group(0)[:70] if m_l else "日志里没有 [PLUGIN_SEARCH] 行")
+
 
 def check_keyboard(tmpdir, media):
     """软键盘（手柄文本输入）能弹出，且纯手柄可操作。

@@ -385,6 +385,10 @@ int main(int argc, char* argv[]) {
                 if (const char* sub = std::getenv("MUVIK_BROWSE_PATH")) {
                     act->setInitialPath(sub);
                 }
+                // 打开后立即搜索（验证插件侧 search / 本地模糊过滤两条路径）
+                if (const char* q = std::getenv("MUVIK_BROWSE_QUERY")) {
+                    if (*q) act->setInitialSearch(q);
+                }
                 brls::Application::pushActivity(act);
                 break;
             }

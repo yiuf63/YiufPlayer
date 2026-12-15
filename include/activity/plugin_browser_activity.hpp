@@ -24,6 +24,11 @@ public:
     // 指定初始浏览路径（用于测试或深链）
     void setInitialPath(const std::string& p) { initial_path_ = p; }
 
+    // 打开后立即执行一次搜索（用于测试或深链）。
+    // 搜索是插件浏览页的一条独立路径：有 `search` 能力的插件走插件侧
+    // 搜索，否则走本地目录模糊过滤 —— 此前没有任何自动覆盖（第 218 轮）。
+    void setInitialSearch(const std::string& q) { initial_search_ = q; }
+
     brls::View* createContentView() override;
     void onContentAvailable() override;
 
@@ -44,6 +49,7 @@ private:
     std::string initial_path_;
     std::vector<std::string> history_;
 
+    std::string initial_search_;
     bool is_searching_ = false;
     std::string search_query_;
 
