@@ -395,6 +395,46 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_scraper_description_matches_implementation():
+    """商店文案里的刮削能力必须说明「在线需要装插件」。
+
+    实测（第 184 轮）：两份商店文案都写「可选刮削：从 TMDB 获取封面、
+    简介、评分」，读起来像内置能力。
+
+    而 `FileBrowserActivity::scrapeItem()` 的真实行为是：
+      1. 先尝试本地 `.nfo`（不联网）
+      2. 没有本地元数据时**查刮削器插件**；`scraper_paths.empty()` 就弹
+         「尚未安装刮削器插件」
+    TMDB 只是 `examples/tmdb_scraper_plugin` 一个**示例插件**，还需
+    用户自备 `api_key`（`main.js` 里 `apiKey` 为空时只返回演示条目）。
+
+    声称内置 TMDB 刮削 = 功能描述与实现不符，是 Valve 会对照的点。
+
+    判据：文案里出现 TMDB 时，同句/邻近必须提到「插件」。
+    """
+    for f in (ROOT / "docs" / "store-assets" / "store-description.md",
+              ROOT / "docs" / "store-assets" / "store-description-en.md"):
+        if not f.exists():
+            continue
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        # **看 TMDB 所在的同一「块」**（连续的非空行）。
+        #
+        # 两版都被绕过了：
+        #   · ±160 字符 → 把下一节「### 插件（可选）」标题卷进来
+        #   · 按句切（。！？）→ Markdown 列表项之间没有句号，整段成一句，
+        #     又卷进后面的插件章节
+        # 列表项本身是「一条一行」，所以按**空行分块**最贴合文案结构：
+        # 一条刮削声明就该是一个块，块里必须自带「插件」。
+        ok = True
+        for block in re.split(r"\n\s*\n", txt):
+            if "TMDB" not in block:
+                continue
+            if "插件" not in block and "plugin" not in block.lower():
+                ok = False
+        check(f"{f.name} 的刮削声明说明需要插件", ok,
+              "" if ok else "提到 TMDB 但没说这是插件（内置读 NFO 不联网）")
+
+
 def check_release_pipeline_blocker_documented():
     """发版流水线的 macOS runner 阻塞必须写进 RELEASE-BLOCKERS。
 
@@ -1282,6 +1322,7 @@ def main():
     check_user_guide_binary_name()
     check_screenshot_count_claims()
     check_release_pipeline_blocker_documented()
+    check_scraper_description_matches_implementation()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

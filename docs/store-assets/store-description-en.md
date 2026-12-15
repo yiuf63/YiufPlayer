@@ -63,8 +63,10 @@ Not a desktop player squeezed onto a handheld.
 - Add any folder as a library; it is scanned and categorised automatically
 - Recursive scanning, episode and season detection
 - Playback history and "Recently added"
-- Optional metadata scraping: posters, synopsis and ratings from TMDB
-  (non-commercial use)
+- Optional metadata scraping: reads local `.nfo` files and poster images
+  first (no network). For online scraping you install a scraper plugin —
+  a TMDB plugin example is included in the repository, and it needs your
+  own API key (non-commercial use)
 
 ### Plugins (optional)
 
@@ -79,8 +81,9 @@ automatically once placed in the corresponding folder).
 
 **No user data is collected or transmitted.** No telemetry, no analytics,
 no account system. All configuration and playback history stays on your
-machine. The only outbound requests are to metadata sources (TMDB) and
-plugin network sources that you configure yourself.
+machine. The only outbound requests are to plugin network sources and
+online scrapers that you install and configure yourself (local `.nfo`
+scraping does not touch the network).
 
 ---
 
