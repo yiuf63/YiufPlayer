@@ -24,6 +24,7 @@
 #include <nlohmann/json.hpp>
 
 #include "utils/app_paths.hpp"
+#include "utils/resource_locator.hpp"
 #include "utils/i18n.hpp"
 
 namespace muvik {
@@ -281,12 +282,21 @@ std::vector<ThemeItem> getAvailableThemes() {
     };
 
     // 2. 本地预装主题资源目录
+    //
+    // **用 ResourceLocator 定位资源根目录**，不再手拼相对路径与旧名布局。
+    //
+    // 原来最后一条是 `~/.local/share/muvik/resources/themes` ——
+    // 那是改名前的安装布局，`ResourceLocator` 已经覆盖了所有真实安装位置
+    //（共享目录、Flatpak /app、bin/resources 等），这条永远不存在；
+    // 而它带着旧名 `muvik`（第 232 轮核对）。
     std::vector<std::string> res_candidates = {
         "resources/themes",
         "./resources/themes",
         "../resources/themes",
-        AppPaths::homeDir() + "/.local/share/muvik/resources/themes"
     };
+    if (!ResourceLocator::resourceDir().empty()) {
+        res_candidates.push_back(ResourceLocator::resourceDir() + "/themes");
+    }
     for (const auto& rd : res_candidates) {
         scanDir(rd, false);
     }

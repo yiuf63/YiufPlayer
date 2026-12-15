@@ -217,10 +217,9 @@ PluginManager& PluginManager::getInstance() {
 }
 
 std::string PluginManager::getSteamAppId() const {
-    const char* env_id = std::getenv("STEAM_APP_ID");
-    if (!env_id || !*env_id) env_id = std::getenv("MUVIK_STEAM_APP_ID");
-    if (env_id && *env_id) return env_id;
-    return "3290940";
+    // 唯一实现在 AppPaths::steamAppId()，避免两处各读一遍环境变量
+    //（第 232 轮：主题扫描曾用硬编码默认值，env 覆盖不生效）。
+    return AppPaths::steamAppId();
 }
 
 std::vector<std::string> PluginManager::getWorkshopSearchPaths() const {

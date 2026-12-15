@@ -72,7 +72,17 @@ std::string AppPaths::themesDir() {
     return d;
 }
 
-std::vector<std::string> AppPaths::workshopSearchPaths(const std::string& app_id) {
+std::string AppPaths::steamAppId() {
+    const char* env_id = std::getenv("STEAM_APP_ID");
+    if (!env_id || !*env_id) env_id = std::getenv("MUVIK_STEAM_APP_ID");
+    if (env_id && *env_id) return env_id;
+    return "3290940";
+}
+
+std::vector<std::string> AppPaths::workshopSearchPaths(const std::string& app_id_arg) {
+    // 空串 = 用统一的 AppID 解析（环境变量优先）。
+    const std::string app_id =
+        app_id_arg.empty() ? steamAppId() : app_id_arg;
     std::vector<std::string> paths;
     const char* env_ws = std::getenv("STEAM_WORKSHOP_PATH");
     if (!env_ws || !*env_ws) env_ws = std::getenv("MUVIK_WORKSHOP_DIR");

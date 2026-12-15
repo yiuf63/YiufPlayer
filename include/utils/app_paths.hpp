@@ -20,8 +20,18 @@ public:
     // 主题目录 ~/.config/muvik/themes（必要时创建）
     static std::string themesDir();
 
+    // Steam AppID：`STEAM_APP_ID` / `MUVIK_STEAM_APP_ID` 环境变量优先，
+    // 否则用本产品的真实 AppID（3290940）。
+    //
+    // **必须只有这一处解析。** 此前 `PluginManager::getSteamAppId()` 会读
+    // 环境变量，而 `muvik_theme.cpp` 的创意工坊主题扫描走的是
+    // `workshopSearchPaths()` 的**默认参数**（硬编码 "3290940"）——
+    // 环境变量覆盖 AppID 时工坊主题的路径就扫错了（第 232 轮）。
+    static std::string steamAppId();
+
     // Steam 创意工坊搜索路径列表
-    static std::vector<std::string> workshopSearchPaths(const std::string& app_id = "3290940");
+    //（传空串或省略 = 用 steamAppId()）。
+    static std::vector<std::string> workshopSearchPaths(const std::string& app_id = "");
 
     // 配置文件完整路径，如 ~/.config/muvik/<name>
     static std::string configFile(const std::string& filename);

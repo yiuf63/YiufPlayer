@@ -5,12 +5,14 @@
 // /var/folders/7b/.../shots_xxxx/config/yiufplayer/plugins，
 // 卡片宽度固定，被硬截断成半截乱码。
 
+#include <filesystem>
 #include <string>
 
 #include "utils/app_paths.hpp"
 #include "test_framework.hpp"
 
 using namespace muvik;
+namespace fs = std::filesystem;
 
 int main() {
     TEST_SUITE();
@@ -55,6 +57,47 @@ int main() {
         const std::string got = AppPaths::shortenForDisplay("/tmp/x");
         const std::string why = "短路径应原样返回，实际=" + got;
         CHECK_TRUE(got == "/tmp/x", why.c_str());
+    }
+
+    // ── Steam AppID 解析：唯一来源 ──────────────────────────
+    //
+    // 第 232 轮：`PluginManager::getSteamAppId()` 会读环境变量，
+    // 而 `muvik_theme.cpp` 的创意工坊主题扫描走的是
+    // `workshopSearchPaths()` 的硬编码默认参数 —— AppID 被覆盖时
+    // 工坊主题路径扫错。现在统一到 `AppPaths::steamAppId()`。
+    {
+        unsetenv("STEAM_APP_ID");
+        unsetenv("MUVIK_STEAM_APP_ID");
+        CHECK_EQ(AppPaths::steamAppId(), std::string("3290940"),
+                 "默认 AppID 是真实值 3290940");
+
+        setenv("STEAM_APP_ID", "123456", 1);
+        CHECK_EQ(AppPaths::steamAppId(), std::string("123456"),
+                 "STEAM_APP_ID 覆盖生效");
+        unsetenv("STEAM_APP_ID");
+
+        setenv("MUVIK_STEAM_APP_ID", "987654", 1);
+        CHECK_EQ(AppPaths::steamAppId(), std::string("987654"),
+                 "MUVIK_STEAM_APP_ID 覆盖生效");
+        unsetenv("MUVIK_STEAM_APP_ID");
+
+        // **关键**：不传 app_id 的 workshopSearchPaths() 必须跟着环境变量走
+        //（旧实现用默认参数 "3290940" 硬编码 → 扫错目录）。
+        const std::string fake_home = "/tmp/test_muvik_appid_home";
+        fs::create_directories(fake_home + "/.local/share/Steam/steamapps/"
+                               "workshop/content/777777");
+        setenv("HOME", fake_home.c_str(), 1);
+        setenv("STEAM_APP_ID", "777777", 1);
+        auto ws = AppPaths::workshopSearchPaths();
+        bool found = false;
+        for (const auto& p : ws) {
+            if (p.find("workshop/content/777777") != std::string::npos) {
+                found = true;
+            }
+        }
+        CHECK_TRUE(found, "workshopSearchPaths() 跟随 STEAM_APP_ID 环境变量");
+        unsetenv("STEAM_APP_ID");
+        fs::remove_all(fake_home);
     }
 
     return TEST_SUMMARY();

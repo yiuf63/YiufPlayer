@@ -2623,6 +2623,47 @@ def main():
               "- [ ]" in sct and "必须实机确认" in sct,
               "全部 [x] = 自评成既成事实")
 
+    # ── Steam AppID 只能有一处解析 ──────────────────────────
+    #
+    # 实测（第 232 轮）：`PluginManager::getSteamAppId()` 读
+    # `STEAM_APP_ID` / `MUVIK_STEAM_APP_ID` 环境变量，而
+    # `AppPaths::workshopSearchPaths()` 的**默认参数**硬编码 "3290940"。
+    # `muvik_theme.cpp` 的创意工坊主题扫描调的正是这个默认参数 ——
+    # 环境变量覆盖 AppID 时，工坊主题路径会扫错。
+    print("\n── Steam AppID ──")
+    ap_h = (ROOT / "include" / "utils" / "app_paths.hpp").read_text(
+        encoding="utf-8", errors="ignore")
+    ap_c = (ROOT / "src" / "utils" / "app_paths.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    pm_c = (ROOT / "src" / "plugin" / "plugin_manager.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    check("AppPaths 提供统一的 steamAppId()",
+          "steamAppId()" in ap_h and "steamAppId()" in ap_c, "")
+    # workshopSearchPaths 的默认参数不得硬编码 AppID
+    check("workshopSearchPaths 默认参数不再硬编码 AppID",
+          'workshopSearchPaths(const std::string& app_id = "3290940")'
+          not in ap_h,
+          "" if 'workshopSearchPaths(const std::string& app_id = "3290940")'
+                not in ap_h else "默认参数仍是 3290940")
+    # PluginManager 必须转调 AppPaths，不再自己读一遍环境变量
+    check("PluginManager 的 AppID 走 AppPaths::steamAppId()",
+          "AppPaths::steamAppId()" in pm_c,
+          "" if "AppPaths::steamAppId()" in pm_c
+          else "PluginManager 还在自己解析 AppID")
+    # 主题扫描不得再用旧名 ~/.local/share/muvik/... 路径
+    mt_c = (ROOT / "src" / "theme" / "muvik_theme.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    mt_code = "\n".join(ln for ln in mt_c.splitlines()
+                         if not ln.lstrip().startswith("//"))
+    check("主题资源目录不再手拼旧名 muvik 路径",
+          ".local/share/muvik" not in mt_code,
+          "" if ".local/share/muvik" not in mt_code
+          else "还留着 ~/.local/share/muvik/resources/themes")
+    check("主题资源目录走 ResourceLocator",
+          "ResourceLocator::resourceDir()" in mt_code,
+          "" if "ResourceLocator::resourceDir()" in mt_code
+          else "主题目录没接 ResourceLocator")
+
     # ── 剧集详情页必须写进使用指南 ──────────────────────────
     #
     # 用户从文件夹点进一部剧会落到独立的 `SeriesActivity`（剧集详情页），
