@@ -661,6 +661,33 @@ void runFunctionalSmoke() {
         check("根页面按 B 弹出退出确认框", opened,
               "栈深 " + std::to_string(before) + " -> " +
               std::to_string(stackDepth()) + "（期望 +1，对话框压栈）");
+
+        // **默认焦点必须落在「取消」上。**
+        //
+        // `STEAM-CONTROLLER.md` 原文：「焦点默认落在『取消』，避免误触」。
+        // 这不是纯体验问题：如果默认焦点在「退出」，手柄用户按 B 想取消、
+        // 或连按两下 B 就会直接退出应用 —— 退出确认框失去意义。
+        // 原来没有任何断言验证焦点位置。
+        auto* f = brls::Application::getCurrentFocus();
+        if (f) {
+            // 焦点可能在按钮盒子或其中的 Label，向上找 Button；
+            // 直接按当前视图的 describe() 判断不可靠，改用文字匹配。
+            // borealis Button::getText() 有公开接口。
+            std::string focus_text;
+            for (brls::View* v = f; v; v = v->getParent()) {
+                if (auto* btn = dynamic_cast<brls::Button*>(v)) {
+                    focus_text = btn->getText();
+                    break;
+                }
+            }
+            check("退出确认框默认焦点在「取消」（不是「退出」）",
+                  focus_text.find("取消") != std::string::npos
+                      || focus_text.find("Cancel") != std::string::npos,
+                  "焦点按钮文字=[" + focus_text + "]");
+        } else {
+            check("退出确认框默认焦点在「取消」（不是「退出」）", false,
+                  "弹框后没有焦点对象");
+        }
     }});
 
     steps.push_back({300, "按 B 取消退出确认", []() {

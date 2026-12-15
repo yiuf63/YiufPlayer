@@ -2979,6 +2979,24 @@ def main():
           "退出确认框本人实测过一次" not in _sct,
           "" if "退出确认框本人实测过一次" not in _sct
           else "文档仍把自动检查说成人工实测")
+    # **默认焦点在「取消」**：`STEAM-CONTROLLER.md` 承诺「焦点默认落在
+    # 『取消』，避免误触」。borealis 的 `Dialog::rebuildButtons()` 把
+    # 第一个 addButton 的按钮设为默认焦点（button1），所以「取消」必须
+    # 先 add。交换顺序 → 用户连按两下 B 直接退出应用。
+    check("冒烟断言了退出确认框默认焦点在「取消」",
+          "退出确认框默认焦点在「取消」" in _smoke_txt, "")
+    _fb_exit = (ROOT / "src" / "activity" / "file_browser_activity.cpp"
+                ).read_text(encoding="utf-8", errors="ignore")
+    _m_exit = re.search(
+        r"void FileBrowserActivity::showExitDialog\(\) \{(.*?)\n\}",
+        _fb_exit, re.S)
+    _exit_body = _m_exit.group(1) if _m_exit else ""
+    _i_cancel = _exit_body.find("common.cancel")
+    _i_exit = _exit_body.find('common.exit", "退出"')
+    check("退出确认框先加「取消」→ 默认焦点不落在「退出」",
+          0 <= _i_cancel < _i_exit,
+          f"cancel@{_i_cancel} exit@{_i_exit}"
+          if not (0 <= _i_cancel < _i_exit) else "顺序正确")
 
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
