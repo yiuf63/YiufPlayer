@@ -1463,6 +1463,24 @@ brls::View* FileBrowserActivity::createLibraryView() {
         library_query_ = q;
     }
 
+    // 自检：清空扫描缓存（与设置页单元格共用 clearScanCache()）。
+    //
+    // 第 248 轮发现 `clearCache()` 只清内存不落盘 —— 但 UI 层此前
+    // **没有任何检查点过「清空扫描缓存」**：旧缓存重启后原样回来
+    // 也无人知。这里走同一条函数，清完立刻退出、不触发扫描，
+    // 正是「用户点了之后直接关闭」的最坏路径。
+    if (std::getenv("MUVIK_CLEAR_CACHE")) {
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        std::thread([this, alive]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(600));
+            brls::sync([this, alive]() {
+                if (!alive->load()) return;
+                clearScanCache();
+            });
+        }).detach();
+    }
+
     // 自检：打开软键盘。
     //
     // **这是 Deck Verified 的硬性条件之一**：Valve 要求「任何文本输入
@@ -2666,9 +2684,10 @@ void FileBrowserActivity::renderSettingsContent() {
     auto* cache = new MediaCell(
         ui::Icon::Info, i18n::tr("settings.clear_cache", "清空扫描缓存"),
         i18n::tr("settings.clear_cache_desc", "不清除文件夹，只丢弃已缓存的条目与文件签名"));
-    cache->registerClickAction([](brls::View*) {
-        MediaLibrary::getInstance().clearCache();
-        brls::Application::notify(i18n::tr("settings.cache_cleared", "已清空扫描缓存，下次扫描将重新读取"));
+    cache->registerClickAction([this](brls::View*) {
+        // 与 `MUVIK_CLEAR_CACHE` 钩子共用一个处理函数（见 `clearScanCache()`），
+        // 否则测试钩子测的与用户点的是两条代码路径。
+        clearScanCache();
         return true;
     });
     list->addView(cache);
@@ -3381,6 +3400,12 @@ void FileBrowserActivity::promptAddFolder() {
         }
     });
     brls::Application::pushActivity(picker);
+}
+
+void FileBrowserActivity::clearScanCache() {
+    MediaLibrary::getInstance().clearCache();
+    brls::Application::notify(i18n::tr("settings.cache_cleared", "已清空扫描缓存，下次扫描将重新读取"));
+    brls::Logger::info("自检：清空扫描缓存完成");
 }
 
 void FileBrowserActivity::startLibraryScan() {

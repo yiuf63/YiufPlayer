@@ -93,6 +93,9 @@ private:
     // 媒体库相关
     void promptAddFolder();
     void startLibraryScan();
+    // 清空扫描缓存（清内存 + 落盘），并给出提示。
+    // 设置页单元格与 `MUVIK_CLEAR_CACHE` 测试钩子共用这一条路径。
+    void clearScanCache();
     void showFolderOptions(const std::string& path, const std::string& name);
 
     // 媒体库渲染：总览（文件夹卡片 + 最近添加）⇄ 单个文件夹 ⇄ 全部平铺

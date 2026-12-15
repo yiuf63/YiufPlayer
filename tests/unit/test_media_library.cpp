@@ -185,7 +185,48 @@ int main() {
         CHECK_TRUE(saw_a, "a.mp4 仍在缓存里");
     }
 
+    // ── clearCache 必须落盘（第 248 轮）──
+    //
+    // 实测缺陷：`clearCache()` 只清内存 items_/signatures_，**没写回
+    // library_cache.dat**。用户点「清空扫描缓存」后不触发扫描、直接退出，
+    // 下次启动 load() 把旧缓存原样读回来 —— 清空等于没清。
+    // 修复前实测：1 → 0 → 重启后 1；修复后：1 → 0 → 重启后 0。
+    TEST_BEGIN("媒体库 / clearCache 落盘（重启后不再回来）");
+    {
+        const std::string cfgroot = "/tmp/muvik_test_library/yiufplayer";
+        const std::string cache = cfgroot + "/library_cache.dat";
+        const std::string libs  = cfgroot + "/libraries.dat";
+        fs::remove_all("/tmp/muvik_test_media2");
+        fs::create_directories("/tmp/muvik_test_media2");
+        {
+            std::ofstream f("/tmp/muvik_test_media2/film.mp4");
+            f << "x";
+        }
+        fs::create_directories(cfgroot);
+        {
+            std::ofstream lf(libs);
+            lf << "# Yiuf Player media libraries v1\n";
+            lf << "/tmp/muvik_test_media2|cc库|1|1700000000|\n";
+        }
+        auto& lib3 = MediaLibrary::getInstance();
+        // `load()` 是**追加**到现有 folders_ 的（不先清空）—— 前面用例
+        // 加过的目录还在内存里，不清掉会扫出别的视频（实测 4 而不是 1）。
+        for (const auto& f : lib3.getFolders()) lib3.removeFolder(f.path);
+        lib3.load();
+        lib3.rebuild([](int, int, const std::string&) {});
+        CHECK_EQ(lib3.getVideos().size(), (size_t)1, "扫描后库里有 1 个视频");
+        CHECK_TRUE(fs::exists(cache) &&
+                   fs::file_size(cache) > 80, "缓存文件已写入条目");
+        lib3.clearCache();
+        CHECK_EQ(lib3.getVideos().size(), (size_t)0, "清空后内存里没有条目");
+        // **关键：重新 load() 模拟重启。** 若 clearCache 没落盘，
+        // 旧缓存会被读回来 —— 修复前正是 1。
+        lib3.load();
+        CHECK_EQ(lib3.getVideos().size(), (size_t)0,
+                 "重启（重新 load）后缓存里也没有条目");
+    }
+
     TEST_END();
-    std::system("rm -rf /tmp/muvik_test_media");
+    std::system("rm -rf /tmp/muvik_test_media /tmp/muvik_test_media2");
     return TEST_SUMMARY();
 }

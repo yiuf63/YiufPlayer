@@ -3775,6 +3775,104 @@ def check_search(tmpdir, media):
     record("search", "结果与空结果明显不同", d_ac > 2.0, f"{d_ac:.2f}")
 
 
+def check_clear_cache(tmpdir, media):
+    """设置页「清空扫描缓存」必须真的清掉并**落盘**。
+
+    第 248 轮实测发现：`MediaLibrary::clearCache()` 只清了内存
+    `items_` / `signatures_`，**没写回 `library_cache.dat`**。
+    用户点「清空扫描缓存」后不触发扫描、直接退出，下次启动 `load()`
+    会把旧缓存原样读回来 —— 清空等于没清（实测 1 → 0 → 重启后 1）。
+
+    判据全在磁盘上：清空前 `library_cache.dat` 有条目 → 清空后
+    文件里没有条目（且 `libraries.dat` 里的文件夹配置仍在，
+    「不清除文件夹」不能变成清空媒体库）。
+    """
+    section("清空扫描缓存")
+    if not media or "series_dir" not in media:
+        record("清空缓存", "有测试素材", SKIP, "缺少测试媒体")
+        return
+
+    import shutil as _sh
+    cfg = Path(tmpdir) / "cfg_clearcache"
+    app_cfg = cfg / "yiufplayer"
+    app_cfg.mkdir(parents=True, exist_ok=True)
+    med_dir = Path(tmpdir) / "clearcache_media"
+    med_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("Alpha.2020.mp4", "Beta.2021.mp4"):
+        dst = med_dir / name
+        if not dst.exists():
+            _sh.copy2(str(media["color"]), str(dst))
+    (app_cfg / "libraries.dat").write_text(
+        f"{med_dir}|清缓存测试|1|1700000000|\n", encoding="utf-8")
+
+    # 第 1 次：启动扫描，写入缓存
+    rc1, log1 = run_player({
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "cc1.ppm"),
+        "MUVIK_FRAMEGRAB_AT_MS": "3500",
+    }, timeout=45)
+    cache_file = app_cfg / "library_cache.dat"
+    if not cache_file.exists():
+        record("清空缓存", "扫描后有缓存文件", False, "library_cache.dat 不存在")
+        return
+    rows_before = [ln for ln in cache_file.read_text(
+        encoding="utf-8", errors="ignore").splitlines()
+        if ln and not ln.startswith("#")]
+    record("清空缓存", "扫描后有缓存条目", len(rows_before) >= 2,
+           f"{len(rows_before)} 条")
+
+    # 第 2 次：用设置页入口清空（模拟用户点「清空扫描缓存」）。
+    #
+    # `MUVIK_CLEAR_CACHE=1` 会走与设置页单元格**同一个**处理函数
+    # （见 file_browser_activity.cpp 里的钩子），且清空后立刻退出而不扫描。
+    rc2, log2 = run_player({
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_CLEAR_CACHE": "1",
+        "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "cc2.ppm"),
+        "MUVIK_FRAMEGRAB_AT_MS": "2500",
+    }, timeout=45)
+    rows_after = [ln for ln in cache_file.read_text(
+        encoding="utf-8", errors="ignore").splitlines()
+        if ln and not ln.startswith("#")]
+    record("清空缓存", "清空后缓存文件里没有条目", len(rows_after) == 0,
+           f"清空前 {len(rows_before)} 条 → 清空后 {len(rows_after)} 条")
+    # 文件夹配置不能被删掉（「不清除文件夹」是使用指南的承诺）
+    libs = app_cfg / "libraries.dat"
+    lib_text = libs.read_text(encoding="utf-8", errors="ignore") if libs.exists() else ""
+    record("清空缓存", "清空缓存不清除文件夹",
+           str(med_dir) in lib_text, "libraries.dat 仍含该目录"
+           if str(med_dir) in lib_text else "文件夹配置被一起删了")
+
+    # 第 3 次：重启 —— 体现使用指南承诺的「下次扫描重新读」。
+    #
+    # **不要断言「重启后缓存仍为空」。**
+    #
+    # 实测（第 248 轮）：四个 Tab 的内容视图在 `addTab` 时就全部创建了，
+    # 所以即使 `MUVIK_START_TAB=3`，`createLibraryView()` 照样执行；
+    # 它看到 `items_` 为空会立刻 `startLibraryScan()` 重新扫 ——
+    # 这是设计好的「下次扫描重新读」，不是缓存没清掉。
+    # 第一版断言「重启后 0 条」就因此稳定误报（实际重启后 2 条）。
+    #
+    # 正确判据：重启后应当**重新扫描并恢复条目**（清空缓存不会让库
+    # 永久变空），且日志里出现扫描记录。
+    rc3, log3 = run_player({
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_START_TAB": "3",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "cc3.ppm"),
+        "MUVIK_FRAMEGRAB_AT_MS": "3500",
+    }, timeout=45)
+    rows_restart = [ln for ln in cache_file.read_text(
+        encoding="utf-8", errors="ignore").splitlines()
+        if ln and not ln.startswith("#")]
+    rescan = "扫描中 " in log3
+    record("清空缓存", "重启后自动重新扫描并恢复条目（下次扫描重新读）",
+           rescan and len(rows_restart) >= 2,
+           f"重新扫描={rescan} 恢复 {len(rows_restart)} 条")
+
+
 def check_font_scale(tmpdir, media):
     """界面字号档位必须真的改变渲染结果。
 
@@ -5681,6 +5779,7 @@ CHECKS = {
     "functional": check_functional,
     "search": check_search,
     "font_scale": check_font_scale,
+    "clear_cache": check_clear_cache,
     "consistency": check_ui_consistency,
     "asan": check_asan,
     "soak": check_soak,

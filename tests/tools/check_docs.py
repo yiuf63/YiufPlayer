@@ -2913,6 +2913,34 @@ def main():
     check("默认硬解用 auto-safe",
           '"hwdec", "auto-safe"' in _mp_nc, "")
 
+    # ── 清空扫描缓存必须落盘 ────────────────────────────────
+    #
+    # 实测缺陷（第 248 轮）：`clearCache()` 只清内存，不写回
+    # `library_cache.dat`。用户点「清空扫描缓存」后直接退出，下次启动
+    # 旧缓存被读回来（实测 1 → 0 → 重启后 1）。使用指南承诺
+    # 「不清文件夹，只丢弃缓存；下次扫描重新读」。
+    print("\n── 清空扫描缓存 ──")
+    _ml = (ROOT / "src" / "model" / "media_library.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    _m_cc = re.search(
+        r"void MediaLibrary::clearCache\(\) \{(.*?)\n\}", _ml, re.S)
+    _cc_body = _m_cc.group(1) if _m_cc else ""
+    _cc_nc = "\n".join(ln for ln in _cc_body.splitlines()
+                       if not ln.lstrip().startswith("//"))
+    check("clearCache() 会写回 library_cache.dat", "save();" in _cc_nc,
+          "" if "save();" in _cc_nc
+          else "只清内存（重启后旧缓存会读回来）")
+    check("clearCache() 不在持锁时调 save()（会自死锁）",
+          _cc_body.find("lock_guard") < _cc_body.find("save();") or
+          "lock_guard" not in _cc_body,
+          "" if (_cc_body.find("lock_guard") < _cc_body.find("save();")
+                 or "lock_guard" not in _cc_body)
+          else "持锁调用 save() → 自死锁")
+    check("设置页清空缓存走 clearScanCache() 共用路径",
+          "clearScanCache();" in (ROOT / "src" / "activity"
+                                  / "file_browser_activity.cpp").read_text(
+                                      encoding="utf-8", errors="ignore"), "")
+
     print("\n── 测试钩子被引用 ──")
     vu_raw = (ROOT / "tests" / "tools" / "verify_ui.py").read_text(
         encoding="utf-8", errors="ignore")

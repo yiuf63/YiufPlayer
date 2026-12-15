@@ -277,9 +277,21 @@ std::vector<MediaLibrary::Group> MediaLibrary::getGroups() const {
 // ---------------- 扫描 ----------------
 
 void MediaLibrary::clearCache() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    items_.clear();
-    signatures_.clear();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        items_.clear();
+        signatures_.clear();
+    }
+    // **必须落盘。**
+    //
+    // 实测缺陷（第 248 轮）：`clearCache()` 只清内存，没写回
+    // `library_cache.dat`。用户点「清空扫描缓存」后如果不触发一次扫描
+    // 就退出，下次启动 `load()` 会把旧缓存原样读回来 —— 删除失效。
+    // 实测：清空后重启，视频条目又回来了（1 → 0 → 1）。
+    //
+    // 注意必须先释放锁再调 save()：save() 内部自己加锁，
+    // 持锁调用会自死锁（见 AGENTS.md 陷阱 21）。
+    save();
 }
 
 void MediaLibrary::scanFolder(const MediaLibraryFolder& folder,
