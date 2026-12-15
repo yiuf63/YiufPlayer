@@ -18,6 +18,7 @@
 #include "ui/design.hpp"
 #include "ui/icons.hpp"
 #include "view/media_thumb.hpp"
+#include "utils/resume_labels.hpp"
 #include "utils/scanner.hpp"
 
 namespace muvik {
@@ -26,29 +27,6 @@ namespace {
 
 // 焦点过渡时长，与 MediaCell 一致（120ms）。
 constexpr float kFocusMs = 120.0f;
-
-std::string episodeLabel(const ResumeHeroSpec& s) {
-    // 真实季集号优先。缺集时（S01E05 + S01E08）用下标会写成「第 2 集」，
-    // 用户会以为文件放错了 —— 见交接文档 01-findings.md。
-    if (s.episode > 0) {
-        if (s.season > 0)
-            return i18n::tr("resume.season_prefix", i18n::tr("resume.ep_prefix", "第 ")) + std::to_string(s.season) + i18n::tr("resume.season_mid", " 季 第 ") +
-                   std::to_string(s.episode) + i18n::tr("resume.ep_suffix", " 集");
-        return i18n::tr("resume.season_prefix", i18n::tr("resume.ep_prefix", "第 ")) + std::to_string(s.episode) + i18n::tr("resume.ep_suffix", " 集");
-    }
-    return {};
-}
-
-std::string timeLabel(int64_t sec) {
-    if (sec <= 0) return "00:00";
-    const int64_t h = sec / 3600;
-    const int64_t m = (sec % 3600) / 60;
-    const int64_t s = sec % 60;
-    char buf[32];
-    if (h > 0) std::snprintf(buf, sizeof(buf), "%" PRId64 ":%02" PRId64 ":%02" PRId64, h, m, s);
-    else       std::snprintf(buf, sizeof(buf), "%02" PRId64 ":%02" PRId64, m, s);
-    return buf;
-}
 
 } // namespace
 
@@ -176,12 +154,12 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         // 时间条放在左上：设计稿里它是 eyebrow（小号、弱化）
         std::string eyebrow;
-        const std::string ep = episodeLabel(spec_);
+        const std::string ep = resumeEpisodeLabel(spec_.season, spec_.episode);
         if (!ep.empty()) eyebrow = ep;
         if (spec_.can_resume && spec_.duration > 0) {
             if (!eyebrow.empty()) eyebrow += " · ";
             const int64_t remain = spec_.duration - spec_.position;
-            eyebrow += i18n::tr("resume.remaining", "还剩 ") + timeLabel(remain > 0 ? remain : 0);
+            eyebrow += i18n::tr("resume.remaining", "还剩 ") + resumeTimeLabel(remain > 0 ? remain : 0);
         }
 
         const float ratio = (spec_.duration > 0)
@@ -329,11 +307,11 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                         ui::Weight::Strong);
 
         std::string sub;
-        const std::string ep = episodeLabel(spec_);
+        const std::string ep = resumeEpisodeLabel(spec_.season, spec_.episode);
         if (!ep.empty()) sub += ep;
         if (spec_.can_resume) {
             if (!sub.empty()) sub += " · ";
-            sub += i18n::tr("resume.watched", "已看 ") + timeLabel(spec_.position) + " / " + timeLabel(spec_.duration);
+            sub += i18n::tr("resume.watched", "已看 ") + resumeTimeLabel(spec_.position) + " / " + resumeTimeLabel(spec_.duration);
         } else {
             if (!sub.empty()) sub += " · ";
             sub += i18n::tr("resume.from_start", "从头播放");
