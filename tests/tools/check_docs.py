@@ -2409,6 +2409,44 @@ def main():
               "" if right_method
               else "文档没说明如何核实「未生成 AVX2 指令」")
 
+    # ── 文档里的 theme.json 示例必须真能解析 ────────────────
+    #
+    # 实测（第 203 轮）：`使用指南` 之前写「字段见 resources/themes/ 里的示例」，
+    # 而那个目录**根本不存在** —— 用户按文档去找会扑空。
+    # 现在文档里直接给出示例，那就得保证：JSON 合法 + 字段名是代码认的。
+    #
+    # 代码里 palette 的字段见 muvik_theme.cpp 的 parseThemeJson。
+    print("\n── 主题示例 ──")
+    ug = ROOT / "docs" / "使用指南.md"
+    theme_src = ROOT / "src" / "theme" / "muvik_theme.cpp"
+    if ug.exists() and theme_src.exists():
+        ugt = ug.read_text(encoding="utf-8", errors="ignore")
+        tt = theme_src.read_text(encoding="utf-8", errors="ignore")
+        m_json = re.search(r"### 自定义主题（theme\.json）[\s\S]*?```json\n([\s\S]*?)```",
+                           ugt)
+        if m_json:
+            raw = m_json.group(1)
+            try:
+                import json as _json_mod
+                parsed = _json_mod.loads(raw)
+                check("主题示例 JSON 可解析", True, "")
+            except Exception as _e:       # noqa: BLE001
+                check("主题示例 JSON 可解析", False, str(_e))
+                parsed = None
+            if parsed is not None:
+                # 示例里出现的 palette 字段，代码必须认识
+                pal = parsed.get("palette", {})
+                unknown = [k for k in pal if f'"{k}"' not in tt]
+                check("主题示例字段都是代码支持的", not unknown,
+                      f"文档写了不存在的字段：{unknown}" if unknown else
+                      f"{len(pal)} 个字段均支持")
+        else:
+            check("文档包含主题 JSON 示例", False, "找不到 theme.json 示例块")
+        # 不再指向不存在的目录
+        bad_ref = "resources/themes/" in ugt
+        check("主题文档不指向不存在的目录", not bad_ref,
+              "仍写着 resources/themes/（该目录不存在）" if bad_ref else "")
+
     # ── 门户二维码必须带访问令牌 ────────────────────────────
     #
     # 实测（第 202 轮）：`getPortalUrlWithToken()` 定义了**从未被调用**，
