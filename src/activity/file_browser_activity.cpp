@@ -755,6 +755,20 @@ brls::View* FileBrowserActivity::createContentView() {
                     // 版本号是 Store 审核要核对的内容，此前从未被检查过
                     //（第 216 轮）。
                     this->showAboutDialog();
+                } else if (kind == "theme" || kind == "language" ||
+                           kind == "fps" || kind == "keymap" ||
+                           kind == "scraper") {
+                    // 设置页的四个选择对话框（主题 / 语言 / 帧率 / 按键图标）
+                    // 与「默认刮削源」。它们是设置页最常点的入口，
+                    // 此前从未被打开过（第 225 轮）：
+                    // `showSelectionDialog` 是一条独立的对话框构建路径，
+                    // 选项为空、焦点没落上、底部按钮被挤出都可能发生。
+                    // 传 nullptr 作为 row：只验证对话框本身能渲染。
+                    if (kind == "theme") this->showThemeDialog(nullptr);
+                    else if (kind == "language") this->showLanguageDialog(nullptr);
+                    else if (kind == "fps") this->showFpsLimitDialog(nullptr);
+                    else if (kind == "keymap") this->showKeymapDialog(nullptr);
+                    else this->showDefaultScraperDialog();
                 } else {
                     brls::Logger::warning("未知的 MUVIK_OPEN_DIALOG: {}", kind);
                 }

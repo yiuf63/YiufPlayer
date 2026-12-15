@@ -2745,6 +2745,40 @@ def check_dialog(tmpdir, media):
     else:
         record("对话框", "「关于」对话框能打开且盖在设置页上", False, "抓帧失败")
 
+    # ── 设置页的四个选择对话框 + 默认刮削源 ──
+    #
+    # 主题 / 语言 / 帧率 / 按键图标 / 默认刮削源 —— 设置页最常点的入口，
+    # 走 `showSelectionDialog` 这条独立构建路径（选项、选中态、图标、
+    # 底部按钮）。此前从未被打开过（第 225 轮）：选项为空、焦点没落上、
+    # 按钮被挤出都在这里发生。
+    for kind, label in (("theme", "选择主题"),
+                        ("language", "选择语言"),
+                        ("fps", "选择帧率"),
+                        ("keymap", "选择按键图标风格"),
+                        ("scraper", "选择默认刮削源")):
+        rc_d, _, f_d = grab(
+            tmpdir, f"dlg_set_{kind}",
+            {"MUVIK_START_TAB": "3",
+             "MUVIK_OPEN_DIALOG": kind,
+             "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+        if not f_d:
+            record("对话框", f"设置页「{label}」对话框能打开", False, "抓帧失败")
+            continue
+        img_d = load_ppm(f_d[0])
+        a_on, _ = edge_center(img_d)
+        # 用「设置页无对话框」那一帧（ab_off）做基线
+        if ab_off:
+            base_set = load_ppm(ab_off[0])
+            cd = center_diff(base_set, img_d)
+            b_on, _ = edge_center(base_set)
+            record("对话框", f"设置页「{label}」对话框能打开",
+                   a_on < b_on * 0.85 and cd > 5.0,
+                   f"边缘 {b_on:.1f}→{a_on:.1f}，中心差异 {cd:.1f}")
+        else:
+            record("对话框", f"设置页「{label}」对话框能打开",
+                   float(img_d.std()) > 8.0,
+                   f"std={float(img_d.std()):.1f}")
+
 
 def check_search(tmpdir, media):
     """搜索必须同时命中「刮削标题」和「原文件名」。
