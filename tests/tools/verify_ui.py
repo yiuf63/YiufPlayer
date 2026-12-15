@@ -2968,6 +2968,42 @@ def check_input_and_font(tmpdir, media):
            "A 键图标: [Enter]" in log,
            "Enter" if "A 键图标: [Enter]" in log else "仍是手柄字形")
 
+    # ── 2.1 按键提示图标风格（Xbox / PlayStation / Switch）──
+    #
+    # `test_keymap.cpp` 有单测（解析、字体路径、持久化），但「启动时真的
+    # 切到那个字体文件」是端到端的 —— 单测跑的是纯函数。
+    # 此前没有检查（第 219 轮）。
+    for style, font in (("ps", "keymap_ps.ttf"),
+                        ("switch", "switch_icons.ttf"),
+                        ("xbox", "keymap_xbox.ttf")):
+        rc_k, log_k, _ = grab(
+            tmpdir, f"keymap_{style}",
+            {"MUVIK_KEYMAP": style,
+             "MUVIK_FRAMEGRAB_START": "200"}, start=200)
+        rec = re.search(r"Keymap: 初始化按键提示字体为: (\S+)", log_k)
+        record("输入", f"按键图标风格 {style} 加载对应字体",
+               bool(rec) and font in rec.group(1),
+               rec.group(1).split("/")[-1] if rec else "日志里没有 Keymap 行")
+
+    # ── 2.2 手柄确认键布局（Xbox / Switch）──
+    #
+    # 启动时按 `MUVIK_SWAP_AB` 选布局，日志会写「初始化手柄键位为:
+    # Switch (B确认)」或「Xbox (A确认)」。此前没有检查（第 219 轮）。
+    rc_w, log_w, _ = grab(tmpdir, "swap_ab_on",
+                          {"MUVIK_SWAP_AB": "1",
+                           "MUVIK_FRAMEGRAB_START": "200"}, start=200)
+    record("输入", "Switch 布局被识别并应用",
+           "初始化手柄键位为: Switch" in log_w,
+           next((ln.strip() for ln in log_w.splitlines()
+                 if "初始化手柄键位" in ln), "日志里没有键位初始化行"))
+    rc_w0, log_w0, _ = grab(tmpdir, "swap_ab_off",
+                            {"MUVIK_SWAP_AB": "0",
+                             "MUVIK_FRAMEGRAB_START": "200"}, start=200)
+    record("输入", "Xbox 布局被识别并应用",
+           "初始化手柄键位为: Xbox" in log_w0,
+           next((ln.strip() for ln in log_w0.splitlines()
+                 if "初始化手柄键位" in ln), "日志里没有键位初始化行"))
+
     # ── 2.4 外挂字幕与多音轨 ──
     # 用户明确问过「支持字幕文件和音轨选取吗」。这两项此前没有自动检查。
     ext = media.get("external_subs") if media else None
