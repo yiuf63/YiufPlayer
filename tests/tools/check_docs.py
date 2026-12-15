@@ -395,6 +395,58 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_packaging_mode_docs():
+    """LINUX-BUILD 里写的打包默认模式必须与脚本一致。
+
+    实测（第 175 轮）：`docs/LINUX-BUILD.md` 有一整节写「默认**关闭**
+    视频缩略图（`THUMBNAILS=OFF`），因为容器 FFmpeg soname 与 SteamOS
+    不同会启动失败」，还教用户 `MODE=full` 才有缩略图。
+
+    而 `package-steamos.sh` 第 28 行是 `MODE="${MODE:-full}"` ——
+    **默认就是 full**，并且整套 libav* 随包自带（`dist/*/lib` 实测 12 个）。
+    文档把结论说反了。
+
+    这类「默认值」声明很容易过期：脚本改一行，文档没人回头改。
+
+    判据：脚本默认 full → 文档不得出现「默认关闭/默认用 THUMBNAILS=OFF」
+    之类的说法，且要提到 `MODE=full` 是默认。
+    """
+    ps = ROOT / "scripts" / "package-steamos.sh"
+    if not ps.exists():
+        return
+    pst = ps.read_text(encoding="utf-8", errors="ignore")
+    m_def = re.search(r'MODE="\$\{MODE:-([a-z]+)\}', pst)
+    default_mode = m_def.group(1) if m_def else "?"
+    doc = ROOT / "docs" / "LINUX-BUILD.md"
+    if not doc.exists():
+        return
+    dt = doc.read_text(encoding="utf-8", errors="ignore")
+    if default_mode == "full":
+        # **先剔掉「更正说明」再查。**
+        #
+        # 第一版直接扫全文，把我自己写的
+        # 「本节此前写的是『默认关闭缩略图』」也抓出来了 —— 那是说明，
+        # 不是现行声明。凡以 `>` 开头的引用块都是注释性质的更正/引文。
+        live = "\n".join(ln for ln in dt.splitlines()
+                         if not ln.lstrip().startswith(">"))
+        wrong = re.search(r"默认[^\n]{0,10}(关闭|用 `?THUMBNAILS=OFF)", live)
+        check("LINUX-BUILD 没把默认缩略图说反",
+              not wrong,
+              f"仍写：{wrong.group(0)}" if wrong else "一致（默认 full）")
+        # 且要出现「默认 full」或「默认开启」
+        says_default = ("默认 full" in dt or "默认开启" in dt
+                        or "MODE=full（**默认**）" in dt)
+        check("LINUX-BUILD 说明了默认是 full", says_default,
+              "" if says_default else "找不到「默认 full / 默认开启」的说明")
+
+    # 文档里的构建目录必须与默认模式对应（full → build-linux）
+    if default_mode == "full":
+        stale_dir = "build-steamos/yiufplayer" in dt
+        check("LINUX-BUILD 的构建目录与默认模式一致", not stale_dir,
+              "" if not stale_dir
+              else "仍写 build-steamos/（默认 full 用 build-linux/）")
+
+
 def check_readme_bilingual_consistency():
     """中英文 README 里的关键数字必须一致。
 
@@ -941,6 +993,7 @@ def main():
     check_steam_launch_evidence_distinction()
     check_soft_keyboard_call_count()
     check_readme_bilingual_consistency()
+    check_packaging_mode_docs()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

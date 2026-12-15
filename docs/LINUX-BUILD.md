@@ -56,29 +56,33 @@ sudo steamos-readonly enable
 包里带 `yiufplayer` + `resources/` + `run.sh` + `add_to_steam.py` + 说明。
 拷到 Deck 解压后 `./run.sh` 即可。
 
-### 关键取舍：默认关闭视频缩略图
+### 视频缩略图：**默认开启**（第 175 轮更正）
 
-**这是让产物能在 SteamOS 上跑起来的关键。**
+> 本节此前写的是「默认关闭缩略图，因为容器链接的 FFmpeg soname 与
+> SteamOS 不同，会启动失败」。**那已经过时了** ——
+> `package-steamos.sh` 现在的默认是 `MODE=full`（带缩略图），
+> 也不再依赖系统 FFmpeg：整套 libav* 都随包自带。
 
-构建容器是 Debian bookworm，它链接的是 `libavcodec.so.59 / libavutil.so.57`
-（FFmpeg 5.1）。SteamOS 是 Arch，FFmpeg 版本更高、**soname 不同**。
-如果产物直接依赖这些库，拷到 Deck 上会直接报：
+当前状态（`package-steamos.sh` 第 28 行）：
 
-```
-error while loading shared libraries: libavcodec.so.59
-```
+    MODE="${MODE:-full}"     # 默认 full = 有视频缩略图
 
-所以 `package-steamos.sh` 默认用 `THUMBNAILS=OFF` 构建，产物的 `NEEDED`
-表里就没有 `libav*`（只剩 libmpv / libcurl / libdbus / libc 等），
-跨发行版稳定。代价是媒体库网格显示占位画面而不是视频截图。
+| 模式 | 缩略图 | 构建目录 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `full`（**默认**） | 有 | `build-linux/` | 随包自带 12 个 libav* 库，不依赖 SteamOS 的 FFmpeg |
+| `thin` | 无 | `build-steamos/` | 仅作兜底（例如库收集失败时） |
 
-需要缩略图时（例如只在你自己的 Ubuntu 桌面上分发）：
+实测 `dist/yiufplayer-steamos-*/lib/` 里有 12 个 `libav*` 库，
+所以「soname 不匹配」这个顾虑已经不成立 —— 包内的库优先于系统库
+（`run.sh` 里 `LD_LIBRARY_PATH` 指向包内）。
+
+需要不带缩略图的版本时：
 
 ```bash
-MODE=full ./scripts/package-steamos.sh    # 保留 FFmpeg 链接
+MODE=thin ./scripts/package-steamos.sh
 ```
 
-> 判断标准：`objdump -p yiufplayer | grep NEEDED` 里**直接列出**的
+> 判断标准仍然成立：`objdump -p yiufplayer | grep NEEDED` 里**直接列出**的
 > `libav*` 才致命。`ldd` 展开后看到的那些是由 `libmpv.so` 自己带进来的
 > 传递依赖，不受影响 —— 这两个概念别混。
 
@@ -135,16 +139,16 @@ MUVIK_WINDOW=1280x800 ./build-linux/muvik
 ```bash
 # 1) 有没有未定义符号（链接是否完整）
 docker run --rm -v "$PWD:/src" -w /src muvik-linux \
-  bash -c 'ldd -r build-steamos/yiufplayer 2>&1 | grep -c "undefined symbol"'
+  bash -c 'ldd -r build-linux/yiufplayer 2>&1 | grep -c "undefined symbol"'
 # 期望 0
 
 # 2) 直接依赖哪些库（跨发行版兼容性看这个）
 docker run --rm -v "$PWD:/src" -w /src muvik-linux \
-  bash -c 'objdump -p build-steamos/yiufplayer | grep NEEDED'
+  bash -c 'objdump -p build-linux/yiufplayer | grep NEEDED'
 
 # 3) 需要的最高 glibc 版本（SteamOS 3.x 是 2.38+，一般够）
 docker run --rm -v "$PWD:/src" -w /src muvik-linux \
-  bash -c 'objdump -T build-steamos/yiufplayer | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1'
+  bash -c 'objdump -T build-linux/yiufplayer | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1'
 ```
 
 **容器里跑不起来界面**：macOS arm64 跑 amd64 容器走 QEMU，Xvfb 的 GLX
