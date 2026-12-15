@@ -2562,6 +2562,67 @@ def main():
           "" if (has_auto and "跟随系统" in ug_st) else
           "代码或文档缺 auto 语言选项")
 
+    # ── 控制器文档里的按键映射必须与代码一致 ─────────────────
+    #
+    # 实测（第 222 轮）：`STEAM-CONTROLLER.md` 的「播放按键映射」表里
+    #   · LB/RB 写「与方向键步长一致」→ 实际 15 秒（方向键 10 秒）
+    #   · LSB 画面比例写 `默认 → 16:9 → 4:3 → 2.35:1 → 拉伸`
+    #     → 实际 `原始自适应 → 16:10 满屏 → 16:9 → 4:3 → 裁切铺满`
+    #     （代码里根本没有 2.35:1）
+    # 这份文档是给审核对照「Full Controller Support」用的，映错比不写更糟。
+    print("\n── 控制器文档映射 ──")
+    sc = ROOT / "docs" / "STEAM-CONTROLLER.md"
+    if sc.exists():
+        sct = sc.read_text(encoding="utf-8", errors="ignore")
+        # ① LB/RB 必须是 15 秒，不能写「与方向键步长一致」
+        check("控制器文档 LB/RB 步长与代码一致（15 秒）",
+              "与方向键步长一致" not in sct and "15 秒" in sct,
+              "" if ("与方向键步长一致" not in sct and "15 秒" in sct)
+              else "写「与方向键步长一致」，但 LB/RB 是 15 秒、方向键 10 秒")
+        # ② 画面比例档位必须与 mpv_player.cpp 的 setAspectRatio 一致
+        mp = (ROOT / "src" / "view" / "mpv_player.cpp").read_text(
+            encoding="utf-8", errors="ignore")
+        # 代码里的 5 个 prompt 文案
+        code_aspects = re.findall(
+            r'player\.aspect_(?:auto|deck|169|43|fill)", "([^"]+)"', mp)
+        # 文档里 LSB 那一行的序列
+        m_as = re.search(r"\| \*\*LSB[^|]*\|[^|]*\|([^\n]+)", sct)
+        if m_as and code_aspects:
+            # 代码的 prompt 带「画面比例: 」前缀，且每档后面跟着说明性后缀
+            #（「16:9 标准宽屏」「4:3 复古动画/电视」）。文档表格里写的是
+            # 短标签 —— 所以只比较**档位标识**（去掉说明后缀）。
+            # 实测第一版直接拿全串比，把写对的文档判成失败。
+            cores = []
+            for a in code_aspects:
+                c = a.replace("画面比例: ", "").replace(" (Steam Deck 专用)", "")
+                # 取第一个空白或「 标准」「 复古」等说明词之前的部分
+                c = c.split(" ")[0]
+                cores.append(c)
+            # 代码里最后一档的 HUD 文案是「裁切铺满全屏」，文档短标签写作
+            # 「裁切铺满」—— 只要标识词「裁切铺满」在就算一致。
+            for c in cores:
+                key = "裁切铺满" if c == "裁切铺满全屏" else c
+                check(f"控制器文档比例档位含「{key}」", key in m_as.group(1),
+                      "" if key in m_as.group(1) else
+                      f"LSB 行没写「{key}」（代码有）")
+            check("控制器文档不存在代码里没有的比例档位 2.35:1",
+                  "2.35" not in m_as.group(1),
+                  "写了 2.35:1，但 5 个档位里没有它")
+        else:
+            check("控制器文档有 LSB 比例行", False, "找不到 LSB 行")
+
+        # ③ 审核自检清单：能自动验的才可打 [x]；「大屏启动」「Steam 大屏」
+        #    等纯实机项不得打 [x]（第 222 轮：此前整份清单全打 [x]）
+        real_only = [ln for ln in sct.splitlines()
+                     if ln.strip().startswith("- [x]")
+                     and ("大屏" in ln or "Big Picture" in ln or "实机" in ln)]
+        check("审核自检清单不把纯实机项标成已完成", not real_only,
+              real_only[0][:50] if real_only else "")
+        # 清单里必须有「必须实机确认」的未勾选项
+        check("审核自检清单保留了未完成的实机项",
+              "- [ ]" in sct and "必须实机确认" in sct,
+              "全部 [x] = 自评成既成事实")
+
     # ── 播放列表里的增强功能必须写进使用指南 ────────────────
     #
     # 播放列表对话框里有三行功能（A-B 循环 / 睡眠定时 / 字幕样式），
