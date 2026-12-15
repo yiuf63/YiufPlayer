@@ -3472,6 +3472,31 @@ def check_speed_audio(tmpdir, media):
                f"{len(hits)} 次切换全部 yes" if not bad
                else f"有 {len(bad)} 次不是 yes：{bad[:2]}")
 
+    # ── 画面比例：L3 切一次，mpv 属性必须跟着变 ──
+    #
+    # 这一项和上面的倍速一起由冒烟测试触发（smoke 里按了 L3）。
+    # 5 个模式各设不同的 mpv 属性：
+    #   Auto        → video-aspect-override=-1,  panscan=0.0
+    #   Stretch16x10→ 1.6,  0.0
+    #   Fit16x9     → 1.777777, 0.0
+    #   Fit4x3      → 1.333333, 0.0
+    #   ZoomCrop    → -1, 1.0
+    # 写错一个，用户只会看到「切了没反应」。
+    # **此前没有任何检查**（第 215 轮）：setAspectRatio() 只调 showHUD，
+    # 没有日志，外部完全不可观测。
+    asp = _re.findall(r"\[ASPECT\] mode=(\d+) "
+                      r"video-aspect-override=([-0-9.]+) "
+                      r"panscan=([0-9.]+)", log)
+    record("倍速", "画面比例切换有可观测日志", bool(asp),
+           f"{len(asp)} 条" if asp else "日志里没有 [ASPECT] 行")
+    if asp:
+        mode, ar, ps = asp[0]
+        # smoke 按 L3 一次：Auto(0) → Stretch_16_10(1) → 1.6 / panscan 0
+        ok = (int(mode) == 1 and abs(float(ar) - 1.6) < 0.01
+              and abs(float(ps)) < 0.01)
+        record("倍速", "L3 后比例切到 16:10（mpv 属性正确）", ok,
+               f"mode={mode} aspect-override={ar} panscan={ps}")
+
 
 def check_player_extras(tmpdir, media):
     """A-B 循环 / 睡眠定时 / 字幕样式 / 字号持久化。

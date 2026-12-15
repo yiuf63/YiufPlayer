@@ -2595,6 +2595,19 @@ void MPVPlayerView::setAspectRatio(AspectRatioMode mode) {
             prompt = i18n::tr("player.aspect_fill", "画面比例: 裁切铺满全屏");
             break;
     }
+    // 可观测：把当前模式与实际下发的混流参数打出来，供自动化断言。
+    // 画面比例切换此前**没有日志也没有检查**（第 215 轮）：
+    // 5 个模式各设不同的 mpv 属性（video-aspect-override / panscan），
+    // 写错一个用户只会看到「切了没反应」。
+    {
+        char* ar = mpv_get_property_string(mpv_, "video-aspect-override");
+        char* ps = mpv_get_property_string(mpv_, "panscan");
+        brls::Logger::info("[ASPECT] mode={} video-aspect-override={} panscan={}",
+                           static_cast<int>(aspect_mode_),
+                           ar ? ar : "(null)", ps ? ps : "(null)");
+        if (ar) mpv_free(ar);
+        if (ps) mpv_free(ps);
+    }
     showHUD("aspect_ratio", prompt);
 }
 
