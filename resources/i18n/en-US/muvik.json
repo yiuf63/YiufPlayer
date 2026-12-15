@@ -442,7 +442,7 @@
     "loaded": "Loaded ",
     "loaded_section": "Loaded plugins · ",
     "empty": "No plugins loaded yet",
-    "sources_intro": "Three plugin sources: local install, Steam Workshop and DLC\\n",
+    "sources_intro": "Three plugin sources: local install, Steam Workshop and DLC\n",
     "cap_desc": "Provides video sources (WebDAV / Emby / Jellyfin) and scrapers",
     "kind_source": "Video source",
     "kind_scraper": "Scraper",

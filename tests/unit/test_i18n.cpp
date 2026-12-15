@@ -58,5 +58,34 @@ int main() {
     i18n::setLanguage("auto");
     CHECK_EQ(i18n::getLanguage(), "auto", "恢复为 auto");
 
+    // ── 换行必须是真换行，不是字面反斜杠 + n ──────────────
+    //
+    // 实测（第 234 轮）：中文「发现本地元数据」对话框显示字面的
+    // `\n\n`，英文正常换行。原因：zh-Hans/muvik.json 里写成了
+    // 双反斜杠（JSON 里是字面 `\` + `n`），24 个条目受影响。
+    // 这里直接断言运行期取到的字符串里含真换行、不含字面 `\n`。
+    {
+        i18n::setLanguage("zh-Hans");
+        const std::string lf = i18n::tr("scraper.local_found");
+        CHECK_TRUE(lf.find('\n') != std::string::npos,
+                   "scraper.local_found 含真换行");
+        CHECK_TRUE(lf.find("\\n") == std::string::npos,
+                   "scraper.local_found 不含字面反斜杠 n");
+        const std::string pf = i18n::tr("player.play_failed");
+        CHECK_TRUE(pf.find('\n') != std::string::npos
+                   and pf.find("\\n") == std::string::npos,
+                   "player.play_failed 也是真换行");
+        const std::string qr = i18n::tr("lib.qr_hint");
+        CHECK_TRUE(qr.find("\\n") == std::string::npos,
+                   "lib.qr_hint 不含字面反斜杠 n");
+
+        i18n::setLanguage("en-US");
+        const std::string en = i18n::tr("scraper.local_found");
+        CHECK_TRUE(en.find('\n') != std::string::npos
+                   and en.find("\\n") == std::string::npos,
+                   "英文 scraper.local_found 同样是真换行");
+        i18n::setLanguage("zh-Hans");
+    }
+
     return TEST_SUMMARY();
 }

@@ -2630,6 +2630,63 @@ def main():
     # 「27 个断言走 injectButton() 全链路」，而数字是从
     # `src/selftest/functional_smoke.cpp` 里 `check("...")` 数出来的 ——
     # 加断言/删断言时没人会回头改这两份文档。
+    # ── i18n 换行必须是真换行，不能是字面 `\n` ──────────────
+    #
+    # 实测（第 234 轮）：中文「发现本地元数据」对话框显示字面的 \n\n：
+    #   发现本地元数据：\n\n/tmp/.../Alpha.2020.nfo\n\n
+    # 英文界面正常换行。原因是 zh-Hans/muvik.json 里写成了双反斜杠
+    #（`\\n` = 字面反斜杠 + n），24 个条目受影响（播放失败 / 安装失败 /
+    # 网络存储 / 二维码提示 / 空态说明…），en-US 只有 1 处。
+    # JSON 的 `\n` 才是换行。这是**已交付给用户的中文界面缺陷**。
+    print("\n── i18n 换行 ──")
+    loc_root = ROOT / "resources" / "i18n"
+    bad_newlines = []
+    for jp in sorted(loc_root.glob("*/muvik.json")):
+        raw = jp.read_text(encoding="utf-8", errors="ignore")
+        n_literal = raw.count("\\\\n")
+        if n_literal:
+            bad_newlines.append(f"{jp.parent.name} {n_literal} 处")
+    check("翻译表里没有字面反斜杠 n（应为真换行）", not bad_newlines,
+          "；".join(bad_newlines) if bad_newlines else "全部为真换行")
+    # 反向确认：确实存在含换行的条目（否则上面那条恒真）
+    n_real = sum(
+        jp.read_text(encoding="utf-8", errors="ignore").count("\\n")
+        for jp in sorted(loc_root.glob("*/muvik.json")))
+    check("翻译表确有含换行的文案", n_real > 20, f"{n_real} 处真换行")
+
+    # ── 本地 NFO 元数据必须写进使用指南 ────────────────────
+    #
+    # 商店页文案承诺「先读本地 .nfo / 封面图（不联网）」，但使用指南
+    # 此前**一个字都没提**本地 NFO（第 234 轮）。用户按 X 弹出
+    # 「发现本地元数据」对话框时，文档里找不到任何解释。
+    # 另外文档里的图片命名必须与 `findLocalPoster/findLocalFanart` 一致
+    #（第一版写了 `cover.jpg`，代码里没有这个后备名）。
+    print("\n── 本地 NFO 元数据 ──")
+    ug_nfo = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    nfo_sec = re.search(r"### 本地元数据.*?(?=\n##|\Z)", ug_nfo, re.S)
+    check("使用指南有本地元数据小节", bool(nfo_sec), "")
+    if nfo_sec:
+        body = nfo_sec.group(0)
+        for kw in ("NFO", "不联网", "movie.nfo", "poster.jpg", "folder.jpg"):
+            check(f"本地元数据小节提到 {kw}", kw in body, "")
+    nfo_cpp = (ROOT / "src" / "model" / "nfo_parser.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    # 文档里写的每个图片后备名必须在代码里真的存在
+    for name in ("folder", "poster", "fanart", "backdrop"):
+        check(f"图片后备名 {name} 在代码中存在",
+              f'"{name}"' in nfo_cpp, "")
+    # 文档不该出现代码里没有的后备名
+    for absent in ("cover.jpg", "poster.png", "backdrop.png"):
+        if absent in ug_nfo:
+            check(f"文档未写不存在的图片名 {absent}", False, "")
+    # 商店描述承诺了本地 NFO，使用指南必须有，否则两边不一致
+    sd = ROOT / "docs" / "store-assets" / "store-description.md"
+    if sd.exists() and ".nfo" in sd.read_text(encoding="utf-8",
+                                               errors="ignore"):
+        check("商店页承诺的本地 NFO 在使用指南中有说明",
+              bool(nfo_sec), "商店描述写了本地 NFO，指南没写")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():

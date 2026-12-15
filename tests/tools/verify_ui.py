@@ -1147,6 +1147,162 @@ def check_now_playing(tmpdir, media):
            f"新增亮像素 {new_bright:.2f}%（基线被盖住），强差异 {diff40:.2f}%")
 
 
+def check_local_nfo(tmpdir, media):
+    """本地 NFO 刮削：对话框文案与「本地优先」链路。
+
+    第 234 轮发现：`scraper.local_found` 等 24 条中文文案在 JSON 里写成了
+    字面 `\n`（双反斜杠），中文界面弹出的「发现本地元数据」对话框把
+    `\n\n` 直接印在屏幕上。英文界面正常 —— 所以这是个**只看中文界面**
+    才看得见的缺陷，此前没有任何检查打开过这个对话框。
+
+    判据：
+      · 日志出现「自动刮削: <文件名>」（`MUVIK_AUTO_SCRAPE` 走真实路径）
+      · 对话框真的弹出（与无 NFO 的基线帧显著不同）
+      · **中文界面按真换行排布**：对话框内文字行至少有 4 段、
+        且最宽的「文字行」不能横跨到把 `\n\n` 当普通字符挤成一行
+        （字面 `\n` 会把两段连成一条长行，行数变少、行宽变大）
+      · 英文界面同样有对话框
+    """
+    section("本地 NFO 元数据")
+    import numpy as np
+    import subprocess as sp
+    if not media:
+        record("本地元数据", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+
+    # **必须用短路径。**
+    #
+    # 对话框会把 NFO 的绝对路径显示出来。临时目录
+    #（/var/folders/.../muvik_verify_xxxx/local_nfo_media/...）有 90+ 字符，
+    # 路径本身会折成 3 行 —— 于是「字面 \n 挤在一起」和「真换行分开」
+    # 两种排版在像素上几乎分不出来（实测纵向跨度 158 vs 180）。
+    # 换成 /tmp/yiuf_nfo_<pid>（约 20 字符）后：
+    #   真换行：文字行起点 275 / 355 / 433 → 跨度 158px
+    #   字面 \n：文字行起点 314 / 354 / 393 → 跨度  79px
+    d = Path(f"/tmp/yiuf_nfo_{os.getpid()}")
+    d.mkdir(parents=True, exist_ok=True)
+    vid = d / "Alpha.2020.mp4"
+    if not vid.exists():
+        sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+                "-i", "testsrc2=duration=20:size=640x360:rate=10",
+                "-c:v", "libx264", "-preset", "ultrafast",
+                "-pix_fmt", "yuv420p", str(vid)],
+               stdin=sp.DEVNULL, stdout=sp.DEVNULL,
+               stderr=sp.DEVNULL, timeout=60)
+    (d / "Alpha.2020.nfo").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<movie>\n"
+        "  <title>阿尔法测试片</title>\n"
+        "  <plot>这是一段本地 NFO 简介。</plot>\n"
+        "  <year>2020</year>\n"
+        "  <rating>7.5</rating>\n"
+        "  <runtime>95</runtime>\n"
+        "  <genre>科幻</genre>\n"
+        "</movie>\n", encoding="utf-8")
+    if not vid.exists():
+        record("本地元数据", "生成测试视频", False, "ffmpeg 未产出文件")
+        return
+
+    def run(tag, lang):
+        cfg = Path(tmpdir) / f"cfg_local_nfo_{tag}"
+        app = cfg / "yiufplayer"
+        app.mkdir(parents=True, exist_ok=True)
+        (app / "libraries.dat").write_text(
+            f"{d}|本地刮削测试|1|1700000000|\n", encoding="utf-8")
+        env = {
+            "XDG_CONFIG_HOME": str(cfg),
+            "MUVIK_AUTO_SCRAPE": str(vid),
+            "MUVIK_START_TAB": "0",
+            "MUVIK_WINDOW": "1280x800",
+            "MUVIK_FRAMEGRAB_AT_MS": "3500",
+        }
+        if lang:
+            env["MUVIK_LANG"] = lang
+        out = Path(tmpdir) / f"local_nfo_{tag}.ppm"
+        env["MUVIK_FRAMEGRAB"] = str(out)
+        rc, log = run_player(env, timeout=60)
+        return rc, log, out
+
+    rc_zh, log_zh, out_zh = run("zh", "zh-Hans")
+    record("本地元数据", "自动刮削走到本地 NFO 路径",
+           "自动刮削: Alpha.2020.mp4" in log_zh,
+           "日志有自动刮削行" if "自动刮削: Alpha.2020.mp4" in log_zh
+           else "没有触发")
+    if not out_zh.exists():
+        record("本地元数据", "对话框抓帧成功", False, "没有抓帧")
+        return
+    a_zh = load_ppm(str(out_zh))
+    g_zh = a_zh.mean(axis=2)
+
+    # 无 NFO 对照：直接打开同一视频（不触发刮削）
+    cfg_b = Path(tmpdir) / "cfg_local_nfo_base"
+    (cfg_b / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    (cfg_b / "yiufplayer" / "libraries.dat").write_text(
+        f"{d}|本地刮削测试|1|1700000000|\n", encoding="utf-8")
+    out_base = Path(tmpdir) / "local_nfo_base.ppm"
+    run_player({
+        "XDG_CONFIG_HOME": str(cfg_b),
+        "MUVIK_START_TAB": "0",
+        "MUVIK_WINDOW": "1280x800",
+        "MUVIK_FRAMEGRAB": str(out_base),
+        "MUVIK_FRAMEGRAB_AT_MS": "3500",
+    }, timeout=60)
+    if out_base.exists():
+        b = load_ppm(str(out_base))
+        diff = float(np.abs(a_zh.astype(float) - b.astype(float)).mean())
+        record("本地元数据", "对话框盖在媒体库上（与无 NFO 帧不同）",
+               diff > 3.0, f"平均差 {diff:.1f}")
+    else:
+        record("本地元数据", "对话框盖在媒体库上（与无 NFO 帧不同）",
+               False, "基线抓帧失败")
+
+    # ── 中文对话框必须按真换行排布 ──
+    #
+    # 字面 `\n` 会把「发现本地元数据：」与路径连成一条超长行，
+    # 亮文字行段数明显少于真换行（实测修前 5 段 / 修后 4 段 + 行宽分布不同）。
+    # 判据找「对话框内亮文字行段数」与「最长文字行宽度」：
+    # 修前最长行包含 `\n\n` 字面量 → 更宽；修后每段是独立短行。
+    # 把对话框正文区的文字行段找出来（排除底部按钮行）。
+    #
+    # 修前（字面 `\n`）：三行挤在 y=314/354/393，**行距 40px**；
+    # 修后（真换行）：三行在 y=275/355/433，**行距 80px**。
+    # 段数两版都是 3 —— 所以判据必须落在「纵向跨度」上，数段数没用
+    #（第一版写「≥4 段」两版都过，反向验证时才发现）。
+    g = g_zh
+    h, w = g.shape
+    box = g[int(h * 0.25):int(h * 0.72), int(w * 0.33):int(w * 0.67)]
+    row_on = (box > 150).sum(axis=1) > 8
+    seg_starts = []
+    prev = False
+    for i, v in enumerate(row_on):
+        if v and not prev:
+            seg_starts.append(i)
+        prev = v
+    # 最后一段是按钮行（「取消 / 使用本地元数据」），排除
+    text_starts = seg_starts[:-1] if len(seg_starts) > 1 else seg_starts
+    span = (text_starts[-1] - text_starts[0]) if len(text_starts) >= 2 else 0
+    record("本地元数据", "中文对话框按真换行排版（文字块纵向展开）",
+           len(text_starts) >= 3 and span >= 110,
+           f"{len(text_starts)} 段文字，纵向跨度 {span}px"
+           f"（真换行约 158px / 字面 \\n 约 79px）")
+
+    # 收尾：清理短路径测试目录
+    try:
+        shutil.rmtree(d, ignore_errors=True)
+    except Exception:
+        pass
+
+    # ── 英文界面同样有对话框 ──
+    rc_en, log_en, out_en = run("en", "en-US")
+    if out_en.exists():
+        a_en = load_ppm(str(out_en))
+        record("本地元数据", "英文界面也有本地元数据对话框",
+               float(np.abs(a_en.astype(float) - a_zh.astype(float)).mean()) > 1.5,
+               "中英画面不同")
+    else:
+        record("本地元数据", "英文界面也有本地元数据对话框", False, "抓帧失败")
+
+
 def check_series(tmpdir, media):
     """剧集详情页（`SeriesActivity`）能打开、列出分集、并显示续播进度。
 
@@ -4806,6 +4962,7 @@ CHECKS = {
     "sheet": check_sheet,
     "history": check_history,
     "series": check_series,
+    "local_nfo": check_local_nfo,
     "video": check_video,
     "k4": check_4k,
     "hdr": check_hdr,
