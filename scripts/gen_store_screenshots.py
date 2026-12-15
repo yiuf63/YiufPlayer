@@ -69,38 +69,52 @@ def main():
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # **配置目录要伪装成正常用户路径。**
+    # 临时根（下面会建假 HOME）
+    tmp_base = Path(tempfile.gettempdir()) / "yiufplayer_shots_home"
+    shutil.rmtree(tmp_base, ignore_errors=True)
+    tmp_base.mkdir(parents=True, exist_ok=True)
+
+    # **媒体库与配置放在一个「像真实用户」的固定位置**，不暴露用户名。
     #
-    # 用 mkdtemp 生成的是 /var/folders/.../shots_xxxx，这个路径会
-    # 直接显示在「插件管理」页的「本地插件目录」一行里 ——
-    # 商店截图里出现临时目录路径很不专业。
+    # 之前 tmp = tempfile.gettempdir()/yiufplayer_store_shots（macOS 下
+    # 是 /var/folders/7b/n7j41htd.../T/...）。截图上因此出现：
+    #   · 设置页：`…/yiufplayer_store_shots/ShowBreaker`
+    #   · 文件页：`/Users/yiuf/Movies`、`/Users/yiuf`（开发机用户名！）
+    # 商店截图里出现开发机路径 / 用户名既不专业，也泄露内部信息。
     #
-    # 用固定名字放在临时根下：既真实（像 ~/.config/yiufplayer），
-    # 又不暴露 mkdtemp 的随机串。每次运行先清理，保证可复现。
-    # **放在主目录下，模拟真实用户环境。**
-    #
-    # 之前用 tempfile.gettempdir()，结果插件页会把
-    # /var/folders/.../shots_xxx/config/yiufplayer/plugins 完整显示出来 ——
-    # 商店截图里出现这种路径很不专业，而且 abbreviateHome() 也缩不了
-    #（缩写只对主目录内的路径生效）。
-    #
-    # 用 ~/.cache/... 下的一层子目录：既是真实用户会有的位置，
-    # 路径又能被缩成 ~/.cache/...，看起来正常。
-    tmp = Path(tempfile.gettempdir()) / "yiufplayer_store_shots"
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-    cfg = tmp / "config" / "yiufplayer"
+    # 现在：把素材放在 `~/.cache/yiufplayer_store_shots`、配置在
+    # `~/.config/yiufplayer`（HOME 指向一个假的 `/home/deck`）。
+    # 这样：
+    #   · 路径被 `shortenForDisplay()` 缩成 `~/.cache/…`
+    #   · 文件页的 Movies/Music/Downloads/Home 显示为 `~/Movies` 等
+    #     （HOME 是 /home/deck，不再是 /Users/yiuf）
+    #   · 与 Steam Deck 真实环境一致
+    fake_home = tmp_base / "fakehome_deck"
+    cfg = fake_home / ".config" / "yiufplayer"
     cfg.mkdir(parents=True)
+    # **素材放 `~/Videos` 下，像真实用户的媒体目录** ——
+    # 这样设置页那两行显示的是 `~/Videos/ShowBreaker` / `~/Videos/Demos`
+    # （22 字符，shortenForDisplay 的 ~ 缩写直接生效），
+    # 而不是 `…/yiufplayer_store_shots/ShowBreaker` 这种被截断的临时路径。
+    # 之前用 `~/.cache/yiufplayer_store_shots`：路径 43 字符 > 42，
+    # 落进「只留末尾两段」的分支，截图里仍是 `…/yiufplayer_store_shots/…`。
+    tmp = fake_home / "Videos"
+    (tmp / "ShowBreaker").mkdir(parents=True, exist_ok=True)
+    (tmp / "Demos").mkdir(parents=True, exist_ok=True)
+    # 给假 HOME 造出常见的几个媒体目录，文件页的「电影/音乐/下载/主目录」
+    # 才有得显示（否则全是空路径、卡片不出现）。
+    for sub in ("Movies", "Music", "Downloads"):
+        (fake_home / sub).mkdir(parents=True, exist_ok=True)
     # 两个媒体库：一个放普通视频，一个放剧集目录。
     # 剧集必须单独一个库，否则剧集聚合条目会被普通视频淹没。
     # **顺序有意义**：CLICK_FIRST_VIDEO 点的是列表第一项。
     # 剧集库放前面，08 号截图才会落到剧集页而不是普通播放页。
     (cfg / "libraries.dat").write_text(
         f"{tmp}/ShowBreaker|剧集演示|1|1700000000|\n"
-        f"{tmp}/media|演示媒体|1|1700000000|\n",
+        f"{tmp}/Demos|演示媒体|1|1700000000|\n",
         encoding="utf-8")
 
-    media_dir = Path(args.media) if args.media else tmp / "media"
+    media_dir = Path(args.media) if args.media else tmp / "Demos"
 
     media_dir.mkdir(parents=True, exist_ok=True)
     if not any(media_dir.iterdir()):
@@ -152,6 +166,22 @@ def main():
         for f in src.iterdir():
             if f.is_file():
                 shutil.copy2(f, dst / f.name)
+
+    # **造一个「创意工坊订阅」目录**，让插件页显示「已检测到创意工坊」，
+    # 而不是「未检测到创意工坊目录（Steam AppID: 3290940）」。
+    #
+    # 之前截图 07 里那一行是错误/空状态：看起来像功能坏了，还把内部
+    # AppID 摆在了商店截图上（第 194 轮核对）。
+    # 真实用户装了工坊插件就会看到「已检测到创意工坊：~/...」，
+    # 这里造出同样的结构（Steam 客户端下载订阅后就是这个布局）。
+    ws_item = (fake_home / ".local" / "share" / "Steam" / "steamapps"
+               / "workshop" / "content" / "3290940" / "1234567890")
+    ws_item.mkdir(parents=True, exist_ok=True)
+    demo_src = ROOT / "examples" / "demo_js_plugin"
+    if demo_src.is_dir():
+        for f in demo_src.iterdir():
+            if f.is_file():
+                shutil.copy2(f, ws_item / f.name)
 
 
     # **预置播放历史。**
@@ -263,7 +293,8 @@ def main():
     made = []
     for name, extra, at_ms, extra_args in shots:
         ppm = tmp / f"{name}.ppm"
-        env = {"XDG_CONFIG_HOME": str(tmp / "config")}
+        env = {"XDG_CONFIG_HOME": str(cfg.parent),
+               "HOME": str(fake_home)}
         env.update(extra)
         env["MUVIK_FRAMEGRAB_AT_MS"] = str(at_ms)
         if extra_args == "media_file":

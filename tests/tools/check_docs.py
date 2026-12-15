@@ -2057,6 +2057,27 @@ def main():
               "" if uses_short
               else "设置页直接显示 f.path 完整路径（长路径会占满整行）")
 
+        # **文件页的存储源列表同样要缩写。**（第 194 轮从截图 02 发现）
+        #
+        # 这里此前显示 `/Users/yiuf/Movies`、`/Volumes/drive` ——
+        # 既占宽，又把开发机用户名暴露进商店截图。
+        # 上一轮只修了设置页那一处，文件页这个循环漏了。
+        idx_src = ftxt_p.find("for (const auto& src : sources)")
+        seg_src = ftxt_p[idx_src:idx_src + 1200] if idx_src > 0 else ""
+        uses_short_src = "shortenForDisplay(src.path)" in seg_src
+        check("文件页的存储源路径做了缩写", uses_short_src,
+              "" if uses_short_src
+              else "文件页直接显示 src.path 完整路径（会暴露用户名）")
+
+        # **插件页的创意工坊 / DLC 目录也要缩写。**
+        pm_paths = ROOT / "src" / "activity" / "plugin_manager_activity.cpp"
+        if pm_paths.exists():
+            ptxt = pm_paths.read_text(encoding="utf-8", errors="ignore")
+            raw_ws = "ws_paths[0]" in ptxt and "shortenForDisplay(ws_paths[0])" not in ptxt
+            raw_dlc = "dlc_paths[0]" in ptxt and "shortenForDisplay(dlc_paths[0])" not in ptxt
+            check("插件页的工坊/DLC 目录做了缩写", not (raw_ws or raw_dlc),
+                  "工坊或 DLC 路径直接显示全路径" if (raw_ws or raw_dlc) else "")
+
     # ── macOS 系统卷不得被当成「外接卷」 ────────────────────────
     #
     # 实测（第 149 轮，从商店截图 02 发现）：列表里出现

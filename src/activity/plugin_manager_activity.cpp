@@ -118,16 +118,23 @@ void PluginManagerActivity::render() {
                            [this]() { revealPluginFolder(); }, true));
 
     auto ws_paths = PluginManager::getInstance().getWorkshopSearchPaths();
+    // **路径缩写显示**（同「本地插件目录」那一行）。
+    // 工坊目录在 Steam 下是长路径，桌面/临时环境里会出现
+    // `/Users/<user>/Library/Application Support/Steam/...`，直接显示
+    // 既占宽又暴露用户名（第 194 轮核对）。
     std::string ws_desc = ws_paths.empty()
         ? (i18n::tr("plugins.workshop_missing", "未检测到创意工坊目录（Steam AppID: ") + PluginManager::getInstance().getSteamAppId() + "）")
-        : (i18n::tr("plugins.workshop_found", "已检测到创意工坊：") + ws_paths[0]);
+        : (i18n::tr("plugins.workshop_found", "已检测到创意工坊：") + AppPaths::shortenForDisplay(ws_paths[0]));
     list_->addView(makeRow(ui::Icon::Plugin, i18n::tr("plugins.workshop", "Steam 创意工坊"), ws_desc,
                            []() {
         brls::Application::notify(i18n::tr("plugins.workshop_desc", "Steam 创意工坊：订阅 MOD 后启动自动加载"));
     }, true));
 
     auto dlc_paths = PluginManager::getInstance().getDlcSearchPaths();
-    std::string dlc_desc = dlc_paths.empty() ? i18n::tr("plugins.dlc_desc", "检测同级 dlc/ 与 Steam DLC 目录") : (i18n::tr("plugins.dlc_found", "已检测到 DLC 目录：") + dlc_paths[0]);
+    std::string dlc_desc = dlc_paths.empty()
+        ? i18n::tr("plugins.dlc_desc", "检测同级 dlc/ 与 Steam DLC 目录")
+        : (i18n::tr("plugins.dlc_found", "已检测到 DLC 目录：") +
+           AppPaths::shortenForDisplay(dlc_paths[0]));
     list_->addView(makeRow(ui::Icon::Drive, i18n::tr("plugins.dlc", "Steam DLC 扩展"), dlc_desc,
                            []() {
         brls::Application::notify(i18n::tr("plugins.dlc_detail", "Steam DLC：放入 dlc/ 或 Steam DLC 目录后自动识别"));

@@ -846,7 +846,17 @@ void FileBrowserActivity::renderSourcesContent() {
 
         auto sources = MediaScanner::getInstance().getAvailableSources();
         for (const auto& src : sources) {
-            auto* cell = new MediaCell(ui::Icon::Drive, src.name, src.path);
+            // **路径必须缩写显示。**
+            //
+            // 原来直接把 `src.path` 全路径塞进去 → 文件页显示
+            // `/Users/yiuf/Movies`、`/var/folders/...`。既占宽，又暴露
+            // 用户名（第 194 轮从商店截图 02 发现）。
+            //
+            // 媒体库文件夹那一行（第 150 轮）和插件管理页早就用
+            // `AppPaths::shortenForDisplay()` 了，这里漏了 ——
+            // 同一类问题第三次。
+            auto* cell = new MediaCell(ui::Icon::Drive, src.name,
+                                       AppPaths::shortenForDisplay(src.path));
             cell->setChevron(true);
             std::string path_copy = src.path;
             std::string name_copy = src.name;
