@@ -2422,6 +2422,10 @@ def main():
         ("src/model/network_source.cpp", "NetworkSourceStore::save"),
         ("src/plugin/plugin_config_store.cpp", "PluginConfigStore::save"),
         ("src/utils/playback_history.cpp", "PlaybackHistory::save"),
+        ("src/model/metadata_store.cpp", "MetadataStore::save"),
+        # 日志里有 WebPortal 访问令牌（可读写 /api/plugins、注入按键）——
+        # 第 200 轮补：它由 fopen 创建，默认 0644。
+        ("src/utils/crash_log.cpp", "setupCrashLogging"),
     ]
     for rel, label in perm_sites:
         fp = ROOT / rel
@@ -2433,8 +2437,11 @@ def main():
         ft_code = "\n".join(
             ln for ln in ft.splitlines()
             if not ln.lstrip().startswith("//"))
-        # 找 save 函数体（向后 3000 字符），确认里面调了 restrictToOwner
+        # 找函数体（向后 3000 字符），确认里面调了 restrictToOwner。
+        # 大多数是 `::save`；crash_log 用的是 `setupCrashLogging`。
         idx = ft_code.find("::save")
+        if idx < 0:
+            idx = ft_code.find("setupCrashLogging")
         seg = ft_code[idx:idx + 3000] if idx >= 0 else ""
         calls = "restrictToOwner" in seg
         check(f"{label} 收紧凭据文件权限", calls,

@@ -84,6 +84,17 @@ int main() {
         CHECK(got == log_path, "日志路径落在配置目录下");
         CHECK(fileExists(log_path), "日志文件已创建");
 
+        // **权限必须是 0600**：日志里有 WebPortal 访问令牌
+        // （能读写 /api/plugins 与注入按键）。默认 umask 下是 0644，
+        // 同机其他用户可读（第 200 轮）。
+        {
+            struct stat st {};
+            CHECK(::stat(log_path.c_str(), &st) == 0, "能 stat 日志文件");
+            CHECK((st.st_mode & (S_IRWXG | S_IRWXO)) == 0,
+                  "日志仅属主可读写（无组/其他权限）");
+            CHECK((st.st_mode & S_IRUSR) != 0, "属主可读");
+        }
+
         // ② 会话头应当写进去了
         //    （setup 里先写头再返回，所以立刻可读到）
         CHECK(readContains(log_path, "Yiuf Player 启动"),

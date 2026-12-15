@@ -202,6 +202,8 @@ void MetadataStore::save() const {
         fs::copy_file(tmp, target, fs::copy_options::overwrite_existing, ec2);
         fs::remove(tmp, ec2);
     }
+    // 元数据含本地文件路径与刮削信息，与其他配置一样收紧为 0600。
+    AppPaths::restrictToOwner(target);
 }
 
 } // namespace muvik

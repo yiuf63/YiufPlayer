@@ -134,6 +134,13 @@ std::string setupCrashLogging() {
         g_log_path.clear();
         return {};
     }
+    // **日志也收紧为仅属主可读写（0600）。**
+    //
+    // 日志里有 WebPortal 的访问令牌（`访问令牌: <token>`）——
+    // 该令牌能读写 `/api/plugins`（返回网盘 token）与注入按键。
+    // 虽然每次启动都会换一个新 token，但同机其他用户在进程存活期间
+    // 读到日志就能拿到它。和 network_sources.json 一样按 0600 处理。
+    AppPaths::restrictToOwner(g_log_path);
 
     // 无缓冲：崩溃时缓冲区里的内容会丢，恰恰是最关键的那几行。
     std::setvbuf(g_log_file, nullptr, _IONBF, 0);
