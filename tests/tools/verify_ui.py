@@ -3332,6 +3332,98 @@ def check_dialog(tmpdir, media):
     else:
         record("对话框", "「关于」对话框能打开且盖在设置页上", False, "抓帧失败")
 
+    # ── 影片信息（media_info）对话框：空态 + 有元数据 ──
+    #
+    # `MUVIK_OPEN_DIALOG=media_info` 分支从第 216 轮起就存在，但
+    # **没有任何检查打开过它**（第 239 轮梳理 `MUVIK_OPEN_DIALOG` 各分支时
+    # 才发现的）。它有两个分支：
+    #   · 无元数据 → 「尚未获取影片信息。可点击下方按钮发起刮削。」+「立即刮削」
+    #   · 有元数据 → 标题/上映/片长/评分/简介 +「重新刮削」
+    # 按钮写错、正文为空、面板被裁都只有抓帧才看得见。
+    info_dir = Path(tmpdir) / "mediainfo_media"
+    info_dir.mkdir(parents=True, exist_ok=True)
+    info_vid = info_dir / "Interstellar.2014.mp4"
+    if not info_vid.exists() and media and media.get("color"):
+        import shutil as _sh2
+        _sh2.copy2(str(media["color"]), str(info_vid))
+    if info_vid.exists():
+        # 空态（无元数据）
+        cfg_mi0 = Path(tmpdir) / "cfg_mediainfo0"
+        (cfg_mi0 / "yiufplayer").mkdir(parents=True, exist_ok=True)
+        (cfg_mi0 / "yiufplayer" / "libraries.dat").write_text(
+            f"{info_dir}|影片信息测试|1|1700000000|\n", encoding="utf-8")
+        rc_m0, log_m0, f_m0 = grab(
+            tmpdir, "dlg_mediainfo0",
+            {"XDG_CONFIG_HOME": str(cfg_mi0),
+             "MUVIK_START_TAB": "0",
+             "MUVIK_OPEN_DIALOG": "media_info",
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_FRAMEGRAB_AT_MS": "3500"})
+        # 有元数据（MUVIK_SEED_META 走程序自己的 put+save 路径）
+        cfg_mi1 = Path(tmpdir) / "cfg_mediainfo1"
+        (cfg_mi1 / "yiufplayer").mkdir(parents=True, exist_ok=True)
+        (cfg_mi1 / "yiufplayer" / "libraries.dat").write_text(
+            f"{info_dir}|影片信息测试|1|1700000000|\n", encoding="utf-8")
+        rc_m1, log_m1, f_m1 = grab(
+            tmpdir, "dlg_mediainfo1",
+            {"XDG_CONFIG_HOME": str(cfg_mi1),
+             "MUVIK_START_TAB": "0",
+             "MUVIK_SEED_META": str(info_vid),
+             "MUVIK_OPEN_DIALOG": "media_info",
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_FRAMEGRAB_AT_MS": "3500"})
+        record("对话框", "「影片信息」空态对话框能打开（有元数据钩子）",
+               bool(f_m0) and bool(f_m1),
+               f"空态抓帧={bool(f_m0)} 有元数据抓帧={bool(f_m1)}")
+        if f_m0 and f_m1:
+            i0 = load_ppm(f_m0[0]).astype(float)
+            i1 = load_ppm(f_m1[0]).astype(float)
+            if i0.shape == i1.shape:
+                d_mi = float(np.abs(i0 - i1).mean())
+                record("对话框", "有元数据与空态画面不同",
+                       d_mi > 2.0, f"平均差 {d_mi:.1f}")
+            # **判「文字行数」，不判亮像素总数。**
+            #
+            # 实测：空态只有 2 行（文件名 + 「尚未获取影片信息…」），
+            # 有元数据是 5 行（标题/上映/片长/评分/简介）。但空态那两行
+            # 字号更大、字形更粗，亮像素总数反而更多（7305 vs 6190）——
+            # 按「亮像素更多」判会得到反方向的结果（第一版就踩了）。
+            # **只数正文行，排除底部按钮行**（按钮也落在亮像素里）。
+            #
+            # 空态：文件名 + 2 行说明 + 按钮；有元数据：标题/上映/片长/
+            # 评分/简介 5 行 + 按钮。实测（120s 面板）：
+            #   空态 4 段（含按钮）、有元数据 5 段、去掉简介后 5 段
+            # 去掉简介那版仍 5 段 —— 因为按钮行挪进了采样区（391,399）。
+            # 排除按钮行后才是 3 / 5 / 4，判据才有区分度。
+            def _body_rows(img):
+                gg = img.mean(axis=2)
+                hh, ww = gg.shape
+                box = gg[int(hh * 0.15):int(hh * 0.65),
+                         int(ww * 0.28):int(ww * 0.72)]
+                on = (box > 120).sum(axis=1) > 8
+                segs = []
+                s = None
+                for i, v in enumerate(on):
+                    if v and s is None:
+                        s = i
+                    if not v and s is not None:
+                        segs.append((s, i - 1))
+                        s = None
+                if s is not None:
+                    segs.append((s, len(on) - 1))
+                # 按钮行在采样区最底部（起始行 > 采样区 85%）
+                return sum(1 for a, _b in segs
+                           if a < len(on) * 0.85)
+
+            r0 = _body_rows(i0)
+            r1 = _body_rows(i1)
+            record("对话框", "「影片信息」有元数据时正文行数更多",
+                   r1 >= r0 + 2 and r1 >= 4,
+                   f"空态 {r0} 行 → 有元数据 {r1} 行（不含按钮）")
+    else:
+        record("对话框", "「影片信息」空态对话框能打开（有元数据钩子）",
+               False, "缺少测试素材")
+
     # ── 设置页的四个选择对话框 + 默认刮削源 ──
     #
     # 主题 / 语言 / 帧率 / 按键图标 / 默认刮削源 —— 设置页最常点的入口，

@@ -2832,6 +2832,23 @@ def main():
     check("startup_index 是按路径匹配出来的",
           "playlist[i].path == startup_file" in mn, "")
 
+    # ── MUVIK_OPEN_DIALOG 每个分支都要有检查覆盖 ────────────
+    #
+    # 第 239 轮：`media_info` 分支从第 216 轮起就存在，却**没有任何检查
+    # 打开过它**（梳理各分支才发现的）。这里把「代码里有哪些分支」与
+    # 「verify_ui.py 里用到了哪些」对齐，防止再出现「加了钩子没人用」。
+    print("\n── 对话框钩子覆盖 ──")
+    fb_d = (ROOT / "src" / "activity" / "file_browser_activity.cpp"
+            ).read_text(encoding="utf-8", errors="ignore")
+    vu = (ROOT / "tests" / "tools" / "verify_ui.py").read_text(
+        encoding="utf-8", errors="ignore")
+    kinds = set(re.findall(r'kind == "([a-z_]+)"', fb_d))
+    # 「theme/language/fps/keymap/scraper」是同一组选择对话框
+    kinds |= set(re.findall(r'kind == "([a-z_]+)"\s*\|\|', fb_d))
+    missing = sorted(k for k in kinds if k not in vu)
+    check("MUVIK_OPEN_DIALOG 的每个分支都有 UI 检查", not missing,
+          "未覆盖: " + "、".join(missing) if missing else f"{len(kinds)} 个分支均已覆盖")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():
