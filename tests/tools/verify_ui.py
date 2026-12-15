@@ -781,6 +781,55 @@ def check_tabs(tmpdir, media):
         record("标签页", "点击顶部标签后进入设置页（画面与设置页一致）",
                False, "抓帧失败")
 
+    # ── MUVIK_OPEN_SETTINGS 也必须走同一条切页路径（第 242 轮）──
+    #
+    # 这个钩子（截图回归用）此前调的是 `tab_frame_->focusTab(3)` ——
+    # 与第 236 轮点击标签的缺陷同源：内容变成设置页、侧栏高亮「设置」，
+    # 但 `active_tab_index_` 与顶部标签高亮仍停在「媒体库」，
+    # 内容区也没有默认焦点框。截图里一眼就能看出三处导航矛盾。
+    #
+    # 判据：与 `MUVIK_START_TAB=3`（正规路径）**逐像素一致**。
+    rc_o, log_o, files_o = grab(
+        tmpdir, "open_settings",
+        {"MUVIK_OPEN_SETTINGS": "1",
+         "MUVIK_FRAMEGRAB_AT_MS": "3000"}, start=300)
+    opened_settings = "自检：切到设置页" in log_o
+    record("标签页", "MUVIK_OPEN_SETTINGS 能切到设置页", opened_settings,
+           "日志有自检行" if opened_settings else "钩子没生效")
+    if files_o and 3 in frames:
+        a_o = load_ppm(files_o[0]).astype(float)
+        base_set = frames[3].astype(float)
+        if a_o.shape == base_set.shape:
+            d_o = float(np.abs(a_o - base_set).mean())
+            record("标签页", "MUVIK_OPEN_SETTINGS 与 START_TAB=3 画面一致",
+                   d_o < 2.0,
+                   f"平均差 {d_o:.2f}（焦点框/高亮不一致时会很大）")
+            # 顶部标签高亮也必须落在「设置」（右端），不能停在媒体库
+            def _pill_cx2(img):
+                gg = img.mean(axis=2)
+                hh, ww = gg.shape
+                reg = gg[int(hh * 0.006):int(hh * 0.069),
+                         int(ww * 0.19):int(ww * 0.60)]
+                ys, xs = np.nonzero(reg > 200)
+                if len(xs) == 0:
+                    return None
+                return float(xs.mean()) + int(ww * 0.19)
+
+            cx_o = _pill_cx2(a_o)
+            cx_home = _pill_cx2(frames[0].astype(float))
+            record("标签页", "MUVIK_OPEN_SETTINGS 后顶部标签高亮在设置",
+                   cx_o is not None and cx_home is not None
+                   and cx_o > cx_home + 80,
+                   f"高亮重心 x：首页 {cx_home:.0f} → 打开后 {cx_o:.0f}"
+                   if cx_o is not None and cx_home is not None
+                   else "找不到高亮胶囊")
+        else:
+            record("标签页", "MUVIK_OPEN_SETTINGS 与 START_TAB=3 画面一致",
+                   False, "尺寸不一致")
+    else:
+        record("标签页", "MUVIK_OPEN_SETTINGS 与 START_TAB=3 画面一致",
+               False, "抓帧失败")
+
 
 def check_video(tmpdir, media):
     """视频画面确实显示在屏幕上（与「只有 UI」的基线对比）。"""

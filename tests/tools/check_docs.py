@@ -2786,6 +2786,18 @@ def main():
           "顶部标签" in ug_tab and "点击" in ug_tab,
           "" if ("顶部标签" in ug_tab and "点击" in ug_tab)
           else "没写点顶部标签能切页")
+    # 切页只能走 unified 路径（selectTabForTest）：它同步 active_tab_index_
+    # 与顶部标签高亮。`tab_frame_->focusTab(n)` 只移焦点、不更新这两处 ——
+    # 点击标签（第 236 轮）与 MUVIK_OPEN_SETTINGS（第 242 轮）都因此
+    # 出现「内容=设置、侧栏=设置、顶部标签=媒体库」三处矛盾。
+    fb_tab_nc = "\n".join(ln for ln in fb_tab.splitlines()
+                            if not ln.lstrip().startswith("//"))
+    check("切页不使用 focusTab（只移焦点、不同步高亮）",
+          "tab_frame_->focusTab(" not in fb_tab_nc,
+          "" if "tab_frame_->focusTab(" not in fb_tab_nc
+          else "仍有 focusTab 切页调用（高亮/索引会不同步）")
+    check("MUVIK_OPEN_SETTINGS 走 selectTabForTest",
+          "this->selectTabForTest(3)" in fb_tab_nc, "")
 
     # ── END_FILE 自动连播必须判断 reason ────────────────────
     #

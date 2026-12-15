@@ -682,7 +682,14 @@ brls::View* FileBrowserActivity::createContentView() {
             brls::sync([this, alive]() {
                 if (!alive->load() || !tab_frame_) return;
                 brls::Logger::info("自检：切到设置页");
-                tab_frame_->focusTab(3);   // 媒体库 / 文件 / 历史 / 设置
+                // 必须走与 MUVIK_START_TAB / 点击标签 / L1·R1 相同的路径。
+                //
+                // 原来调 `tab_frame_->focusTab(3)`：只把焦点移到侧栏项，
+                // 不更新 active_tab_index_ 与顶部标签高亮（focusTab 不调
+                // selectTab）—— 实测画面：内容已是设置页、侧栏高亮「设置」，
+                // 顶部标签却仍高亮「媒体库」，且内容区没有焦点框。
+                // 与第 236 轮修点击标签时是同一个问题（第 242 轮）。
+                this->selectTabForTest(3);   // 媒体库 / 文件 / 历史 / 设置
             });
         }).detach();
     }
