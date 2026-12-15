@@ -2891,6 +2891,28 @@ def main():
     # `check_player_extras` 的 docstring 甚至写着「字号持久化」，
     # 但实现里根本没有这条检查。
     # 这两个是纯测试钩子（不是生产开关），必须被 verify_ui.py 引用。
+    # ── MUVIK_NO_HWDEC 文档承诺与实现一致 ──────────────────
+    #
+    # 使用指南有一整节「关于 MUVIK_NO_HWDEC」，承诺「设这个变量强制软解」。
+    # 此前只有文档核对「变量被代码读取」（通不过就红），但**没验证
+    # 两个具体行为**：hwdec=no 且产生可观测日志。
+    # 第 244 轮补了 UI 检查（徽标从 HW ACCEL 变 SW）；
+    # 这里锁住代码里的两条实现要点。
+    print("\n── 硬解开关 ──")
+    _mp = (ROOT / "src" / "view" / "mpv_player.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    _mp_nc = "\n".join(ln for ln in _mp.splitlines()
+                       if not ln.lstrip().startswith("//"))
+    check("MUVIK_NO_HWDEC 设 hwdec=no",
+          'getenv("MUVIK_NO_HWDEC")' in _mp_nc
+          and 'mpv_set_option_string(mpv_, "hwdec", "no")' in _mp_nc, "")
+    check("MUVIK_NO_HWDEC 有可观测日志",
+          "硬解已禁用（MUVIK_NO_HWDEC）" in _mp_nc,
+          "" if "硬解已禁用（MUVIK_NO_HWDEC）" in _mp_nc
+          else "没有日志，外部无法断言开关生效")
+    check("默认硬解用 auto-safe",
+          '"hwdec", "auto-safe"' in _mp_nc, "")
+
     print("\n── 测试钩子被引用 ──")
     vu_raw = (ROOT / "tests" / "tools" / "verify_ui.py").read_text(
         encoding="utf-8", errors="ignore")

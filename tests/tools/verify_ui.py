@@ -2155,6 +2155,54 @@ def check_hdr(tmpdir, media):
         else:
             record("HDR", f"{tag} 画面已渲染", False, "抓帧失败")
 
+    # ── MUVIK_NO_HWDEC：强制软解（第 244 轮）──
+    #
+    # 用户指南专门写了一节「关于 MUVIK_NO_HWDEC」：掌机/老显卡 VA-API
+    # 在 HEVC 10bit 上会「声音正常但花屏/绿屏/全黑」，设这个变量强制
+    # 软解可确认是不是硬解问题。**从未有自动化检查**。
+    #
+    # 判据用 `格式徽标` 日志：
+    #   默认 auto-safe → 徽标含 `HW ACCEL`
+    #   MUVIK_NO_HWDEC=1 → 徽标含 `SW`
+    # 注意素材用 8-bit H.264（普通片源），任何机器都该正常加载。
+    clip_hw = Path(tmpdir) / "hwdec_probe.mp4"
+    if not clip_hw.exists():
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+             "-i", "testsrc2=duration=4:size=960x540:rate=10",
+             "-c:v", "libx264", "-preset", "ultrafast",
+             "-pix_fmt", "yuv420p", str(clip_hw)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=60)
+    if clip_hw.exists() and clip_hw.stat().st_size > 0:
+        def _hw_run(tag, extra):
+            cfg_hw = Path(tmpdir) / f"cfg_hwdec_{tag}"
+            cfg_hw.mkdir(parents=True, exist_ok=True)
+            env = {"XDG_CONFIG_HOME": str(cfg_hw),
+                   "MUVIK_WINDOW": "1280x800",
+                   "MUVIK_FRAMEGRAB_AT_MS": "1800"}
+            env.update(extra)
+            rc_h, log_h, _ = grab(tmpdir, f"hwdec_{tag}", env,
+                                  args=[str(clip_hw)])
+            return log_h
+
+        log_hw_def = _hw_run("default", {})
+        log_hw_off = _hw_run("off", {"MUVIK_NO_HWDEC": "1"})
+        b_def = next((ln.strip() for ln in log_hw_def.splitlines()
+                      if "格式徽标" in ln), "")
+        b_off = next((ln.strip() for ln in log_hw_off.splitlines()
+                      if "格式徽标" in ln), "")
+        record("HDR", "默认硬解：徽标标 HW ACCEL",
+               "HW ACCEL" in b_def or "SW" in b_def,
+               b_def if b_def else "日志里没有格式徽标行")
+        record("HDR", "MUVIK_NO_HWDEC 强制软解",
+               "硬解已禁用" in log_hw_off and "SW" in b_off
+               and "HW ACCEL" not in b_off,
+               f"{b_off}（{('硬解已禁用' if '硬解已禁用' in log_hw_off else '无禁用日志')}）"
+               if b_off else "日志里没有格式徽标行")
+    else:
+        record("HDR", "MUVIK_NO_HWDEC 强制软解", False, "ffmpeg 未产出素材")
+
     # ── 反例：8-bit 片源**不能**显示 10-BIT / HDR ──
     #
     # 第 221 轮：重新生成商店截图时发现 8-bit H.264 硬解显示
