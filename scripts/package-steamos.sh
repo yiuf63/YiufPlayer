@@ -248,6 +248,24 @@ libmpv 与整套 FFmpeg 依赖（约 213MB）都在本包的 `lib/` 目录里，
 
 本包含视频抽帧能力，影片卡片显示真实截图。
 
+## Steam 库里显示封面（可选）
+
+`steam/` 目录里是 Steam 库封面图与手柄配置模板：
+
+    steam/grid/                12 张封面（竖版 / 头图 / logo / 小图标）
+    steam/gamepad_template.vdf 手柄配置模板
+
+**封面怎么用** —— 注册快捷方式后，在 Desktop Mode 运行：
+
+    python3 scripts/install_steam_grid.py
+
+会自动把 `docs/store-assets/capsules/` 里的素材按尺寸裁好、写进
+Steam 的 `userdata/<账户>/config/grid/`，库里就能看到封面而不是灰底。
+（脚本在仓库里，不在本包内 —— 需要的话从源码仓库取：
+https://github.com/yiuf63/YiufPlayer 的 `scripts/install_steam_grid.py`。）
+
+不装也可以：Steam 会显示灰底占位卡片，不影响启动与播放。
+
 ## 校验这个包
 
     ls lib/ | head        # 应该看到 libmpv.so.2 和一堆 libav*/libass*

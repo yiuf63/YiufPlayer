@@ -3,12 +3,21 @@
 
 非 Steam 游戏的封面文件名规则（都放在 userdata/<账户>/config/grid/）：
 
-    <appid>.png        竖版封面   600x900   （库列表 / 收藏夹）
-    <appid>p.png       小图标     64x64     （最近游戏那一行）
-    <appid>_hero.png   头图       3840x1240（详情页顶部）
-    <appid>_logo.png   标志       1280x720  （压在头图上）
+    <appid>p.png       竖版封面   600x900   （库网格封面）
+    <appid>.png        宽版封面   920x430   （最近游戏 / 大屏）
+    <appid>_hero.png   头图       1920x620  （详情页顶部）
+    <appid>_logo.png   标志       透明 PNG  （压在头图上）
+    <appid>_icon.png   图标
 
-appid 用**有符号 32 位**（与 shortcuts.vdf 里的 "appid" 字段一致）。
+**文件名里的 appid 必须是无符号 32 位。**
+
+`shortcuts.vdf` 里的 `appid` 字段是**有符号 int32**（add_to_steam.py 写入的
+是 `-1236099175` 这种负数）；而 Steam 找封面时用的是**无符号**值
+（`3058868121`）。
+
+本脚本第一版直接把 vdf 里读到的有符号值拼进文件名，会生成
+`-1236099175.png` —— Steam 永远认不出来，封面不会显示。
+必须做一次 `& 0xFFFFFFFF` 转换。
 
 不写这一步的后果：Steam 里条目显示为灰底空白卡片，用户以为是坏掉的条目。
 """
@@ -19,7 +28,7 @@ import struct
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CAPS = os.path.join(ROOT, "docs", "store-assets", "capsules")
+CAPS = os.path.join(ROOT, "steam", "grid")
 
 
 def parse_vdf(d, p=0):
@@ -60,17 +69,36 @@ def main():
             continue
         for _, v in d.get("shortcuts", {}).items():
             if "yiuf" in str(v.get("AppName", "")).lower():
-                appids.add(v.get("appid"))
+                aid = v.get("appid")
+                if isinstance(aid, int):
+                    # vdf 里是**有符号** int32（如 -1236099175），
+                    # 文件名要用无符号（3058868121）
+                    aid = aid & 0xFFFFFFFF
+                appids.add(aid)
     if not appids:
         print("没有在 shortcuts.vdf 里找到 Yiuf Player 条目")
         return 1
 
     # 素材映射：Steam 文件名后缀 → 源图 → 目标尺寸
+    #
+    # **后缀与尺寸此前是反的。**
+    #
+    # 原来写的是：
+    #     ""    → library-capsule (600x900)    ← 其实竖版是 `p`
+    #     "p"   → (64, 64)                     ← 竖版封面被缩成 64x64 小图标
+    #
+    # 实测（第 170 轮）：Steam 的约定是
+    #     <id>p.png  = 竖版 600x900（库网格封面）
+    #     <id>.png   = 宽版 920x430（最近/大屏）
+    # 按原映射装进去，库里只会显示一张 64x64 的缩略图。
+    #
+    # 源图直接取 `steam/grid/` 里已按正确尺寸画好的素材
+    #（poster 600x900 / capsule 920x430 / hero 1920x620 / logo 800x300）。
     plan = {
-        "":        ("library-capsule.png", (600, 900)),
-        "p":       ("library-capsule.png", (64, 64)),
-        "_hero":   ("library-hero.png", (3840, 1240)),
-        "_logo":   ("library-logo.png", (1280, 720)),
+        "p":       ("poster.png", (600, 900)),
+        "":        ("capsule.png", (920, 430)),
+        "_hero":   ("hero.png", (1920, 620)),
+        "_logo":   ("logo.png", (800, 300)),
     }
 
     written = 0
@@ -83,7 +111,16 @@ def main():
                 if not os.path.exists(s):
                     continue
                 dst = os.path.join(grid, f"{aid}{suffix}.png")
-                im = Image.open(s).convert("RGB")
+                # **logo 必须保留 alpha。**
+                #
+                # 其余三张是带背景的整图，转 RGB 没问题；但 logo 是
+                # 透明 PNG（Steam 要求它叠在头图上）。第一版对所有图
+                # 都 `.convert("RGB")`，透明区被压成**黑色** ——
+                # 实测 `steam/grid/logo.png` 角落像素变成 (0,0,0)，
+                # 装进库里就是一块黑底方块。
+                im = Image.open(s)
+                if suffix != "_logo":
+                    im = im.convert("RGB")
                 if im.size != size:
                     # 等比填充再居中裁切，避免拉伸变形
                     sw, sh = im.size

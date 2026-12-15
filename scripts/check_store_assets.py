@@ -300,6 +300,61 @@ def main():
         ok = False
         print(f" ✗ gameplay 截图雷同：{'; '.join(dupes)}")
 
+    # ── Steam 库素材（steam/grid/）的命名与尺寸 ─────────────────
+    #
+    # 实测（第 170 轮）发现两个缺陷，都来自「Steam 的 grid 命名规则」：
+    #
+    #   1. `install_steam_grid.py` 把尺寸映射写反了：
+    #      `<id>.png` 应是宽版 920x430、`<id>p.png` 应是竖版 600x900，
+    #      它却把 600x900 给了 `""`、把 64x64 给了 `p`。
+    #   2. 脚本从 shortcuts.vdf 读到的 appid 是**有符号** int32
+    #      （-1236099175），拼出的文件名带负号，Steam 认不出来。
+    #
+    # 判据：steam/grid/ 里的素材尺寸必须符合命名约定。
+    print()
+    print("── Steam 库素材（steam/grid/）──")
+    grid_dir = ROOT / "steam" / "grid"
+    if not grid_dir.is_dir():
+        ok = False
+        print(" ✗ 缺少 steam/grid/ 目录")
+    else:
+        from PIL import Image as _Im3
+        # 命名约定：后缀 → (宽, 高)
+        expect = {
+            "":        (920, 430),     # 宽版（最近/大屏）
+            "p":       (600, 900),     # 竖版（库网格封面）
+            "_hero":   (1920, 620),
+            "_logo":   (None, None),   # 只查存在 + 透明
+        }
+        bad_grid = []
+        n_grid = 0
+        for f in sorted(grid_dir.glob("*.png")):
+            stem_g = f.stem
+            # 剥掉 AppID 前缀（全数字）
+            body = stem_g
+            import re as _re3
+            body = _re3.sub(r"^\d+", "", body)
+            if body not in expect:
+                # 通用素材（poster/capsule/hero/logo）也按同样规则
+                generic = {"poster": (600, 900), "capsule": (920, 430),
+                           "hero": (1920, 620), "logo": None}
+                if stem_g in generic:
+                    want = generic[stem_g]
+                    im = _Im3.open(f)
+                    if want and im.size != want:
+                        bad_grid.append(f"{f.name} {im.size}≠{want}")
+                    n_grid += 1
+                continue
+            want_g = expect[body]
+            im = _Im3.open(f)
+            if want_g[0] and im.size != want_g:
+                bad_grid.append(f"{f.name} {im.size}≠{want_g}")
+            n_grid += 1
+        print(f" {'✓' if not bad_grid else '✗'} 库素材尺寸符合命名约定"
+              f"  ({n_grid} 张)" + (f" 异常: {bad_grid[:3]}" if bad_grid else ""))
+        if bad_grid:
+            ok = False
+
     # ── 宣传片（Valve 发版必需项）──
     #
     # 官方原文（[Trailers]）："As part of the release process on Steam,

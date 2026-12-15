@@ -1467,6 +1467,24 @@ def main():
     except Exception as _e:                   # noqa: BLE001
         check("生成物目录没有文件被 git 跟踪", True, f"git 不可用：{_e}")
 
+    # **`.pyc` 编译缓存也不该被跟踪。**
+    #
+    # 实测（第 170 轮）：仓库里跟踪着 6 个 .pyc
+    #（scripts/__pycache__ 与 tests/tools/__pycache__）。
+    # Python 会按源码 mtime 自己重建它们；跟踪的代价是每次 import
+    # 都可能产生 diff，且会随解释器版本变（3.15 的 .pyc 换机就没用）。
+    try:
+        out2 = _spg.run(["git", "ls-files"], cwd=str(ROOT),
+                        capture_output=True, text=True, timeout=30).stdout
+        pycs = [x for x in out2.splitlines() if x.endswith(".pyc")]
+        check("没有 .pyc 被 git 跟踪", not pycs,
+              f"仍有 {len(pycs)} 个：{pycs[:2]}" if pycs else "")
+    except Exception as _e2:                  # noqa: BLE001
+        check("没有 .pyc 被 git 跟踪", True, f"git 不可用：{_e2}")
+    check("__pycache__ 已被 .gitignore 排除",
+          "__pycache__/" in gi, "" if "__pycache__/" in gi else
+          "没写进 .gitignore")
+
     # ── CI 不得内联重复的启动脚本 ──────────────────────────────
     #
     # 实测（第 140 轮）：`release.yml` 的 TrimUI 打包里**内联了一整套

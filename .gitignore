@@ -81,3 +81,12 @@ build-asan-linux/
 # 而它是纯粹的生成物 —— `prepare-steampipe.py --package dist/...` 会重建它，
 # 且没有任何文档引用它作为输入。留在仓库里只会让 clone 变慢、且与 dist/ 重复。
 steampipe/content/
+
+# Python 编译缓存（导入脚本时会重新生成，不该进仓库）
+#
+# 实测（第 170 轮）：仓库里跟踪着 6 个 .pyc 文件
+#（scripts/__pycache__ 与 tests/tools/__pycache__ 各 3 个）。
+# 它们既不参与运行（Python 会按 mtime 重建），也会随解释器版本变化 ——
+# 第 163 轮我自己就因 import 脚本多生成了一个 .pyc，差点一起提交。
+__pycache__/
+*.pyc
