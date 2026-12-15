@@ -252,17 +252,17 @@ libmpv 与整套 FFmpeg 依赖（约 213MB）都在本包的 `lib/` 目录里，
 
 `steam/` 目录里是 Steam 库封面图与手柄配置模板：
 
-    steam/grid/                12 张封面（竖版 / 头图 / logo / 小图标）
+    steam/grid/                4 张封面（poster 600×900 / capsule 920×430 /
+                               hero 1920×620 / logo 透明）
     steam/gamepad_template.vdf 手柄配置模板
 
 **封面怎么用** —— 注册快捷方式后，在 Desktop Mode 运行：
 
-    python3 scripts/install_steam_grid.py
+    python3 install_steam_grid.py
 
-会自动把 `docs/store-assets/capsules/` 里的素材按尺寸裁好、写进
-Steam 的 `userdata/<账户>/config/grid/`，库里就能看到封面而不是灰底。
-（脚本在仓库里，不在本包内 —— 需要的话从源码仓库取：
-https://github.com/yiuf63/YiufPlayer 的 `scripts/install_steam_grid.py`。）
+它从本包的 `steam/grid/` 取那 4 张图，按 Steam 的命名规则写进
+`userdata/<账户>/config/grid/`（文件名用**无符号**快捷方式 ID），
+库里就能看到封面而不是灰底。
 
 不装也可以：Steam 会显示灰底占位卡片，不影响启动与播放。
 
@@ -303,6 +303,7 @@ SRCEOF
 echo "  README.txt 已补源码获取说明"
 
 cp scripts/add_to_steam.py "$STAGE/" 2>/dev/null || true "$STAGE/" 2>/dev/null || true
+cp scripts/install_steam_grid.py "$STAGE/" 2>/dev/null || true
 
 echo "=== 4/4 打包 ==="
 # 这个包是要送到 Linux 的，所以必须在打包侧就把 macOS 的 extended

@@ -300,17 +300,18 @@ def main():
         ok = False
         print(f" ✗ gameplay 截图雷同：{'; '.join(dupes)}")
 
-    # ── Steam 库素材（steam/grid/）的命名与尺寸 ─────────────────
+    # ── Steam 库素材（steam/grid/）的尺寸 ───────────────────────
     #
-    # 实测（第 170 轮）发现两个缺陷，都来自「Steam 的 grid 命名规则」：
+    # 第 170 轮修了 `install_steam_grid.py` 的三处缺陷（有符号 appid 拼文件名、
+    # 竖版/宽版写反、logo 丢 alpha）。修完后**按 AppID 命名的副本不再需要** ——
+    # 目录里只保留 4 张通用图，AppID 由脚本在用户机器上现算
+    #（它取决于安装路径，写死必然对不上）。
     #
-    #   1. `install_steam_grid.py` 把尺寸映射写反了：
-    #      `<id>.png` 应是宽版 920x430、`<id>p.png` 应是竖版 600x900，
-    #      它却把 600x900 给了 `""`、把 64x64 给了 `p`。
-    #   2. 脚本从 shortcuts.vdf 读到的 appid 是**有符号** int32
-    #      （-1236099175），拼出的文件名带负号，Steam 认不出来。
+    # 第 171 轮据此删掉 8 张旧 AppID 副本（`3663855200*` / `3963364876*`，
+    # 那两个 ID 是旧路径 `/home/deck/muvik/muvik.sh` 派生出来的）。
     #
-    # 判据：steam/grid/ 里的素材尺寸必须符合命名约定。
+    # 判据：4 张通用图的尺寸符合 Steam 命名约定；**且**目录里不再出现
+    # 按数字命名的旧副本（它们永远对不上真实 AppID）。
     print()
     print("── Steam 库素材（steam/grid/）──")
     grid_dir = ROOT / "steam" / "grid"
@@ -319,39 +320,29 @@ def main():
         print(" ✗ 缺少 steam/grid/ 目录")
     else:
         from PIL import Image as _Im3
-        # 命名约定：后缀 → (宽, 高)
-        expect = {
-            "":        (920, 430),     # 宽版（最近/大屏）
-            "p":       (600, 900),     # 竖版（库网格封面）
-            "_hero":   (1920, 620),
-            "_logo":   (None, None),   # 只查存在 + 透明
-        }
+        generic = {"poster": (600, 900), "capsule": (920, 430),
+                   "hero": (1920, 620), "logo": None}
         bad_grid = []
-        n_grid = 0
         for f in sorted(grid_dir.glob("*.png")):
-            stem_g = f.stem
-            # 剥掉 AppID 前缀（全数字）
-            body = stem_g
-            import re as _re3
-            body = _re3.sub(r"^\d+", "", body)
-            if body not in expect:
-                # 通用素材（poster/capsule/hero/logo）也按同样规则
-                generic = {"poster": (600, 900), "capsule": (920, 430),
-                           "hero": (1920, 620), "logo": None}
-                if stem_g in generic:
-                    want = generic[stem_g]
-                    im = _Im3.open(f)
-                    if want and im.size != want:
-                        bad_grid.append(f"{f.name} {im.size}≠{want}")
-                    n_grid += 1
+            if f.stem.isdigit() or (f.stem[:1].isdigit()
+                                    and not f.stem.startswith("_")):
+                bad_grid.append(f"{f.name} 是按旧 AppID 命名的副本")
                 continue
-            want_g = expect[body]
+            want = generic.get(f.stem)
+            if want is None and f.stem != "logo":
+                bad_grid.append(f"{f.name} 不是约定的 4 种素材")
+                continue
             im = _Im3.open(f)
-            if want_g[0] and im.size != want_g:
-                bad_grid.append(f"{f.name} {im.size}≠{want_g}")
-            n_grid += 1
-        print(f" {'✓' if not bad_grid else '✗'} 库素材尺寸符合命名约定"
-              f"  ({n_grid} 张)" + (f" 异常: {bad_grid[:3]}" if bad_grid else ""))
+            if want and im.size != want:
+                bad_grid.append(f"{f.name} {im.size}≠{want}")
+            elif f.stem == "logo" and im.mode != "RGBA":
+                bad_grid.append(f"{f.name} 不是 RGBA（应为透明 logo）")
+        missing = [k for k in generic if not (grid_dir / f"{k}.png").exists()]
+        if missing:
+            bad_grid.append(f"缺 {missing}")
+        print(f" {'✓' if not bad_grid else '✗'} 库素材齐全且尺寸正确"
+              f"  (4 张通用图)" if not bad_grid
+              else f" ✗ 库素材有问题: {bad_grid[:3]}")
         if bad_grid:
             ok = False
 

@@ -27,7 +27,16 @@ import shutil
 import struct
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# 两种运行位置都要能找到素材：
+#   1. 仓库里：scripts/install_steam_grid.py → 上一级是仓库根
+#   2. 发布包里：脚本与 steam/ 同在包根目录 → 上级是包根
+# 原来的 `dirname(dirname(__file__))` 在发布包里会指到**包的外面**，
+# 于是找不到 steam/grid/，一张图都不写还「成功退出」。
+if os.path.isdir(os.path.join(_HERE, "steam", "grid")):
+    ROOT = _HERE          # 发布包布局：脚本在包根
+else:
+    ROOT = os.path.dirname(_HERE)   # 仓库布局：脚本在 scripts/
 CAPS = os.path.join(ROOT, "steam", "grid")
 
 

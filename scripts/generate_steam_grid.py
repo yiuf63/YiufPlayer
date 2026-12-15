@@ -3,6 +3,11 @@ import os
 import math
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
+# 生成 Steam 库封面素材（600x900 竖版 / 920x430 宽版 / 1920x620 头图 / 透明 logo）。
+#
+# **输出的是通用文件名**（poster.png / capsule.png / hero.png / logo.png）。
+# 按 AppID 命名的副本由 `install_steam_grid.py` 在用户机器上现算 ——
+# AppID 取决于安装路径，写死必然对不上（见文件末尾说明）。
 OUTPUT_DIR = "steam/grid"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
@@ -271,9 +276,16 @@ if __name__ == "__main__":
     capsule.save(f"{OUTPUT_DIR}/capsule.png")
     hero.save(f"{OUTPUT_DIR}/hero.png")
 
-    for appid in ["3963364876", "3663855200"]:
-        logo.save(f"{OUTPUT_DIR}/{appid}_logo.png")
-        poster.save(f"{OUTPUT_DIR}/{appid}p.png")
-        capsule.save(f"{OUTPUT_DIR}/{appid}.png")
-        hero.save(f"{OUTPUT_DIR}/{appid}_hero.png")
+    # **不再输出「按 AppID 命名」的副本。**
+    #
+    # 原来这里写死两个 AppID：`3963364876` 与 `3663855200`。
+    # 它们都是**旧路径派生出来的 crc32**（例如
+    # `crc32("/home/deck/muvik/muvik.shMuvik") | 0x80000000 == 3963364876`），
+    # 而真正的快捷方式 ID 由 `add_to_steam.py` 按当前安装路径现算
+    #（`crc32(exe 路径 + "Yiuf Player") | 0x80000000`）——
+    # 换个安装目录就是另一个数，**这两个旧 ID 永远对不上**。
+    #
+    # 实测（第 170 轮）：`install_steam_grid.py` 改成按 vdf 里的 appid
+    # 现算文件名，只读这四张通用图（poster/capsule/hero/logo）。
+    # 那 8 张旧 ID 副本因此成了死素材 —— 已从仓库删除，这里也不再生成。
     print("Generated all files in", OUTPUT_DIR)
