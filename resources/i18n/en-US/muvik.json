@@ -137,7 +137,7 @@
   "library": {
     "title": "Library",
     "welcome_title": "Welcome to Yiuf Player",
-    "welcome_desc": "Pure media center crafted for controllers and large displays",
+    "welcome_desc": "The locations below will be added to your library\nYou can add or remove folders later",
     "one_click_setup": "One-Click Setup",
     "manual_pick": "Browse Media Folder…",
     "empty_title": "No Media Folders Added",
@@ -605,7 +605,7 @@
     "search_prompt": "Enter keywords to search, leave empty to clear",
     "exit_search": "Exit search results (",
     "search_back_hint": "Click or press B to return to the directory",
-    "searching": "Searching \\",
+    "searching": "Searching",
     "searching_desc": "Querying matching content",
     "search_suffix": " / Search: ",
     "search_failed": "Search failed",

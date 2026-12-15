@@ -2687,6 +2687,77 @@ def main():
         check("商店页承诺的本地 NFO 在使用指南中有说明",
               bool(nfo_sec), "商店描述写了本地 NFO，指南没写")
 
+    # ── i18n 值里不得有孤立反斜杠 ──────────────────────────
+    #
+    # 第二处转义错误（第 235 轮）：`plugb.searching` 写成了
+    # `"正在搜索 \\"`（原代码是 `"正在搜索 \""`，转义引号提取到 i18n 时
+    # 把 `\"` 变成了 `\\"`）。解析后值尾巴带一个反斜杠，代码再拼
+    # `" \"" + query + "\"…"` → 界面显示 `正在搜索 \ "大屏"…`。
+    # 与第 234 轮那 24 个字面 `\n` 是**同一类**：JSON 转义写错。
+    print("\n── i18n 反斜杠 ──")
+    stray = []
+    for jp in sorted((ROOT / "resources" / "i18n").glob("*/muvik.json")):
+        import json as _j2
+        try:
+            data = _j2.loads(jp.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            stray.append(f"{jp.parent.name} 解析失败: {exc}")
+            continue
+
+        def walk(o, path=""):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    walk(v, f"{path}.{k}" if path else k)
+            elif isinstance(o, str) and "\\" in o:
+                stray.append(f"{jp.parent.name}:{path}")
+
+        walk(data)
+    check("翻译表值里没有孤立反斜杠", not stray,
+          "、".join(stray[:4]) if stray else "全部干净")
+
+    # ── 翻译表与代码默认值的换行结构必须一致 ────────────────
+    #
+    # 第 235 轮：`library.welcome_desc` 的翻译表还是旧文案
+    #（「专为大屏与掌机手柄打造的纯净影音中心」），而代码默认值在
+    # 第 189 轮改成了「下面这些位置将加入媒体库\n扫描完成后可随时增删」。
+    # 结果是**首次建库的说明文字一直是错的** —— 用户看到一句营销语，
+    # 却看不到「会扫哪些位置 / 之后可增删」的关键信息。
+    #
+    # 判据：`i18n::tr(key, "默认值")` 的默认值与中文翻译值的换行数必须一致。
+    # 只看换行数（结构），不比字面文本（翻译允许措辞不同）。
+    print("\n── 翻译表 vs 代码默认值 ──")
+    import json as _j3
+    try:
+        _zh = _j3.loads((ROOT / "resources" / "i18n" / "zh-Hans" /
+                         "muvik.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        _zh = {}
+
+    def _flat2(d, pfx=""):
+        out = {}
+        if isinstance(d, dict):
+            for k, v in d.items():
+                out.update(_flat2(v, f"{pfx}.{k}" if pfx else k))
+        elif isinstance(d, str):
+            out[pfx] = d
+        return out
+
+    _zh_flat = _flat2(_zh)
+    mism = []
+    for _f in (ROOT / "src").rglob("*.cpp"):
+        _t = _f.read_text(encoding="utf-8", errors="ignore")
+        for _m in re.finditer(
+                r'i18n::tr\("([a-z0-9_.]+)"\s*,\s*"((?:[^"\\]|\\.)*)"', _t):
+            _k = _m.group(1)
+            if _k not in _zh_flat:
+                continue
+            _dflt = _m.group(2).replace("\\n", "\n")
+            if _dflt.count("\n") != _zh_flat[_k].count("\n"):
+                mism.append(_k)
+    check("翻译表与代码默认值的换行结构一致", not mism,
+          "、".join(sorted(set(mism))[:4]) if mism
+          else f"{len(_zh_flat)} 条已核对")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():
