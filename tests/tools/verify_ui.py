@@ -398,6 +398,50 @@ def check_basic_render(tmpdir, media):
         # 那一项单独处理。
     record("基础渲染", "有文字/图标（亮像素 >0.3%）", bright > 0.3, f"{bright:.2f}%")
 
+    # ── 英文界面（此前从未被自动验证）──
+    #
+    # `i18n` 有单元测试（翻译表本身），但**没人验证过英文界面能不能渲染**：
+    # 英文文案普遍比中文长，容易把卡片标题撑出截断/换行，字体回退也可能
+    # 出问题（英文界面仍会加载 CJK 字体做回退，见启动日志）。
+    #
+    # 判据：
+    #   1. 日志里 `Set app locale: en-US`（说明环境变量真的生效）
+    #   2. 抓帧有内容（不是空屏/崩溃）
+    #   3. 与中文界面**不同**（否则说明翻译没应用）
+    cfg_en = Path(tmpdir) / "cfg_en"
+    cfg_en.mkdir(parents=True, exist_ok=True)
+    # 窗口尺寸跟中文基线保持一致（都走默认 1280x720），否则下面那项
+    # 「与中文不同」会因为 shape 不等被静默跳过（第一版就踩了）。
+    rc_en, log_en, files_en = grab(
+        tmpdir, "basic_en",
+        {"XDG_CONFIG_HOME": str(cfg_en),
+         "MUVIK_LANG": "en-US",
+         "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+    record("基础渲染", "英文语言环境生效", "Set app locale: en-US" in log_en,
+           next((ln.strip() for ln in log_en.splitlines()
+                 if "app locale" in ln), "日志里没有 app locale 行"))
+    if files_en:
+        a_en = load_ppm(files_en[0])
+        g_en = a_en.mean(axis=2)
+        bright_en = (g_en > 120).mean() * 100
+        record("基础渲染", "英文界面有内容", bright_en > 0.3,
+               f"亮像素 {bright_en:.2f}%")
+        # 与中文抓帧不同：像素平均差必须显著大于「两次中文运行」的噪声。
+        #
+        # 实测：英文 vs 中文 = 4.60；**把 MUVIK_LANG 改回 zh-Hans 后仍有
+        # 1.36**（时钟文字、焦点高亮不同）—— 阈值 0.5 是恒真的。
+        # 取 3.0：比噪声高 2 倍多，低于真实差异 4.6。
+        if a_en.shape == a.shape:
+            diff = float(np.abs(a_en.astype(float) - a.astype(float)).mean())
+            record("基础渲染", "英文界面与中文不同（文案已切换）", diff > 3.0,
+                   f"平均差 {diff:.2f}（噪声基线约 1.4，真切换约 4.6）")
+        else:
+            # 尺寸不一致时不能静默通过 —— 应该报出来让人修
+            record("基础渲染", "英文界面与中文不同（文案已切换）", False,
+                   f"抓帧尺寸不一致：{a_en.shape} vs {a.shape}")
+    else:
+        record("基础渲染", "英文界面有内容", False, "抓帧失败")
+
 
 def check_font(tmpdir, media):
     """字体格式必须满足 nanoVG / stb_truetype 的要求。
