@@ -2418,16 +2418,43 @@ def check_input_and_font(tmpdir, media):
         record("稳定性", f"越界标签索引 {bad} 不崩溃",
                rc not in (139, -11, 134, -6), f"rc={rc}")
 
-    # ── 3. 点击列表项不崩溃 ──
-    # 这一条对应「点开视频立即闪退」。
+    # ── 3. 点击列表项不崩溃 + **真的点开了** ──
+    #
+    # 这一条对应「点开视频立即闪退」。第 189 轮加验第二半：
+    # 不崩溃 ≠ 点开了。`registerClickAction` 只挂手柄动作，
+    # 若少了 TapGestureRecognizer，手指点上去毫无反应却也不崩 ——
+    # 只查退出码的检查会放行。
+    #
+    # 判据：日志里必须出现 `进入文件夹: `（点开了目录卡）。
     if media:
+        # **这一组的用例此前是空库上跑的。**
+        #
+        # `grab` 不传 XDG_CONFIG_HOME 时，`run_player` 会用临时 fallback
+        # 目录 —— 里面没有 `libraries.dat`。于是扫描不到任何视频，
+        # 点击自检 `if (videos.empty()) return;` 直接返回：
+        # 「点击视频不崩溃」只是「什么都没点」的假通过（第 190 轮发现）。
+        # 这里补上配置目录与媒体库。
+        cfg = Path(tmpdir) / "click_cfg"
+        app_cfg = cfg / "yiufplayer"
+        app_cfg.mkdir(parents=True, exist_ok=True)
+        (app_cfg / "libraries.dat").write_text(
+            f"{media['series_dir']}|测试剧集|1|1700000000|\n")
+        # 抓帧用墙钟时间：点击自检是 120ms 后注入、还要等扫描完成，
+        # 帧数模式（300 帧）在快机上 0.2 秒就退出了。
         rc, log, _ = grab(tmpdir, "click_video",
                           {"MUVIK_CLICK_FIRST_VIDEO": "1",
                            "MUVIK_START_TAB": "0",
-                           "MUVIK_FRAMEGRAB_START": "300"}, start=300)
+                           "MUVIK_FRAMEGRAB_AT_MS": "2500",
+                           "XDG_CONFIG_HOME": str(cfg)}, start=300)
         crashed = rc in (139, -11, 134, -6)
         record("稳定性", "点击视频不崩溃", not crashed,
                f"rc={rc}" + (" SIGSEGV" if crashed else ""))
+        # 点击的落点落在**目录卡**上（首页按文件夹分组），所以效果是
+        # 「进入文件夹」，不是直接开播 —— `openFolder` 的日志可证。
+        landed = "进入文件夹: " in log
+        record("稳定性", "点击后确实发生了跳转", landed,
+               "见 进入文件夹: …" if landed
+               else "点击没有任何后续动作（触屏手势缺失，或落点没命中）")
 
 
 def check_plugin(tmpdir, media):
