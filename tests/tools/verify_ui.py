@@ -17,6 +17,7 @@
 """
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -1717,6 +1718,7 @@ def check_network(tmpdir, media):
                                           errors="replace").count("[inject]")
                     record("网络", "遥控按键真的注入（日志有 [inject]）",
                            after > before, f"[inject] {before} → {after}")
+
                 except Exception as _e2:       # noqa: BLE001
                     record("网络", "门户鉴权可测", False, str(_e2))
             else:
@@ -1732,6 +1734,132 @@ def check_network(tmpdir, media):
                 except Exception:          # noqa: BLE001
                     pass
 
+
+    # ── 门户的插件配置读写（手机改配置的核心链路）──
+            # ── 门户的插件配置读写（手机改配置的核心链路）──
+            #
+            # `/api/plugins` 返回 settings + config（含用户填的
+            # API key / 网盘 token），`/api/plugins/save` 写回并
+            # 持久化。这是**门户最有价值的两个接口**，
+            # 此前只测了 `/api/status` 的鉴权 —— 这两个从没被
+            # 端到端验证过（第 209 轮）。
+            #
+            # 判据（必须靠磁盘，不能只看接口返回）：
+            #   1. GET /api/plugins 里有 demo 插件
+            #   2. POST /api/plugins/save 写入一个新值
+            #   3. **plugin_config.dat 磁盘上真的出现了这个值**
+            #   4. 再 GET 能读回来（热重载没把值丢掉）
+            cfg_api = Path(tmpdir) / "cfg_portal_plugins"
+            app_api = cfg_api / "yiufplayer"
+            app_api.mkdir(parents=True, exist_ok=True)
+            demo_src = ROOT / "examples" / "demo_js_plugin"
+            if demo_src.is_dir():
+                dst_api = app_api / "plugins" / "demo_js_plugin"
+                dst_api.mkdir(parents=True, exist_ok=True)
+                for f in demo_src.iterdir():
+                    if f.is_file():
+                        shutil.copy2(f, dst_api / f.name)
+            # **必须在前一个门户进程完全退出之后**再启新进程。
+            # 第一版把这段写在 `try` 里（第一个 proc 还活着），
+            # 于是新进程永远「端口 8888 绑定失败」（第 209 轮踩到）。
+            env_api = os.environ.copy()
+            env_api.update({
+                "XDG_CONFIG_HOME": str(cfg_api),
+                "MUVIK_WINDOW": "1280x720",
+                "MUVIK_PORTAL": "1",
+            })
+            env_api.pop("MUVIK_FRAMEGRAB", None)
+            # **等前一个门户释放 8888。**
+            #
+            # 上面那个进程刚 terminate，端口可能还在 TIME_WAIT；
+            # 紧接着启新进程会得到「WebPortal 端口 8888 绑定失败」，
+            # 日志里自然没有访问令牌（实测踩到，第 209 轮）。
+            # 先探到端口能连（或超时）再继续。
+            import socket as _sock
+            _deadline = _time.time() + 10
+            while _time.time() < _deadline:
+                _s = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+                _s.settimeout(0.3)
+                try:
+                    _s.bind(("127.0.0.1", 8888))
+                    _s.close()
+                    break          # 端口可用
+                except OSError:
+                    _s.close()
+                    _time.sleep(0.3)
+            logf_api = Path(tmpdir) / "portal_plugins.log"
+            with open(logf_api, "w") as _lf2:
+                p_api = sp.Popen(
+                    [str(BIN)], cwd=str(BIN.parent), env=env_api,
+                    stdin=sp.DEVNULL, stdout=_lf2,
+                    stderr=sp.STDOUT)
+                try:
+                    _time.sleep(6)
+                    ltxt = logf_api.read_text(encoding="utf-8",
+                                              errors="replace")
+                    m2 = _re2.search(
+                        r"访问令牌:\s*([0-9a-f]{32})", ltxt)
+                    m3 = _re2.search(
+                        r"WebPortal 局域网配置服务已启动: "
+                        r"http://[^:]+:(\d+)", ltxt)
+                    port2 = int(m3.group(1)) if m3 else 8888
+                    if not m2:
+                        record("网络", "门户插件配置可测", False,
+                               "新进程日志里没有访问令牌")
+                        return
+                    tok2 = m2.group(1)
+                    # ① 列表
+                    got = sp.run(
+                        ["curl", "-s", "--max-time", "5",
+                         "-H", f"X-Auth-Token: {tok2}",
+                         f"http://127.0.0.1:{port2}/api/plugins"],
+                        stdout=sp.PIPE, stderr=sp.DEVNULL,
+                        text=True, timeout=15).stdout
+                    record("网络", "门户 plugins 接口列出插件",
+                           "demo-js-plugin" in got,
+                           f"{len(got)} 字节")
+                    # ② 写配置
+                    newval = "https://saved-by-phone.test"
+                    sp.run(
+                        ["curl", "-s", "-o", "/dev/null",
+                         "--max-time", "5", "-X", "POST",
+                         "-H", f"X-Auth-Token: {tok2}",
+                         "-H", "Content-Type: application/json",
+                         "-d", json.dumps({
+                             "id": "com.community.demo-js-plugin",
+                             "config": {"api_url": newval}}),
+                         f"http://127.0.0.1:{port2}/api/plugins/save"],
+                        stdout=sp.PIPE, stderr=sp.DEVNULL,
+                        timeout=15)
+                    _time.sleep(1.0)
+                    # ③ 磁盘确认
+                    cf = app_api / "plugin_config.dat"
+                    disk = (cf.read_text(encoding="utf-8",
+                                         errors="replace")
+                            if cf.exists() else "")
+                    record("网络", "门户保存的配置真的落盘",
+                           newval in disk,
+                           f"plugin_config.dat {len(disk)} 字节")
+                    # ④ 读回
+                    got2 = sp.run(
+                        ["curl", "-s", "--max-time", "5",
+                         "-H", f"X-Auth-Token: {tok2}",
+                         f"http://127.0.0.1:{port2}/api/plugins"],
+                        stdout=sp.PIPE, stderr=sp.DEVNULL,
+                        text=True, timeout=15).stdout
+                    record("网络", "门户读回的是刚保存的值",
+                           newval in got2,
+                           "GET 里出现新值" if newval in got2
+                           else "GET 里没有新值")
+                finally:
+                    try:
+                        p_api.terminate()
+                        p_api.wait(timeout=8)
+                    except Exception:      # noqa: BLE001
+                        try:
+                            p_api.kill()
+                        except Exception:  # noqa: BLE001
+                            pass
 
 def check_crashlog(tmpdir, media):
     """崩溃处理器真的能捕获崩溃并写日志。
