@@ -997,15 +997,27 @@ def check_store_check_count():
     上述 7 项规格」，而上一轮加了「转场无重影」之后实际已经是 8 项。
     这类数字在每次加检查后都会过期，靠人记不住。
     """
-    doc = ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md"
     sc = ROOT / "scripts" / "check_store_assets.py"
-    if not doc.exists() or not sc.exists():
+    if not sc.exists():
         return
-    dtxt = doc.read_text(encoding="utf-8", errors="ignore")
-    m = re.search(r"逐项校验\s*(\d+)\s*项", dtxt)
-    if not m:
-        return
-    claimed = int(m.group(1))
+    # **两份文档都写了这个数字，都得查。**
+    #
+    # 第 162 轮只改了 `STEAM-RELEASE-REQUIREMENTS.md`（7→8），
+    # 漏了 `store-assets/README.md` 的「规格校验已并入（7 项）」——
+    # 所以这里不能只读一份。
+    docs_to_check = [
+        (ROOT / "docs" / "STEAM-RELEASE-REQUIREMENTS.md",
+         r"逐项校验\s*(\d+)\s*项"),
+        (ROOT / "docs" / "store-assets" / "README.md",
+         r"规格校验已并入[^（]*（(\d+)\s*项"),
+    ]
+    claimed_map = {}
+    for doc, pat in docs_to_check:
+        if not doc.exists():
+            continue
+        m = re.search(pat, doc.read_text(encoding="utf-8", errors="ignore"))
+        if m:
+            claimed_map[doc.name] = int(m.group(1))
 
     # 统计 script 里宣传片段的检查数：`("label", cond, detail)` 三元组
     stxt = sc.read_text(encoding="utf-8", errors="ignore")
@@ -1016,9 +1028,10 @@ def check_store_check_count():
     # 转场检查是单独一段（不在 checks 列表里），算 1
     if "转场无重影" in seg:
         n_checks += 1
-    check("文档写的宣传片校验项数与实际一致", claimed == n_checks,
-          f"文档 {claimed} / 实际 {n_checks} 项"
-          if claimed != n_checks else f"{n_checks} 项")
+    for name, claimed in claimed_map.items():
+        check(f"{name} 的宣传片校验项数与实际一致", claimed == n_checks,
+              f"文档 {claimed} / 实际 {n_checks} 项"
+              if claimed != n_checks else f"{n_checks} 项")
 
 
 def check_readme_test_count():
