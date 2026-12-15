@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <chrono>
+#include <thread>
 #include <sys/stat.h>
 
 using namespace muvik;
@@ -289,6 +291,32 @@ int main() {
     h.getRecord("/m/finished.mkv", r);
     CHECK_EQ(r.position, (int64_t)100, "带进度的写入正常覆盖");
     CHECK_FALSE(r.completed, "重看时 completed 被正确清掉");
+
+    // ── 历史列表必须按时间倒序、且受 limit 限制 ──────────────
+    //
+    // 历史页（`renderRecentContent`）依赖这两点：最新播放的在最上面、
+    // 只列前 30 条。此前 `getRecentList()` 没有任何单测覆盖
+    // （只有历史页渲染被像素级检查了，排序错了看不出来）。
+    //
+    // 时间戳是**秒**级，所以两条记录之间必须真的隔 1 秒以上。
+    TEST_BEGIN("播放历史 / 最近列表按时间倒序并受 limit 限制");
+    {
+        // 清掉前面用例留下的记录，免得干扰排序断言
+        for (const auto& r : h.getRecentList(100)) h.removeRecord(r.path);
+        h.updateProgress("/m/old.mp4", 10, 100, 1, 1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        h.updateProgress("/m/new.mp4", 20, 100, 1, 1);
+        const auto list = h.getRecentList(20);
+        CHECK_EQ(list.size(), (size_t)2, "两条都在");
+        CHECK_EQ(list[0].path, std::string("/m/new.mp4"), "最新的排第一");
+        CHECK_EQ(list[1].path, std::string("/m/old.mp4"), "旧的排第二");
+        CHECK_TRUE(list[0].timestamp > list[1].timestamp, "时间戳确实更新");
+
+        // limit 生效：只取 1 条
+        const auto one = h.getRecentList(1);
+        CHECK_EQ(one.size(), (size_t)1, "limit=1 只返回一条");
+        CHECK_EQ(one[0].path, std::string("/m/new.mp4"), "limit 截断后仍是最新那条");
+    }
 
     TEST_END();
     return TEST_SUMMARY();

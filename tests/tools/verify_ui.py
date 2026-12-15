@@ -844,6 +844,79 @@ def check_audio(tmpdir, media):
     record("音频", "App Nap 抑制生效", appnap, "macOS 后台播放保障")
 
 
+def check_history(tmpdir, media):
+    """历史标签页要真的把播放记录列出来。
+
+    此前「历史」页只在 `consistency`（顶栏状态条）里被打开过一次 ——
+    **没有任何检查验证过它会不会显示记录**（第 207 轮）。
+    一条记录都没有时它是空态，有记录时应该是一列 MediaCell，
+    带进度徽标（`已播 45%` / `已看完`）。
+
+    判据（不是「有内容」——空态也有内容）：
+      · 有记录 vs 空历史的抓帧**显著不同**
+      · 有记录页亮像素显著多于空态（多出的是列表行）
+      · 记录里的文件名出现在日志里？（历史页不打印，故不用）
+    """
+    section("历史标签页")
+    import numpy as np
+
+    recs = [
+        ("/mnt/videos/电影A.mp4", 120, 3600, 1700000000),
+        ("/mnt/videos/电影B.mkv", 600, 1800, 1700000100),
+    ]
+
+    def make_cfg(name, with_records):
+        cfg = Path(tmpdir) / name
+        app = cfg / "yiufplayer"
+        app.mkdir(parents=True, exist_ok=True)
+        if with_records:
+            lines = ["# Yiuf Player Playback History"]
+            for path, pos, dur, ts in recs:
+                lines.append(f"{path}|{pos}|{dur}|{ts}|1|1|0")
+            (app / "history.dat").write_text(
+                "\n".join(lines) + "\n", encoding="utf-8")
+        return cfg
+
+    cfg_on = make_cfg("cfg_hist_on", True)
+    cfg_off = make_cfg("cfg_hist_off", False)
+
+    rc_on, log_on, files_on = grab(
+        tmpdir, "hist_on",
+        {"XDG_CONFIG_HOME": str(cfg_on),
+         "MUVIK_START_TAB": "2",
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+    rc_off, log_off, files_off = grab(
+        tmpdir, "hist_off",
+        {"XDG_CONFIG_HOME": str(cfg_off),
+         "MUVIK_START_TAB": "2",
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+
+    if not (files_on and files_off):
+        record("历史", "抓帧成功", False, "有记录或空态抓帧失败")
+        return
+
+    a_on = load_ppm(files_on[0]).astype(float)
+    a_off = load_ppm(files_off[0]).astype(float)
+    if a_on.shape != a_off.shape:
+        record("历史", "与空历史画面不同", False,
+               f"尺寸不一致 {a_on.shape} vs {a_off.shape}")
+        return
+
+    diff = float(np.abs(a_on - a_off).mean())
+    record("历史", "有记录时画面与空历史不同", diff > 1.0,
+           f"平均差 {diff:.2f}")
+
+    g_on = a_on.mean(axis=2)
+    g_off = a_off.mean(axis=2)
+    b_on = float((g_on > 120).mean() * 100)
+    b_off = float((g_off > 120).mean() * 100)
+    # 两条记录 = 两行 MediaCell（标题/副标题/徽标），亮像素应当明显更多
+    record("历史", "有记录时亮像素多于空态", b_on > b_off + 0.2,
+           f"空态 {b_off:.2f}% → 有记录 {b_on:.2f}%")
+
+
 def check_sheet(tmpdir, media):
     """「视图与排序」浮层能呼出、真的画出来、且会压暗背景。
 
@@ -3678,6 +3751,7 @@ CHECKS = {
     "basic": check_basic_render,
     "tabs": check_tabs,
     "sheet": check_sheet,
+    "history": check_history,
     "video": check_video,
     "k4": check_4k,
     "hdr": check_hdr,
