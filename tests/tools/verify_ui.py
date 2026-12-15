@@ -1092,6 +1092,10 @@ def check_gestures(tmpdir, media):
         ("长按后恢复原速", "【长按恢复】"),
         # 按下态：防住「代码看着有、实际一次都没执行」的静默失效
         ("按钮有按下反馈", "【按钮按下态】"),
+        # **拖动进度条**：`seek_bar_` 分支（on_seek_bar → seek_dragging_
+        # → 松手 seekTo）。与上面的「水平滑动」（全屏横滑 seek）是**两条
+        # 独立路径**，此前一条都没覆盖（第 211 轮）。
+        ("拖动进度条后跳到该位置", "PASS 已跳到拖动位置"),
     ]
     for label, marker in checks:
         line = next((l for l in log.splitlines() if marker in l), "")

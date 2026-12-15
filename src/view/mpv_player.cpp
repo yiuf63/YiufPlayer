@@ -600,6 +600,89 @@ void MPVPlayerView::setupGestureSelfTest() {
                            after < before ? "PASS 已降低" : "FAIL 未变化");
     }, "亮度"});
 
+    // 4.5 拖动进度条 → 松手后跳到该位置。
+    //
+    // **放在「水平滑动」之前**：这两项都在验 seek，但走的是两条不同路径 ——
+    //   · 水平滑动 = 全屏横滑，`on_seek_bar == false`
+    //   · 拖动进度条 = 落在 `seek_bar_` 命中区内，`on_seek_bar == true`
+    // 只测一条等于没测（第 211 轮补）。
+    //
+    // 为什么放前面：自检序列很长（十余步、约 5 秒），排在最后时
+    // `MPVPlayerView` 可能已因播放结束被析构，回调访问悬垂 `self`
+    // 会段错误（实测 `mpv_` 读出 0x0）。两步都有 `mpv_` 存活检查兜底。
+    //
+    // 分三步（同第 5/6 项：seek 是异步的，不能在同一段主线程代码里等）：
+    //   ① 让 OSD 显示并布局出 seek_bar_ 的几何
+    //   ② 从条的 20% 拖到 70%（只更新预览，不真的 seek）
+    //   ③ 松手后从 mpv 读 time-pos，应当接近 70% 处
+    static int64_t drag_before = 0;
+    static float drag_target_x = 0.0f;
+    static double drag_target_t = 0.0;
+    steps.push_back({450, [self]() {
+        // **必须用 showOSD(true)**：只设 osd_visible_ 不够 ——
+        // 前面 7 项累计已超过 OSD 自动隐藏的 4.5 秒，
+        // 而 `drawOverlay` 在 OSD 不可见时会清空 `seek_bar_`。
+        self->showOSD(true);
+    }, "进度条(显示OSD)"});
+
+    // 等一帧让 drawOverlay 重新算出 seek_bar_ 的几何再拖。
+    steps.push_back({250, [self]() {
+        // **先确认播放器还活着。**
+        //
+        // 手势自检序列很长（十余步、约 5 秒）。如果素材较短、
+        // 或者中途触发了退出，`MPVPlayerView` 会被析构 —— 后续回调
+        // 仍在队列里，再访问 `self` 就是 use-after-free（实测段错误，
+        // 且日志里 `self->mpv_` 读出 0x0）。这里做存活检查，
+        // 把「播放器已退出」报成明确的 FAIL 而不是崩溃。
+        if (!self->mpv_) {
+            brls::Logger::info("【进度条拖动】播放器已退出（mpv_=null）-> SKIP");
+            return;
+        }
+        brls::Logger::info("【进度条拖动】进入拖动步 valid={} total={} osd={}",
+                           self->seek_bar_.valid() ? "是" : "否",
+                           self->total_duration_,
+                           self->osd_visible_ ? "显示" : "隐藏");
+        if (!self->seek_bar_.valid() || self->total_duration_ <= 0) {
+            brls::Logger::info("【进度条拖动】seek_bar 未布局（valid={} total={}）-> FAIL",
+                               self->seek_bar_.valid() ? "是" : "否",
+                               self->total_duration_);
+            return;
+        }
+        drag_before = self->current_position_;
+        const auto& sb = self->seek_bar_;
+        const float y = sb.hit_y + sb.hit_h * 0.5f;
+        const float x0 = sb.x + sb.w * 0.2f;
+        drag_target_x = sb.x + sb.w * 0.7f;
+        drag_target_t = self->seekBarTimeAt(drag_target_x);
+        injectTouch(self, brls::TouchPhase::START, x0, y);
+        for (int i = 1; i <= 8; ++i) {
+            injectTouch(self, brls::TouchPhase::STAY,
+                        x0 + (drag_target_x - x0) * i / 8.0f, y);
+        }
+        brls::Logger::info("【进度条拖动】起点 x={} 终点 x={} 拖动中 seek_dragging={}",
+                           x0, drag_target_x,
+                           self->seek_dragging_ ? "是" : "否");
+        injectTouch(self, brls::TouchPhase::END, drag_target_x, y);
+    }, "进度条(拖动并松手)"});
+
+    steps.push_back({300, [self]() {
+        if (!self->mpv_) {
+            brls::Logger::info("【进度条拖动】播放器已退出 -> 跳过校验");
+            return;
+        }
+        double mpv_pos = -1;
+        char* p = mpv_get_property_string(self->mpv_, "time-pos");
+        if (p) { mpv_pos = atof(p); mpv_free(p); }
+        // 目标时间 = 拖动落点对应的秒数。允许 ±3 秒误差（拖动落点
+        // 换算本身是浮点、time-pos 也有采样延迟）。
+        const bool ok = mpv_pos > 1.0 &&
+                        std::abs(mpv_pos - drag_target_t) < 3.0;
+        brls::Logger::info(
+            "【进度条拖动】前 pos={}s 目标={}s mpv_time-pos={}s -> {}",
+            drag_before, drag_target_t, mpv_pos,
+            ok ? "PASS 已跳到拖动位置" : "FAIL 未跳转");
+    }, "进度条(校验)"});
+
     // 5. 水平滑动 -> 应触发 seek
     //
     // 注意：分两步。第一步只注入手势，第二步（由后台线程延后调度）
