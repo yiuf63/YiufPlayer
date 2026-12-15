@@ -2472,6 +2472,41 @@ def main():
         check("主题文档不指向不存在的目录", not bad_ref,
               "仍写着 resources/themes/（该目录不存在）" if bad_ref else "")
 
+    # ── 视图与排序浮层必须写进按键表 ────────────────────────
+    #
+    # 空状态文案写着「按 BACK 打开视图与排序」，但 `使用指南` 的按键表里
+    # **没有 BACK 这一行**（第 206 轮发现）—— 用户照着界面提示按键，
+    # 回文档查却查不到。同时浮层自身（分组/内容/排序/筛选/顺序五组）
+    # 也一个字没写。
+    print("\n── 视图与排序浮层 ──")
+    ug2 = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    # **必须出现在「手柄按键速查」的表格行里**，不能只靠正文提到 ——
+    # 第一版只查全文字符串，把表格行删掉后正文那句「按 BACK（Select）」
+    # 仍能命中（反向验证发现）。
+    back_row = any(ln.startswith("| **BACK（Select）**")
+                   for ln in ug2.splitlines())
+    check("按键表包含 BACK", back_row,
+          "" if back_row else "按键表没有 BACK 行")
+    check("文档描述了视图与排序浮层",
+          "视图与排序（按 BACK）" in ug2 and "全部平铺" in ug2,
+          "" if "视图与排序（按 BACK）" in ug2 else "未记录浮层")
+    # 空状态文案与文档提到的是同一个键
+    fbr2 = (ROOT / "src" / "activity" / "file_browser_activity.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    check("空状态提示的键与文档一致",
+          "按 BACK 打开视图与排序" in fbr2
+          and "**BACK（Select）**" in ug2,
+          "" if "按 BACK 打开视图与排序" in fbr2 else "源码文案已变")
+    # 浮层的五组选项名都应在文档里出现
+    vs = (ROOT / "src" / "view" / "view_sheet.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    groups = [g for g in ("分组", "内容", "排序", "筛选", "升序", "降序")
+              if f'"{g}"' in vs]
+    missing = [g for g in groups if g not in ug2]
+    check("浮层五组选项都写进文档", not missing,
+          f"缺：{missing}" if missing else f"{len(groups)} 组均已写入")
+
     # ── 门户二维码必须带访问令牌 ────────────────────────────
     #
     # 实测（第 202 轮）：`getPortalUrlWithToken()` 定义了**从未被调用**，

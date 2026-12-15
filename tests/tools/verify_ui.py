@@ -844,6 +844,84 @@ def check_audio(tmpdir, media):
     record("音频", "App Nap 抑制生效", appnap, "macOS 后台播放保障")
 
 
+def check_sheet(tmpdir, media):
+    """「视图与排序」浮层能呼出、真的画出来、且会压暗背景。
+
+    这块浮层是媒体库页的主界面之一（分组/内容/排序/筛选/升降序 5 组
+    选项，`ViewSheet`）。**此前完全没有自动检查**：`MUVIK_OPEN_SHEET`
+    钩子只被 store 截图脚本用过，没人断言过它到底出没出来
+    （第 206 轮）。
+
+    判据设计（三个条件缺一不可）：
+      1. 日志出现 `自检：呼出视图与排序` —— 钩子执行了
+      2. 画面与无浮层基线**显著不同** —— 浮层真的画了
+      3. 画面整体**变暗** —— `ViewSheet::draw()` 画了压暗遮罩
+         （「浮层浮在原亮度列表上读不出重点」正是它自己的注释）
+    """
+    section("视图与排序浮层")
+    import numpy as np
+
+    cfg = Path(tmpdir) / "cfg_sheet"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(
+        tmpdir, "sheet_on",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_OPEN_SHEET": "1",
+         "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+    record("视口浮层", "钩子执行（日志确认）", "自检：呼出视图与排序" in log,
+           next((ln.strip() for ln in log.splitlines()
+                 if "呼出视图与排序" in ln), "日志里没有自检行"))
+
+    cfg2 = Path(tmpdir) / "cfg_sheet_base"
+    cfg2.mkdir(parents=True, exist_ok=True)
+    rc2, log2, files2 = grab(
+        tmpdir, "sheet_off",
+        {"XDG_CONFIG_HOME": str(cfg2),
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+
+    if not (files and files2):
+        record("视口浮层", "抓帧成功", False, "浮层或基线抓帧失败")
+        return
+
+    a_on = load_ppm(files[0]).astype(float)
+    a_off = load_ppm(files2[0]).astype(float)
+    if a_on.shape != a_off.shape:
+        record("视口浮层", "画面与基线不同", False,
+               f"尺寸不一致 {a_on.shape} vs {a_off.shape}")
+        return
+
+    diff = float(np.abs(a_on - a_off).mean())
+    record("视口浮层", "画面与无浮层基线显著不同", diff > 5.0,
+           f"平均差 {diff:.1f}")
+
+    g_on = a_on.mean(axis=2)
+    g_off = a_off.mean(axis=2)
+
+    # ── 遮罩判据必须看「面板之外」──
+    #
+    # 第一版看「整体亮像素下降」，反向验证时发现**不成立**：
+    # 把遮罩整段注释掉后，亮像素仍从 2.39% 降到 2.10% ——
+    # 面板本身（y≈325..778，x≈236..1219）盖住了内容，也会让亮像素变少。
+    # 「面板盖住内容」和「遮罩压暗背景」在这个指标上是混在一起的。
+    #
+    # 改看**面板上方**（y 150..300）—— 那块只有遮罩、没有面板：
+    #   有遮罩 17.2 / 无遮罩 20.6 / 基线 20.6
+    top_on = g_on[int(g_on.shape[0] * 0.19):int(g_on.shape[0] * 0.375), :]
+    top_off = g_off[int(g_off.shape[0] * 0.19):int(g_off.shape[0] * 0.375), :]
+    m_on, m_off = float(top_on.mean()), float(top_off.mean())
+    record("视口浮层", "面板外区域被遮罩压暗", m_on < m_off - 1.0,
+           f"面板上方均值 {m_off:.1f} → {m_on:.1f}")
+
+    # 浮层区域本身必须有内容（不是整屏纯黑）
+    center = g_on[int(g_on.shape[0] * 0.42):int(g_on.shape[0] * 0.9),
+                  int(g_on.shape[1] * 0.2):int(g_on.shape[1] * 0.95)]
+    record("视口浮层", "浮层区域有内容（不是整屏黑）",
+           float(center.std()) > 5.0,
+           f"面板区 std={float(center.std()):.1f}")
+
+
 def check_gestures(tmpdir, media):
     """五项触控手势。"""
     section("触控手势")
@@ -3599,6 +3677,7 @@ CHECKS = {
     "osd": check_osd,
     "basic": check_basic_render,
     "tabs": check_tabs,
+    "sheet": check_sheet,
     "video": check_video,
     "k4": check_4k,
     "hdr": check_hdr,
