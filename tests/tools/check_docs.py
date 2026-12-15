@@ -2488,6 +2488,106 @@ def main():
                   vals and min(vals) == 0.75 and max(vals) == 2.0,
                   f"代码 {min(vals)}x ~ {max(vals)}x" if vals else "未解析")
 
+    # ── 英文商店文案：与中文版**同等核对** ──────────────────────
+    #
+    # 实测（第 173 轮）：第 159 轮补了 `store-description-en.md`，
+    # 但上面那一整套核对（格式列表 / 字幕格式 / 画面比例档数 / 倍速区间 /
+    # 续播阈值 / 外部链接）**只读了中文版**。
+    # 英文版写错格式或档数，一条检查都不会红。
+    #
+    # 这是双语文档的通病：主语言有检查，译文没人管。
+    print("\n── 英文商店文案核对 ──")
+    en_sd2 = ROOT / "docs" / "store-assets" / "store-description-en.md"
+    if en_sd2.exists():
+        ent = en_sd2.read_text(encoding="utf-8", errors="ignore")
+        scan2 = (ROOT / "src" / "utils" / "scanner.cpp").read_text(
+            encoding="utf-8", errors="ignore")
+        mp2 = (ROOT / "src" / "view" / "mpv_player.cpp").read_text(
+            encoding="utf-8", errors="ignore")
+
+        # ① 格式列表：「plays A / B / C and other common formats」
+        _fl = next((ln for ln in ent.splitlines()
+                    if "plays MP4" in ln or "plays " in ln
+                    and "/" in ln and "common formats" in ln), "")
+        if _fl and "plays " in _fl:
+            seg2 = _fl.split("plays ", 1)[1].split(" and")[0]
+            listed2 = [w.strip().lower() for w in seg2.split("/")
+                       if w.strip() and w.strip().isascii()]
+            if listed2:
+                bad2 = [f for f in listed2 if f'".{f}"' not in scan2]
+                check("英文文案里的格式都受支持", not bad2,
+                      f"文案提到但代码不认：{bad2}" if bad2
+                      else f"{len(listed2)} 个格式全部受支持")
+        else:
+            check("英文文案里的格式都受支持", False,
+                  "找不到英文格式列表（改文案时要同步改检查）")
+
+        # ② 字幕格式：「embedded and external (SRT / ASS / VTT)」
+        m_sub2 = re.search(
+            r"embedded and external \(([^)]+)\)", ent)
+        if m_sub2:
+            sl2 = [x.strip().lower() for x in m_sub2.group(1).split("/")
+                   if x.strip()]
+            bad_s2 = [f for f in sl2 if f'".{f}"' not in scan2]
+            check("英文文案里的字幕格式都受支持", not bad_s2,
+                  f"文案提到但代码不认：{bad_s2}" if bad_s2
+                  else f"{len(sl2)} 个字幕格式全部受支持")
+
+        # ③ 画面比例档数：文案列的必须与 AspectRatioMode 枚举一致
+        m_asp2 = re.search(r"\*\*Aspect ratio\*\*:\s*([^\n]+)", ent)
+        en_src2 = ROOT / "include" / "model" / "media_item.hpp"
+        if m_asp2 and en_src2.exists():
+            etxt2 = en_src2.read_text(encoding="utf-8", errors="ignore")
+            em2 = re.search(r"enum class AspectRatioMode \{([^}]+)\}", etxt2)
+            if em2:
+                body2 = re.sub(r"//[^\n]*", "", em2.group(1))
+                modes2 = [x.strip() for x in body2.split(",") if x.strip()]
+                claimed2 = [x.strip() for x in m_asp2.group(1).split("/")]
+                check("英文文案的画面比例档数与代码一致",
+                      len(claimed2) == len(modes2),
+                      f"文案列 {len(claimed2)} 档 / 代码 {len(modes2)} 档"
+                      if len(claimed2) != len(modes2) else "")
+
+        # ④ 倍速区间：文案写 0.75x to 2.0x
+        if "0.75x" in ent and "2.0x" in ent:
+            m_sp2 = re.search(
+                r"static const double speeds\[\] = \{([^}]+)\}", mp2)
+            if m_sp2:
+                vals2 = [float(x) for x in
+                         re.findall(r"([0-9.]+)", m_sp2.group(1))]
+                check("英文文案的倍速区间与代码一致",
+                      vals2 and min(vals2) == 0.75 and max(vals2) == 2.0,
+                      f"代码 {min(vals2)}x ~ {max(vals2)}x")
+
+        # ⑤ 续播阈值：past 15 seconds
+        m_rs2 = re.search(r"past (\d+) seconds", ent)
+        ph2 = ROOT / "include" / "utils" / "playback_history.hpp"
+        if m_rs2 and ph2.exists():
+            pt2 = ph2.read_text(encoding="utf-8", errors="ignore")
+            km2 = re.search(r"kResumeMinSeconds\s*=\s*(\d+)", pt2)
+            if km2:
+                check("英文文案的续播阈值与代码一致",
+                      m_rs2.group(1) == km2.group(1),
+                      f"文案 {m_rs2.group(1)}s / 代码 {km2.group(1)}s"
+                      if m_rs2.group(1) != km2.group(1) else "")
+
+        # ⑥ 不得含外部链接
+        has_link2 = ("http://" in ent) or ("https://" in ent)
+        check("英文商店文案里没有外部链接", not has_link2,
+              "" if not has_link2 else "Valve 禁止在描述里放外部链接")
+
+        # ⑦ 存储空间与 system-requirements 一致
+        sr5 = ROOT / "docs" / "store-assets" / "system-requirements.md"
+        if sr5.exists():
+            srt = sr5.read_text(encoding="utf-8", errors="ignore")
+            m_sr5 = re.search(r"\| 存储空间 \| (\d+) MB", srt)
+            m_en5 = re.search(r"Storage:\s*(\d+) MB", ent)
+            if m_sr5 and m_en5:
+                check("英文文案的存储空间与系统需求一致",
+                      m_sr5.group(1) == m_en5.group(1),
+                      f"system-requirements={m_sr5.group(1)} / en={m_en5.group(1)}"
+                      if m_sr5.group(1) != m_en5.group(1) else "")
+
     # ── Steam 商店短描述：长度必须在上限内、字数声明必须准确 ──
     #
     # Valve 对 Short Description 有 300 字符上限，超了会在后台截断。
