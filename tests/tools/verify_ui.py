@@ -903,6 +903,88 @@ def check_audio(tmpdir, media):
     record("音频", "App Nap 抑制生效", appnap, "macOS 后台播放保障")
 
 
+def check_now_playing(tmpdir, media):
+    """「正在播放」状态条必须真的出现（音乐后台播放的可见入口）。
+
+    用户指南：主界面「常驻一条『正在播放』状态条，显示曲名与进度」。
+    它由 `NowPlayingBar` 自绘、绝对定位在 footer 上方 64px 处。
+    此前**没有任何自动化检查**（第 223 轮）——
+    验收时把 `setVisibility(VISIBLE)` 写错或 `refresh()` 不调用，
+    界面照样「能播音乐」，只是**完全看不到正在放什么**。
+
+    判据用**同一配置下「有音频 vs 无音频」两帧的逐行差异**：
+      · 差异只出现在底部 64px 条带（y 672..735）
+      · 条带内平均差异 > 3.0（实测 9.3）
+      · footer 行（y≥736，提示栏）完全不变（diff≈0，说明没盖住按键说明）
+    """
+    section("正在播放条")
+    import numpy as np
+    if not media or not media.get("audio"):
+        record("正在播放", "有音频素材", SKIP, "缺少测试素材")
+        return
+
+    audio = str(media["audio"])
+    cfg = Path(tmpdir) / "cfg_nowplaying"
+    cfg.mkdir(parents=True, exist_ok=True)
+
+    rc_a, log_a, f_a = grab(
+        tmpdir, "np_audio",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "4000"},
+        args=[audio])
+    rc_b, log_b, f_b = grab(
+        tmpdir, "np_base",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "4000"})
+    if not f_a or not f_b:
+        record("正在播放", "两帧都抓到", False,
+               f"有音频={bool(f_a)} 无音频={bool(f_b)}")
+        return
+
+    routed = "直接播放音频" in log_a
+    record("正在播放", "音频走了后台播放器", routed,
+           "找到「直接播放音频」" if routed else "日志里没有")
+
+    a = load_ppm(f_a[0]).astype(float)
+    b = load_ppm(f_b[0]).astype(float)
+    if a.shape != b.shape:
+        record("正在播放", "两帧尺寸一致", False, f"{a.shape} vs {b.shape}")
+        return
+
+    d = np.abs(a - b).mean(axis=2)
+    rows = d.mean(axis=1)
+    h = rows.shape[0]
+    # bar 位于 footer(64) 之上 64px：y [h-128, h-64)
+    bar = rows[h - 128:h - 64]
+    footer = rows[h - 64:]
+    sig = [y for y in range(h) if rows[y] > 3.0]
+    in_band = (len(sig) > 0
+               and min(sig) >= h - 130
+               and max(sig) <= h - 60)
+    record("正在播放", "底部出现 64px 状态条", in_band and float(bar.mean()) > 3.0,
+           f"差异行 {min(sig) if sig else '-'}..{max(sig) if sig else '-'}"
+           f"（应落在 {h - 128}..{h - 64}），条带平均差 {bar.mean():.1f}")
+    record("正在播放", "状态条不盖住底部按键提示", float(footer.mean()) < 1.0,
+           f"footer 平均差 {footer.mean():.2f}")
+
+    # 曲名要出现在条上。
+    #
+    # **不能直接数「条带里亮像素占比」。** 带内原本就有列表行/滚动内容
+    #（实测基线亮像素 1.10%，比有音频的 0.67% 还高）—— 因为状态条是
+    # 不透明深色底（surface 98%），它反而**盖住**了原有文字。
+    # 正确判据是「**新增**的亮像素」：音轨帧亮、基线帧不亮。
+    # 实测新增 0.67%，diff>40 的像素占 2.75%。
+    ga = a.mean(axis=2)[h - 128:h - 64]
+    gb = b.mean(axis=2)[h - 128:h - 64]
+    new_bright = float(((ga > 120) & (gb < 90)).mean() * 100)
+    diff40 = float((np.abs(ga - gb) > 40).mean() * 100)
+    record("正在播放", "状态条上有曲名与进度文字",
+           new_bright > 0.25 and diff40 > 1.0,
+           f"新增亮像素 {new_bright:.2f}%（基线被盖住），强差异 {diff40:.2f}%")
+
+
 def check_series(tmpdir, media):
     """剧集详情页（`SeriesActivity`）能打开、列出分集、并显示续播进度。
 
@@ -4227,6 +4309,7 @@ CHECKS = {
     "hdr": check_hdr,
     "subtitle": check_subtitle,
     "audio": check_audio,
+    "now_playing": check_now_playing,
     "gestures": check_gestures,
     "playlist": check_playlist,
     "screens": check_screens,
