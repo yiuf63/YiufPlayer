@@ -2960,6 +2960,26 @@ def main():
           "未引用/未文档化: " + "、".join(_orphan[:6]) if _orphan
           else f"{len(_src_hooks)} 个钩子均已引用或文档化")
 
+    # ── 退出确认对话框必须有自动断言 ────────────────────────
+    #
+    # `STEAM-CONTROLLER.md` 把「根页面 B 弹退出确认框」标成已覆盖，
+    # 但第 246 轮核对发现：冒烟里所有 B 都用在播放页 / 文件夹 / 软键盘上，
+    # **根页面的退出确认只有人工点过**。这是「完全支持控制器」第 5 项
+    #（控制器退出闭环）的唯一自动化依据。
+    print("\n── 控制器退出闭环 ──")
+    _smoke_txt = (ROOT / "src" / "selftest" / "functional_smoke.cpp"
+                  ).read_text(encoding="utf-8", errors="ignore")
+    _sct = (ROOT / "docs" / "STEAM-CONTROLLER.md").read_text(
+        encoding="utf-8", errors="ignore")
+    check("冒烟断言了「根页面按 B 弹出退出确认框」",
+          "根页面按 B 弹出退出确认框" in _smoke_txt, "")
+    check("冒烟断言了「取消退出后回到主界面」",
+          "取消退出后回到主界面" in _smoke_txt, "")
+    check("STEAM-CONTROLLER 不再写「退出确认框本人实测过一次」",
+          "退出确认框本人实测过一次" not in _sct,
+          "" if "退出确认框本人实测过一次" not in _sct
+          else "文档仍把自动检查说成人工实测")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():

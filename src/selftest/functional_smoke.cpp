@@ -622,6 +622,56 @@ void runFunctionalSmoke() {
               f ? std::string("焦点=") + f->describe() : "焦点为空（手柄会失效）");
     }});
 
+    // ── 控制器退出闭环（Steam「完全支持控制器」第 5 项）──
+    //
+    // `STEAM-CONTROLLER.md` 把「根页面 B 弹退出确认框」标成已覆盖，
+    // 依据写的是「verify_ui --only functional；退出确认框本人实测过一次」。
+    // 但冒烟里此前所有 B 都用在播放页 / 文件夹 / 软键盘上，
+    // **根页面的退出确认从来没有自动断言过** —— 只有人工点过。
+    //
+    // 行为细节（实测）：borealis TabFrame 在内容区注册了自己的 B 动作
+    //（`giveFocus(this->sidebar)`）。所以焦点在内容卡上时，第一次 B
+    // 只是把焦点交回侧栏（返回上一级），**第二次 B 才弹退出确认框**；
+    // 若焦点本来就在侧栏，一次 B 就直接弹。这里循环最多按 3 次，
+    // 直到栈深增加 —— 两种起点都能覆盖。
+    //
+    // 断言：对话框压栈（+1）；再按 B 可取消并回到主界面（栈深回到 1）。
+    // 不能断言「弹出后进程退出」—— 是确认框，取消后还要继续用。
+    steps.push_back({600, "退到媒体库总览", []() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) return;
+        for (int i = 0; i < 4 && fb->libraryInFolderForTest(); ++i) {
+            brls::Application::injectButton(brls::BUTTON_B);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        check("已回到媒体库总览（不进文件夹）",
+              !fb->libraryInFolderForTest(),
+              fb->libraryInFolderForTest() ? "仍在文件夹里" : "ok");
+    }});
+
+    steps.push_back({400, "根页面按 B 弹退出确认", []() {
+        const size_t before = stackDepth();
+        bool opened = false;
+        for (int i = 0; i < 3; ++i) {
+            brls::Application::injectButton(brls::BUTTON_B);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            if (stackDepth() > before) { opened = true; break; }
+        }
+        check("根页面按 B 弹出退出确认框", opened,
+              "栈深 " + std::to_string(before) + " -> " +
+              std::to_string(stackDepth()) + "（期望 +1，对话框压栈）");
+    }});
+
+    steps.push_back({300, "按 B 取消退出确认", []() {
+        brls::Application::injectButton(brls::BUTTON_B);
+    }});
+
+    steps.push_back({700, "取消后回到主界面", []() {
+        check("取消退出后回到主界面", stackDepth() == 1,
+              "深度=" + std::to_string(stackDepth()) + "（期望 1）");
+    }});
+
     // 6. 汇总
     steps.push_back({300, "汇总", []() {
         if (g_failures == 0) {

@@ -141,7 +141,7 @@
 在提交 Valve 审核员前，按以下清单逐项**在实机**走一遍：
 
 **已有自动化证据（无需实机即可确认）**
-- [x] 手柄按键分发链路：27 个断言走 `injectButton()` 全链路，覆盖
+- [x] 手柄按键分发链路：30 个断言走 `injectButton()` 全链路，覆盖
   A/B/方向键/L1/R1/X/Y/R3/L3/START（`verify_ui --only functional`）
 - [x] 虚拟键盘能弹出并渲染（`verify_ui --only keyboard`：面板条带亮度 47 vs 21）
   —— **只验到「弹出」**；「按 A 能输入字符、START 能提交、X 能退格」
@@ -149,7 +149,9 @@
 - [x] 播放 4K 视频、快进退、字幕切换、音量调节
   （`verify_ui --only k4 / gestures / subtitle / feedback`）
 - [x] 按 B 退出播放页回到上一级、根页面 B 弹退出确认框
-  （`verify_ui --only functional`；退出确认框本人实测过一次）
+  （`verify_ui --only functional`：冒烟里**断言**了「根页面按 B 让活动栈 +1
+  （对话框压栈）」与「再按 B 取消后栈回到 1」。第 246 轮补上 ——
+  此前这一条只有人工点过，自动检查里所有 B 都用在播放页/文件夹/软键盘上）
 
 **必须实机确认（目前未做）**
 - [ ] 从 Steam 大屏模式（Big Picture）用**手柄**启动，全程无需碰触鼠标键盘
