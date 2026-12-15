@@ -2623,6 +2623,37 @@ def main():
               "- [ ]" in sct and "必须实机确认" in sct,
               "全部 [x] = 自评成既成事实")
 
+    # ── 顶栏状态条（时间 / Wi-Fi / 电量）必须写进使用指南 ────
+    #
+    # `StatusStripView` / `attachStatusStrip` 在 6 个页面常驻显示时间、电量，
+    # 掌机上看电量是刚需 —— 而使用指南此前**一个字都没提**（第 229 轮）。
+    print("\n── 顶栏状态条 ──")
+    ug_ss = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    ss_src = (ROOT / "src" / "ui" / "status_strip.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    # 文档要写到这三样。
+    # **必须带「顶栏」上下文**：只查「时间/电量」会命中别的句子
+    #（「按最近播放时间排序」「电量消耗快」），反向验证时删掉整段仍通过。
+    # 判据：找到提到「顶栏」的那一段，段内必须同时出现三样。
+    ss_blocks = [b for b in re.split(r"\n\s*\n", ug_ss) if "顶栏" in b]
+    ss_ctx = "\n".join(ss_blocks)
+    for label, kw in (("时间", "时间"), ("Wi-Fi", "Wi-Fi"), ("电量", "电量")):
+        check(f"使用指南说明顶栏显示{label}", kw in ss_ctx,
+              "" if kw in ss_ctx else f"顶栏画了{label}，文档没提")
+    # 代码确实画了这三样（反向确认文档不是凭空写）
+    check("顶栏状态条代码确有 time/battery/wifi",
+          "info.clock" in ss_src and "battery_percent" in ss_src
+          and "wifi_level" in ss_src, "")
+    # 六个页面都调用了 attachStatusStrip（二级页也要有）
+    attached = 0
+    for f in (ROOT / "src").rglob("*.cpp"):
+        t2 = f.read_text(encoding="utf-8", errors="ignore")
+        if "attachStatusStrip(frame_" in t2:
+            attached += 1
+    check("二级页面也挂状态条（attachStatusStrip）", attached >= 5,
+          f"{attached} 个页面挂了状态条")
+
     # ── 播放列表里的增强功能必须写进使用指南 ────────────────
     #
     # 播放列表对话框里有三行功能（A-B 循环 / 睡眠定时 / 字幕样式），

@@ -445,6 +445,78 @@ def check_basic_render(tmpdir, media):
         record("基础渲染", "英文界面有内容", False, "抓帧失败")
 
 
+def check_status_strip(tmpdir, media):
+    """顶栏状态条：时间 / Wi-Fi / 电量。
+
+    `StatusStripView` 是纯自绘（`drawStatusStrip`）—— 时间、电量图标、
+    Wi-Fi 三根弧线。此前**没有任何自动检查**（第 229 轮）：
+    `attachStatusStrip` 写错、宽度被挤掉、时间被底栏重复显示，
+    都不会有任何信号。
+
+    判据（1280x800，顶栏高 92）：
+      · 顶栏右侧（x≥1000）有成片亮像素 —— 时间+图标已绘制
+      · 亮像素集中在 y 30..60（垂直居中，不是贴顶/沉底）
+      · 画面里只有**一份**时间：底栏左侧（x<260, y≥736）必须全空
+        （曾经顶栏与底栏各画一个时间，实测 00:56 vs 00:56:50）
+      · 二级页面（插件管理）也带状态条
+    """
+    section("顶栏状态条")
+    import numpy as np
+
+    cfg = Path(tmpdir) / "cfg_status"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(
+        tmpdir, "status",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+    if not files:
+        record("状态条", "抓帧成功", False, f"rc={rc}")
+        return
+
+    a = load_ppm(files[0])
+    g = a.mean(axis=2)
+    h, w = g.shape
+    rec = g[0:92, 1000:w]
+    ys, xs = np.nonzero(rec > 120)
+    record("状态条", "顶栏右侧有状态信息（时间/图标）",
+           len(ys) > 50,
+           f"{len(ys)} 个亮像素（x {int(xs.min()) + 1000 if len(xs) else '-'}"
+           f"..{int(xs.max()) + 1000 if len(xs) else '-'}）")
+    if len(ys) > 0:
+        y0, y1 = int(ys.min()), int(ys.max())
+        record("状态条", "状态条垂直居中于顶栏（y 30..60）",
+               30 <= y0 and y1 <= 60,
+               f"y 范围 {y0}..{y1}（顶栏高 92）")
+        # 时间应在最左（x 约 1090）—— 内容存在即可，不卡死精确位置
+        record("状态条", "状态条在顶栏右半区（x>1000）",
+               int(xs.min()) + 1000 > w * 0.75,
+               f"最左亮像素 x={int(xs.min()) + 1000} / 宽 {w}")
+
+    # 底栏左侧必须为空（时间不能在底栏重复出现）
+    foot_left = g[h - 64:h, 0:260]
+    record("状态条", "底栏不重复显示时间",
+           float((foot_left > 120).mean() * 100) < 0.01,
+           f"底栏左侧亮像素 {(foot_left > 120).mean() * 100:.2f}%"
+           f"（std={foot_left.std():.1f}）")
+
+    # 二级页面也必须带状态条（attachStatusStrip）
+    rc2, log2, files2 = grab(
+        tmpdir, "status_plugins",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_OPEN_PLUGINS": "1",
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_FRAMEGRAB_AT_MS": "2500"})
+    if files2:
+        g2 = load_ppm(files2[0]).mean(axis=2)
+        rec2 = g2[0:92, 1000:w]
+        record("状态条", "二级页面（插件管理）也有状态条",
+               float((rec2 > 120).mean() * 100) > 0.5,
+               f"顶栏右侧亮像素 {(rec2 > 120).mean() * 100:.2f}%")
+    else:
+        record("状态条", "二级页面（插件管理）也有状态条", False, "抓帧失败")
+
+
 def check_theme(tmpdir, media):
     """三套内置主题（深色 / OLED 真黑 / 浅色）必须真的改变渲染结果。
 
@@ -4686,6 +4758,7 @@ def check_steam_paths(tmpdir, media):
 CHECKS = {
     "font": check_font,
     "theme": check_theme,
+    "status_strip": check_status_strip,
     "osd": check_osd,
     "basic": check_basic_render,
     "tabs": check_tabs,
