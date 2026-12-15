@@ -395,6 +395,34 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_user_guide_binary_name():
+    """使用指南里的启动命令与配置目录必须用当前名字。
+
+    实测（第 180 轮）：`docs/使用指南.md` 里
+      · 配置目录写「`$XDG_CONFIG_HOME/muvik/`」—— 实际是 `yiufplayer`
+        （同一页上面的表格却写 `~/.config/yiufplayer/`，自相矛盾）
+      · 五处 `./muvik` 启动命令 —— 产物与软链已改名为 `yiufplayer`
+
+    用户照着做会 white 找到不存在的目录；这与「文档写错比代码 bug
+    更伤」是同一类问题。
+
+    判据：使用指南里不得出现 `./muvik` 与 `$XDG_CONFIG_HOME/muvik`。
+    """
+    doc = ROOT / "docs" / "使用指南.md"
+    if not doc.exists():
+        return
+    bad = []
+    for i, ln in enumerate(doc.read_text(encoding="utf-8",
+                                         errors="ignore").splitlines(), 1):
+        if "./muvik" in ln or "$XDG_CONFIG_HOME/muvik" in ln:
+            # 说明「旧版/自动迁移」的句子允许
+            if "旧" in ln or "迁移" in ln:
+                continue
+            bad.append(f"使用指南.md:{i}")
+    check("使用指南的命令与配置目录用的是当前名字", not bad,
+          f"残留：{bad[:4]}" if bad else "")
+
+
 def check_build_binary_name_refs():
     """文档/脚本里的构建产物路径必须用真实二进制名。
 
@@ -1158,6 +1186,7 @@ def main():
     check_repo_url_references()
     check_flatpak_manifest_consistency()
     check_build_binary_name_refs()
+    check_user_guide_binary_name()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
