@@ -32,6 +32,7 @@
 | **Flatpak 构建** | **未执行**（需 flatpak-builder + 网络） | **是** |
 | **Steam Deck 实机** | **未验证** | **是** |
 | 人工验收 | 未进行 | 是 |
+| **发版流水线（release.yml）** | ⚠️ **会被 macOS runner 容量卡住** —— 见下「阻断项 5」 | **是**（打 tag 时） |
 
 一条命令看当前状态：
 
@@ -99,7 +100,7 @@ cmake --build build-release -j
 ```bash
 python3 tests/tools/license_audit.py --strict     # 退出码 0（产物不含 GPL 组件）
 python3 tests/tools/release_check.py              # 退出码 0
-./build-release/muvik                       # 能正常播放
+./build-release/yiufplayer                   # 能正常播放
 ```
 
 **注意**：脚本已内置两道防线，不要绕过它们——
@@ -185,7 +186,7 @@ flatpak run org.muvik.Muvik /path/to/video.mp4
 # 1. 装完后先看资源定位
 MUVIK_FRAMEGRAB=/tmp/g.ppm \
 MUVIK_FRAMEGRAB_START=120 \
-  ./muvik
+  ./yiufplayer
 # 日志里应有：资源目录: /path/to/resources
 
 # 2. 跑端到端验证（Linux 上帧缓冲读取走同一套 glReadPixels）
@@ -224,6 +225,43 @@ python3 tests/tools/verify_ui.py
 
 **这些不是"锦上添花"，是产品能不能用的判断依据。** 自动化只能证明「没坏」，
 证明不了「好用」。
+
+---
+
+## 阻断项 5：发版流水线的 macOS runner 容量 【必须，仅发版时】
+
+### 为什么阻断
+
+`release.yml` 的 `publish-release` 是：
+
+    needs: [build-linux, build-macos, build-android, build-trimui]
+
+而 `build-macos` 跑在 **`runs-on: macos-15`（arm64 池）**。
+GitHub 自 2026-11 起 macOS arm64 runner 容量严重不足 —— 排队约 15 分钟后
+被自动取消，annotation 是
+
+    The job was not acquired by Runner of type hosted
+
+**实测（第 146 轮）**：另 3 个 job 全部成功，只有 macOS 被取消，
+于是 `publish-release` 被 skip —— **整条发版走不完**，一个 Release 都不会建。
+
+`build.yml` 已改用 `macos-15-intel` 绕开（那个池是独立容量），但
+**发布包必须是 arm64**（README 写明 Apple Silicon），不能照搬。
+
+### 怎么做（三选一）
+
+1. **等** —— GitHub arm64 容量恢复后重试（不可控）
+2. **自托管 runner** —— 一台 Apple Silicon 机器注册为 runner，跑 `macos-15`
+3. **把 macOS 产物从发布必需项里摘出去** —— 改 `needs:`，让
+   `publish-release` 只依赖 linux/android/trimui，macOS 产物另行上传
+   （代价：Release 里暂时没有 macOS 包）
+
+### 验收标准
+
+```bash
+gh run list --workflow release.yml --limit 3   # 最近一次 tag 运行
+# → 4 个 build job 全部 success，且 publish-release 也 success
+```
 
 ---
 

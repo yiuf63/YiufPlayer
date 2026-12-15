@@ -395,6 +395,51 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_release_pipeline_blocker_documented():
+    """发版流水线的 macOS runner 阻塞必须写进 RELEASE-BLOCKERS。
+
+    实测（第 183 轮）：`release.yml` 的 `publish-release` 是
+    `needs: [..., build-macos, ...]`，而 `build-macos` 跑在 arm64 池
+    （`macos-15`），容量不足会排队 15 分钟后被取消 ——
+    **整条发版走不完，一个 Release 都不会建**。
+
+    这个已知阻塞此前只写在 `release.yml` 的注释里（第 146 轮），
+    `RELEASE-BLOCKERS.md` —— 回答「现在能不能发」的那份文档 —— 完全没提。
+
+    判据：若 release.yml 的 publish-release 依赖 build-macos，
+    且 build-macos 用的是 arm64 池，则 RELEASE-BLOCKERS 必须提到
+    这个阻塞（含「runner」与「容量/capacity」字样）。
+    """
+    rl = ROOT / ".github" / "workflows" / "release.yml"
+    bl = ROOT / "RELEASE-BLOCKERS.md"
+    if not (rl.exists() and bl.exists()):
+        return
+    rt = rl.read_text(encoding="utf-8", errors="ignore")
+    # publish-release 的 needs 里有没有 build-macos
+    m_pub = re.search(r"publish-release:.*?needs:\s*\[([^\]]+)\]", rt, re.S)
+    depends = bool(m_pub and "build-macos" in m_pub.group(1))
+    # build-macos 是否用 arm64 池（macos-15 而不是 -intel）
+    #
+    # **必须先去掉注释行。** 第 183 轮第一版直接正则，匹配到了注释里的
+    # 「`runs-on: macos-14` 的任务会被取消」，得到 macos-14，判断走 else
+    # 分支直接放行 —— 检查等于没起作用。
+    rt_nc = "\n".join(ln for ln in rt.splitlines()
+                       if not ln.lstrip().startswith("#"))
+    m_mac = re.search(r"build-macos:.*?runs-on:\s*(\S+)", rt_nc, re.S)
+    arm = bool(m_mac and m_mac.group(1) == "macos-15")
+    if depends and arm:
+        bt = bl.read_text(encoding="utf-8", errors="ignore")
+        documented = ("runner" in bt and
+                      ("容量" in bt or "capacity" in bt.lower()))
+        check("发版流水线的 macOS runner 阻塞已记入阻断清单",
+              documented,
+              "" if documented else
+              "RELEASE-BLOCKERS 未提及 macOS arm64 runner 容量问题")
+    else:
+        check("发版流水线的 macOS runner 阻塞已记入阻断清单", True,
+              "当前 publish-release 不依赖 macOS 或 macOS 用 intel 池")
+
+
 def check_screenshot_count_claims():
     """`store-assets/README.md` 里写的截图张数必须与目录一致。
 
@@ -1236,6 +1281,7 @@ def main():
     check_build_binary_name_refs()
     check_user_guide_binary_name()
     check_screenshot_count_claims()
+    check_release_pipeline_blocker_documented()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
