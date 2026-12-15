@@ -1008,6 +1008,56 @@ def check_now_playing(tmpdir, media):
     else:
         record("正在播放", "生成短音频素材", False, "ffmpeg 未产出文件")
 
+    # ── 全屏「正在播放」页（NowPlayingActivity）──
+    #
+    # 它平时从底部状态条点进去。此前**没有任何自动检查打开过这个页面**
+    #（第 224 轮）：整页纯自绘（封面 / 曲名 / 进度条 / 播控按钮），
+    # 命中区或布局写错没有任何信号。
+    cfg_fs = Path(tmpdir) / "cfg_now_playing_full"
+    cfg_fs.mkdir(parents=True, exist_ok=True)
+    rc_fs, log_fs, f_fs = grab(
+        tmpdir, "np_full",
+        {"XDG_CONFIG_HOME": str(cfg_fs),
+         "MUVIK_WINDOW": "1280x800",
+         "MUVIK_OPEN_NOW_PLAYING": "1",
+         "MUVIK_FRAMEGRAB_AT_MS": "1500"},
+        args=[audio])
+    opened = "打开正在播放页" in log_fs
+    record("正在播放", "全屏正在播放页能打开", opened,
+           "日志有「打开正在播放页」" if opened else "钩子没生效")
+    if f_fs:
+        a_fs = load_ppm(f_fs[0]).astype(float)
+        g_fs = a_fs.mean(axis=2)
+        h_fs, w_fs = g_fs.shape
+        # **必须与基线页对比。** 反向验证时发现：把钩子关掉后，
+        # 「全屏页有内容」（std 34.4）与「底部播控区已绘制」（亮度 61）
+        # 依然通过 —— 因为抓到的仍是底层媒体库页，它本来就有内容。
+        # 只有「中央比背景亮」这一条能区分。所以前两条都改成
+        # 「这帧与基线页真的不同」。
+        if f_b:
+            base_fs = load_ppm(f_b[0]).astype(float)
+            if base_fs.shape == a_fs.shape:
+                d_fs = float(np.abs(a_fs - base_fs).mean())
+                record("正在播放", "全屏页与底层页面明显不同", d_fs > 10.0,
+                       f"平均差 {d_fs:.1f}")
+            else:
+                record("正在播放", "全屏页与底层页面明显不同", False,
+                       "尺寸不一致")
+        # 中央封面区明显比背景亮（封面 + 氛围光）
+        center = float(g_fs[int(h_fs * 0.30):int(h_fs * 0.45),
+                            int(w_fs * 0.35):int(w_fs * 0.65)].mean())
+        corner = float(g_fs[int(h_fs * 0.02):int(h_fs * 0.06),
+                            int(w_fs * 0.35):int(w_fs * 0.65)].mean())
+        record("正在播放", "中央封面区比背景亮", center > corner + 10,
+               f"中央 {center:.1f} / 背景 {corner:.1f}")
+        # 底部播控按钮区有成片元素（与基线对比后的新增亮度）
+        ctrl = float(g_fs[int(h_fs * 0.62):int(h_fs * 0.72),
+                          int(w_fs * 0.30):int(w_fs * 0.70)].mean())
+        record("正在播放", "底部播控区已绘制", ctrl > 25,
+               f"亮度 {ctrl:.1f}")
+    else:
+        record("正在播放", "全屏页与底层页面明显不同", False, "抓帧失败")
+
     # 曲名要出现在条上。
     #
     # **不能直接数「条带里亮像素占比」。** 带内原本就有列表行/滚动内容

@@ -21,6 +21,7 @@
 #include "activity/player_activity.hpp"
 #include "activity/plugin_manager_activity.hpp"
 #include "activity/plugin_browser_activity.hpp"
+#include "activity/now_playing_activity.hpp"
 #include "plugin/plugin_manager.hpp"
 #include "plugin/js_runtime.hpp"
 #include "view/qr_code_view.hpp"
@@ -365,6 +366,15 @@ int main(int argc, char* argv[]) {
         if (item.type == muvik::MediaType::Audio) {
             brls::Logger::info("直接播放音频: {}", startup_file);
             muvik::AudioPlayer::getInstance().playPlaylist(playlist, 0);
+            // 测试/深链：直接打开全屏「正在播放」页（NowPlayingActivity）。
+            //
+            // 它平时只能从底部状态条点进去。**此前没有任何自动检查
+            // 打开过这个 Activity**（第 224 轮）—— 页面纯自绘，
+            // 布局/命中区/按钮画错都没有信号。
+            if (std::getenv("MUVIK_OPEN_NOW_PLAYING")) {
+                brls::Logger::info("打开正在播放页");
+                brls::Application::pushActivity(new muvik::NowPlayingActivity());
+            }
         } else {
             brls::Logger::info("直接播放视频: {}", startup_file);
             brls::Application::pushActivity(

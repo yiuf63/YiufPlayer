@@ -95,14 +95,19 @@ public:
             return (dx * dx + dy * dy) <= (r * r);
         };
 
+        // **触摸快退/快进步长必须与手柄 ←/→ 一致（±10 秒）。**
+        //
+        // 原来这里写 ±15，而同一页的 ←/→ 是 ±10、视频 OSD 的
+        // 快退/快进按钮也是 ±10 —— 同一功能三种输入三个步长（第 224 轮）。
+        // 使用指南写的是「快退 / 快进 10 秒」。
         if (hitCircle(tx, ty, prev_cx_, trans_cy_, 28.0f)) {
             AudioPlayer::getInstance().previous();
         } else if (hitCircle(tx, ty, seek_b_cx_, trans_cy_, 28.0f)) {
-            AudioPlayer::getInstance().seek(-15);
+            AudioPlayer::getInstance().seek(-10);
         } else if (hitCircle(tx, ty, play_cx_, trans_cy_, 36.0f)) {
             AudioPlayer::getInstance().togglePlayPause();
         } else if (hitCircle(tx, ty, seek_f_cx_, trans_cy_, 28.0f)) {
-            AudioPlayer::getInstance().seek(15);
+            AudioPlayer::getInstance().seek(10);
         } else if (hitCircle(tx, ty, next_cx_, trans_cy_, 28.0f)) {
             AudioPlayer::getInstance().next();
         }
