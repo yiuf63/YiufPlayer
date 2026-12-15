@@ -395,6 +395,41 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_screenshot_count_claims():
+    """`store-assets/README.md` 里写的截图张数必须与目录一致。
+
+    实测（第 181 轮）：README 写「一条命令重建全部 **8** 张」，
+    而 `docs/store-assets/screenshots/` 有 **12** 张
+    （后来加了 08-series / 09-playback-progress / 10-audio-tracks /
+    11-subtitle-settings / 12-playlist 等）。
+
+    与「16 组单元测试」「26 条陷阱」是同一类：数字写死就会过期。
+    """
+    sd = ROOT / "docs" / "store-assets" / "screenshots"
+    rd = ROOT / "docs" / "store-assets" / "README.md"
+    if not (sd.is_dir() and rd.exists()):
+        return
+    n_shots = len(list(sd.glob("*.png")))
+    rt = rd.read_text(encoding="utf-8", errors="ignore")
+    m = re.search(r"重建全部\s*(\d+)\s*张", rt)
+    if m:
+        claimed = int(m.group(1))
+        check("store-assets README 的截图张数与实际一致",
+              claimed == n_shots,
+              f"写 {claimed} 张 / 实际 {n_shots} 张"
+              if claimed != n_shots else f"{n_shots} 张")
+
+    # 宣传图规格数也要对
+    cap = ROOT / "docs" / "store-assets" / "capsules"
+    if cap.is_dir():
+        n_caps = len(list(cap.glob("*.png")))
+        m2 = re.search(r"宣传图（已完成，(\d+)\s*种规格）", rt)
+        if m2:
+            check("store-assets README 的宣传图规格数与实际一致",
+                  int(m2.group(1)) == n_caps,
+                  f"写 {m2.group(1)} / 实际 {n_caps}")
+
+
 def check_user_guide_binary_name():
     """使用指南里的启动命令与配置目录必须用当前名字。
 
@@ -1187,6 +1222,7 @@ def main():
     check_flatpak_manifest_consistency()
     check_build_binary_name_refs()
     check_user_guide_binary_name()
+    check_screenshot_count_claims()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)
