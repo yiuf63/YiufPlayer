@@ -395,6 +395,74 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_readme_bilingual_consistency():
+    """中英文 README 里的关键数字必须一致。
+
+    实测（第 174 轮）：两份 README 各自写了一套数字，长期不同步：
+
+    | 项 | README.md | README_zh.md |
+    | :--- | :--- | :--- |
+    | 二进制大小 | 7.6 MB（徽章 7.6MB） | 6.6 MB（徽章 6.3MB） |
+    | 启动时间 | 350–420 ms | 430 ms |
+
+    两者都链接了同一个 `build-linux/` 产物。读者看哪一份都以为是真的，
+    其中一份必错。
+
+    判据：提取两份 README 中「二进制大小」与「启动时间」的数字比对。
+    """
+    en = ROOT / "README.md"
+    zh = ROOT / "README_zh.md"
+    if not (en.exists() and zh.exists()):
+        return
+    et = en.read_text(encoding="utf-8", errors="ignore")
+    zt = zh.read_text(encoding="utf-8", errors="ignore")
+
+    # ① 二进制大小：徽章里的 "Binary-7.6MB" + 正文「~7.6 MB / 约 7.6 MB」
+    def bin_size(txt):
+        m = re.search(r"Binary-([0-9.]+)MB", txt)
+        return m.group(1) if m else None
+
+    be, bz = bin_size(et), bin_size(zt)
+    if be and bz:
+        check("中英文 README 的徽章大小一致", be == bz,
+              f"en={be}MB / zh={bz}MB" if be != bz else f"{be} MB")
+
+    # **正文里的「~X MB / 约 X MB」也要比。**
+    #
+    # 第一版只比了徽章里的 `Binary-7.6MB`，于是我改正文的
+    # 「约 7.6 MB → 约 6.6 MB」时检查没反应 —— 徽章没动，比的还是它。
+    # 正文和徽章是两处独立声明，都得比对。
+    def body_size(txt):
+        m = re.search(r"(?:~|约\s*)([0-9.]+)\s*MB", txt)
+        return m.group(1) if m else None
+
+    bde, bdz = body_size(et), body_size(zt)
+    if bde and bdz:
+        check("中英文 README 的正文大小一致", bde == bdz,
+              f"en={bde}MB / zh={bdz}MB" if bde != bdz else f"{bde} MB")
+    # 徽章与正文也不能互相矛盾
+    if be and bde:
+        check("README 徽章与正文的大小一致", be == bde,
+              f"徽章 {be}MB / 正文 {bde}MB" if be != bde else f"{be} MB")
+
+    # ② 启动时间区间：「350–420 ms」/「350–420 ms」
+    def startup(txt):
+        m = re.search(r"(\d+)\s*[–\-~]\s*(\d+)\s*ms", txt)
+        return (m.group(1), m.group(2)) if m else None
+
+    se, sz = startup(et), startup(zt)
+    if se and sz:
+        check("中英文 README 的启动时间一致", se == sz,
+              f"en={se[0]}–{se[1]}ms / zh={sz[0]}–{sz[1]}ms"
+              if se != sz else f"{se[0]}–{se[1]} ms")
+
+    # ③ 两份 README 的徽章链接目标必须存在（且不指向旧名）
+    for readme, txt in ((ROOT / "README.md", et), (ROOT / "README_zh.md", zt)):
+        stale = "build-linux/muvik" in txt
+        check(f"{readme.name} 的徽章不指向旧名 muvik", not stale,
+              "" if not stale else "仍指向 build-linux/muvik（产物已改名 yiufplayer）")
+
+
 def check_soft_keyboard_call_count():
     """文档里的「N 处输入点」必须与 `openForText` 的实际调用数一致。
 
@@ -872,6 +940,7 @@ def main():
     check_code_line_refs()
     check_steam_launch_evidence_distinction()
     check_soft_keyboard_call_count()
+    check_readme_bilingual_consistency()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

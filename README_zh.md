@@ -5,7 +5,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform: Linux | macOS | Android](https://img.shields.io/badge/Platform-SteamOS%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-green.svg)](RELEASE-BLOCKERS.md)
 [![C++17](https://img.shields.io/badge/Language-C%2B%2B17-orange.svg)](CMakeLists.txt)
-[![Binary Size](https://img.shields.io/badge/Binary-6.3MB-brightgreen.svg)](build-linux/muvik)
+[![Binary Size](https://img.shields.io/badge/Binary-7.6MB-brightgreen.svg)](build-linux/yiufplayer)
 
 [English](README.md) | [简体中文](README_zh.md)
 
@@ -21,7 +21,7 @@
 
 **Yiuf Player** 将主机级 60FPS 流畅渲染引擎 [Borealis](https://github.com/dragonflylee/borealis) 与业界顶尖的解码内核 [libmpv](https://mpv.io) 深度融合，专为掌机场景量身定做：
 
-* **秒级瞬启**：纯原生 C++17 二进制文件（约 6.6 MB），首帧在一秒内出现（M4 机器上端到端实测约 430 ms，含建窗口与 GL 初始化）。
+* **秒级瞬启**：纯原生 C++17 二进制文件（约 7.6 MB），首帧在一秒内出现（Apple Silicon 上端到端实测 350–420 ms，含建窗口与 GL 初始化）。
 * **原生手柄与掌机优先**：为十字键、双摇杆、肩键、扳机键与完整触控手势全面优化，告别模拟鼠标。
 * **深度契合 SteamOS**：自动识别 MicroSD 存储卡、内置手柄软键盘，附带无缝整合的 Steam 封面网格图。
 * **开源纯净**：基于 GNU GPL-3.0 协议完全开源，无任何遥测或强制登录。

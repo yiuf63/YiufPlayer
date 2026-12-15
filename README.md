@@ -5,7 +5,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform: Linux | macOS | Android](https://img.shields.io/badge/Platform-SteamOS%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-green.svg)](RELEASE-BLOCKERS.md)
 [![C++17](https://img.shields.io/badge/Language-C%2B%2B17-orange.svg)](CMakeLists.txt)
-[![Binary Size](https://img.shields.io/badge/Binary-7.6MB-brightgreen.svg)](build-linux/muvik)
+[![Binary Size](https://img.shields.io/badge/Binary-7.6MB-brightgreen.svg)](build-linux/yiufplayer)
 
 [English](README.md) | [简体中文](README_zh.md)
 
