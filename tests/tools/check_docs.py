@@ -395,6 +395,41 @@ def check_doc_scripts(doc_text):
             check(f"文档提到的 {p} 存在", True, "")
 
 
+def check_touch_lock_description():
+    """触控锁的「双击 A」只能用于**解锁**，不能写成开启方式。
+
+    实测（第 185 轮）：两份 README 都写
+
+        Touch Lock: Double-press A or toggle touch lock ...
+
+    读起来像「双击 A 就能开关注控锁」。
+
+    代码里的真实逻辑（`mpv_player.cpp`）：
+      · 锁定：START 键（`BUTTON_START`）或 OSD 的锁图标（`TouchAction::Lock`）
+      · 解锁：锁定时再按 A，450ms 内两次（`if (touch_locked_) ... dt_ms < 450 →
+        toggleTouchLock()`）—— 也就是双击 A 只在**已锁定**时生效。
+
+    判据：文档里「触控锁定 / Touch Lock」所在块若提到「双击 A / double-press A」，
+    该块同时要有「解锁 / unlock」字样。
+    """
+    pat_lock = re.compile(r"触控锁|触控锁定|Touch Lock", re.I)
+    v = re.compile(r"双击\s*A|double-press\s*A|double\s*tap\s*A|Double-press A", re.I)
+    for f in (ROOT / "README.md", ROOT / "README_zh.md",
+              ROOT / "docs" / "使用指南.md"):
+        if not f.exists():
+            continue
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        bad = []
+        for block in re.split(r"\n\s*\n", txt):
+            if not pat_lock.search(block):
+                continue
+            if v.search(block) and ("解锁" not in block
+                                    and "unlock" not in block.lower()):
+                bad.append(block.strip()[:60])
+        check(f"{f.name} 的触控锁说明正确（双击 A 是解锁）", not bad,
+              f"写成开启方式：{bad[:1]}" if bad else "")
+
+
 def check_scraper_description_matches_implementation():
     """商店文案里的刮削能力必须说明「在线需要装插件」。
 
@@ -1323,6 +1358,7 @@ def main():
     check_screenshot_count_claims()
     check_release_pipeline_blocker_documented()
     check_scraper_description_matches_implementation()
+    check_touch_lock_description()
     check_resources_var(doc_text)
 
     print("\n" + "─" * 56)

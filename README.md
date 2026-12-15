@@ -45,7 +45,7 @@ On gaming handhelds like **Steam Deck**, **ROG Ally**, **Legion Go**, or on livi
 * **Vertical Swipe (Right Half)**: Smooth audio volume adjustment (0% – 100%).
 * **Horizontal Swipe**: Millisecond-accurate timeline scrubbing with real-time time preview bubble.
 * **Long Press**: Temporary 2.0x speed boost (ideal for skipping opening themes), returns to normal upon release.
-* **Touch Lock**: Double-press A or toggle touch lock to prevent palm accidental touches while lying down.
+* **Touch Lock**: press START (or the lock icon on the OSD) to lock against palm touches while lying down; once locked, **double-press A** to unlock.
 
 ### 📦 Universal Codec Support (Powered by libmpv)
 * **Video Formats**: MP4, MKV, WebM, MOV, M4V, TS, M2TS, AVI, FLV, WMV, VOB, RMVB, 3GP, OGV, ISO, and more with full hardware decoding (VAAPI / VideoToolbox / MediaCodec).
