@@ -2473,10 +2473,32 @@ def check_input_and_font(tmpdir, media):
 
 
 def check_plugin(tmpdir, media):
-    """插件管理页渲染 + 插件已加载。"""
+    """插件管理页 + 插件浏览页（视频源打开后的目录页）。
+
+    插件浏览页（`PluginBrowserActivity`）是产品的一块独立界面：
+    进度/网盘里点开一个视频源插件就进这里。**此前没有任何自动检查
+    打开过它** —— `MUVIK_OPEN_BROWSER` 钩子存在，但没人用。
+    """
     section("插件系统")
+    # **自带一个示例插件**，不依赖用户真实配置目录。
+    #
+    # 原写法没设 XDG_CONFIG_HOME → 读的是 ~/.config/yiufplayer/plugins
+    # （开发机上有 5 个手装插件，所以本地一直绿）。干净环境 / CI 上
+    # 那里是空的，`已加载插件` 恒为 0 —— 与第 191 轮修的「空库假通过」
+    # 是同一类：检查依赖了环境里恰好存在的东西。
+    plug_cfg = Path(tmpdir) / "cfg_plugin"
+    plug_app = plug_cfg / "yiufplayer"
+    plug_app.mkdir(parents=True, exist_ok=True)
+    demo_p = ROOT / "examples" / "demo_js_plugin"
+    if demo_p.is_dir():
+        dst_p = plug_app / "plugins" / "demo_js_plugin"
+        dst_p.mkdir(parents=True, exist_ok=True)
+        for f in demo_p.iterdir():
+            if f.is_file():
+                shutil.copy2(f, dst_p / f.name)
     rc, log, files = grab(tmpdir, "plugin",
                           {"MUVIK_OPEN_PLUGINS": "1",
+                           "XDG_CONFIG_HOME": str(plug_cfg),
                            "MUVIK_FRAMEGRAB_START": 250}, start=250)
     loaded = log.count("已加载插件")
     record("插件", "至少加载一个插件", loaded >= 1, f"{loaded} 个")
@@ -2488,6 +2510,45 @@ def check_plugin(tmpdir, media):
         record("插件", "插件管理页有内容", bright > 1.0, f"亮像素 {bright:.2f}%")
     else:
         record("插件", "插件管理页有内容", False, "抓帧失败")
+
+    # ── 插件浏览页（视频源）──
+    #
+    # 走 `MUVIK_OPEN_BROWSER`：它挑第一个有视频源能力的插件并压入
+    # PluginBrowserActivity。判据：
+    #   1. 日志里出现 `打开插件浏览:`（钩子确实压了栈）
+    #   2. 抓帧非空且不是纯色（页面真的画出来了）
+    #
+    # **试过「与插件管理页截图不同」这条判据，不可靠。**
+    # 反向验证（关掉 has_video_source 判据、浏览页压根没打开）时，
+    # 两帧平均差仍有 23.22 —— 两次运行本来就有差异（时钟、焦点高亮）。
+    # 差异判据区分不了「进了浏览页」和「还停在原页」，故不采用。
+    cfg = Path(tmpdir) / "cfg_plugbrowse"
+    app_cfg = cfg / "yiufplayer"
+    app_cfg.mkdir(parents=True, exist_ok=True)
+    # 放一个示例插件，保证有视频源可打开
+    demo = ROOT / "examples" / "demo_js_plugin"
+    if demo.is_dir():
+        dst = app_cfg / "plugins" / "demo_js_plugin"
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in demo.iterdir():
+            if f.is_file():
+                shutil.copy2(f, dst / f.name)
+    rc_b, log_b, files_b = grab(
+        tmpdir, "plugin_browse",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_OPEN_BROWSER": "1",
+         "MUVIK_FRAMEGRAB_AT_MS": "3000"}, start=3000)
+    opened = "打开插件浏览:" in log_b
+    m_pb = re.search(r"打开插件浏览: (.+)", log_b)
+    record("插件", "插件浏览页能打开", opened,
+           m_pb.group(1)[:50] if m_pb else "日志里没有「打开插件浏览」")
+    if files_b:
+        import numpy as np
+        a_b = load_ppm(files_b[0])
+        record("插件", "插件浏览页有内容", float(a_b.std()) >= 5.0,
+               f"std={float(a_b.std()):.1f}")
+    else:
+        record("插件", "插件浏览页有内容", False, "抓帧失败")
 
 
 def check_keyboard(tmpdir, media):
