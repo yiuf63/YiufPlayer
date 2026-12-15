@@ -5116,6 +5116,46 @@ def check_scrape_display(tmpdir, media):
     else:
         record("刮削", "元数据被界面套用", False, "日志里没有 [META] 行")
 
+    # ── 目录级「关闭刮削」必须生效 ──────────────────────────
+    #
+    # `libraries.dat` 第 5 列 `scraper_binding="off"` 表示该目录不刮削。
+    # 实测缺陷（第 240 轮）：`scraper_paths.empty()` 的检查排在
+    # `shouldScrape()` 前面 —— 关闭刮削的目录按 X 仍弹
+    # 「尚未安装刮削器插件」，用户照提示装了插件回来才看到
+    # 「该目录已关闭刮削」。`scraper_binding` 第 5 列在 verify_ui 里
+    # 此前只出现在注释中，从没被真正测过。
+    cfg_off = Path(tmpdir) / "cfg_scrape_off"
+    (cfg_off / "yiufplayer").mkdir(parents=True, exist_ok=True)
+    (cfg_off / "yiufplayer" / "libraries.dat").write_text(
+        f"{lib_dir}|关闭刮削测试|1|1700000000|off\n", encoding="utf-8")
+    rc_off, log_off = run_player({
+        "XDG_CONFIG_HOME": str(cfg_off),
+        "MUVIK_AUTO_SCRAPE": str(target),
+        "MUVIK_START_TAB": "0",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "scrape_off.ppm"),
+        "MUVIK_FRAMEGRAB_AT_MS": "3500",
+    }, timeout=60)
+    record("刮削", "目录关闭刮削时提示「该目录已关闭刮削」",
+           "目录已关闭刮削" in log_off,
+           "日志有「目录已关闭刮削」" if "目录已关闭刮削" in log_off
+           else "提示了别的（可能仍先弹「尚未安装刮削器插件」）")
+    record("刮削", "目录关闭刮削时不弹「尚未安装插件」",
+           "尚未安装刮削器插件" not in log_off,
+           "没有误导性提示" if "尚未安装刮削器插件" not in log_off
+           else "仍提示去装插件（顺序不对）")
+    # 抓帧对比：关闭刮削的提示文本 ≠ 无插件提示文本
+    off_ppm = Path(tmpdir) / "scrape_off.ppm"
+    if off_ppm.exists():
+        off_img = load_ppm(str(off_ppm))
+        if out.exists():
+            same_lib = load_ppm(str(out))
+            if off_img.shape == same_lib.shape:
+                record("刮削", "目录关闭刮削的提示画面与有元数据不同",
+                       float(np.abs(off_img.astype(float)
+                                    - same_lib.astype(float)).mean()) > 3.0,
+                       "画面不同")
+
     # 对照组：没有预置元数据时，这行日志不应出现。
     cfg2 = Path(tmpdir) / "cfg_scrape_base"
     (cfg2 / "yiufplayer").mkdir(parents=True, exist_ok=True)

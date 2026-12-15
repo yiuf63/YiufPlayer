@@ -2849,6 +2849,29 @@ def main():
     check("MUVIK_OPEN_DIALOG 的每个分支都有 UI 检查", not missing,
           "未覆盖: " + "、".join(missing) if missing else f"{len(kinds)} 个分支均已覆盖")
 
+    # ── 目录级「关闭刮削」必须优先于「没装插件」 ─────────────
+    #
+    # 第 240 轮：`scraper_paths.empty()` 的检查排在 `shouldScrape()` 前面，
+    # 于是关闭刮削的目录按 X 仍弹「尚未安装刮削器插件」——
+    # 用户照提示装了插件回来才看到「该目录已关闭刮削」。
+    print("\n── 刮削判断顺序 ──")
+    fbs = (ROOT / "src" / "activity" / "file_browser_activity.cpp"
+           ).read_text(encoding="utf-8", errors="ignore")
+    fbs_nc = "\n".join(ln for ln in fbs.splitlines()
+                       if not ln.lstrip().startswith("//"))
+    i_off = fbs_nc.find("if (!shouldScrape(binding, true))")
+    i_empty = fbs_nc.find("if (scraper_paths.empty())")
+    check("目录关闭刮削的判断在「没装插件」之前",
+          0 < i_off < i_empty,
+          f"shouldScrape@{i_off} / scraper_paths.empty@{i_empty}"
+          if not (0 < i_off < i_empty)
+          else "顺序正确")
+    # 两个分支都要有可观测日志（否则 UI 提示无法从外部断言）
+    check("关闭刮削分支有日志",
+          "目录已关闭刮削（binding=" in fbs, "")
+    check("没装插件分支有日志",
+          "尚未安装刮削器插件，提示安装" in fbs, "")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():

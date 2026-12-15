@@ -3734,22 +3734,13 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
     // 只有本地找不到时才走下面的在线插件流程。
     if (tryScrapeFromLocal(path, filename)) return;
 
-    auto scraper_paths = PluginManager::getInstance().getScraperPluginPaths();
-    if (scraper_paths.empty()) {
-        brls::Dialog* d = new brls::Dialog(
-            i18n::tr("scraper.not_installed",
-                i18n::tr("scraper.no_plugin", "尚未安装刮削器插件。\n\n") +
-                i18n::tr("scraper.no_plugin_desc", "刮削器可为本地影片自动补齐封面、简介与评分。\n") +
-                i18n::tr("scraper.install_hint", "请到【设置 → 插件管理】安装 .so / .dylib / .js 刮削插件。")));
-        d->addButton(i18n::tr("common.understood", "知道了"), []() {});
-        d->open();
-        return;
-    }
-
-    // 按所在目录的绑定决定用哪个源；目录关闭了刮削就直接告知并返回。
+    // **目录级「关闭刮削」必须先于「没装插件」判断。**
     //
-    // 修复前这里固定取 scraper_paths.front()，等于「哪个插件先加载用哪个」——
-    // 用户装了多个刮削器时行为不确定，而且目录级「关闭刮削」形同虚设。
+    // 实测缺陷（第 240 轮）：`scraper_paths.empty()` 的检查排在这里前面，
+    // 于是「关闭刮削」的目录按 X 仍弹「尚未安装刮削器插件」——
+    // 用户照提示装了插件，回来再按 X 才看到「该目录已关闭刮削」。
+    // 这条路径从没被自动检查覆盖过（`scraper_binding` 第 5 列在
+    // `verify_ui.py` 里只出现在注釋里）。
     const std::string folder = std::filesystem::path(path).parent_path().string();
     std::string binding_raw;
     for (const auto& f : MediaLibrary::getInstance().getFolders()) {
@@ -3758,9 +3749,23 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
     const auto binding = decodeBinding(binding_raw);
 
     if (!shouldScrape(binding, true)) {
+        brls::Logger::info("刮削: 目录已关闭刮削（binding={}），跳过在线流程", binding_raw);
         brls::Dialog* d = new brls::Dialog(
             i18n::tr("scraper.folder_disabled",
                 i18n::tr("scraper.folder_off", "该目录已关闭刮削。\n\n可在「文件夹选项 → 刮削设置」里重新开启。")));
+        d->addButton(i18n::tr("common.understood", "知道了"), []() {});
+        d->open();
+        return;
+    }
+
+    auto scraper_paths = PluginManager::getInstance().getScraperPluginPaths();
+    if (scraper_paths.empty()) {
+        brls::Logger::info("刮削: 尚未安装刮削器插件，提示安装");
+        brls::Dialog* d = new brls::Dialog(
+            i18n::tr("scraper.not_installed",
+                i18n::tr("scraper.no_plugin", "尚未安装刮削器插件。\n\n") +
+                i18n::tr("scraper.no_plugin_desc", "刮削器可为本地影片自动补齐封面、简介与评分。\n") +
+                i18n::tr("scraper.install_hint", "请到【设置 → 插件管理】安装 .so / .dylib / .js 刮削插件。")));
         d->addButton(i18n::tr("common.understood", "知道了"), []() {});
         d->open();
         return;
