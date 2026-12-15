@@ -3775,6 +3775,102 @@ def check_search(tmpdir, media):
     record("search", "结果与空结果明显不同", d_ac > 2.0, f"{d_ac:.2f}")
 
 
+def check_lang_switch(tmpdir, media):
+    """切换界面语言后，两处导航与设置页文案必须**一起**换语言。
+
+    此前只验证过「启动时 MUVIK_LANG=en-US」（基础渲染组），
+    没有验证过「**运行中切换**」。第 249 轮抓英文截图发现三处不同步：
+
+      1. 顶部自绘标签栏 `top_tab_bar_` 仍是旧语言（侧栏已换）
+      2. `FontScale::options()` 的档位名被 `static` 缓存，切英文后
+         仍是「标准 / 一般」→ 设置页出现「Interface text size: 标准」
+      3. 底部 Hint 栏（`frame_->registerAction`）的文案在注册时取了
+         `i18n::tr()`，切语言后不会重算
+
+    判据：
+      · `[自检] 切换界面语言为 en-US（顶部标签栏已同步）` 日志出现
+      · 切换后抓帧与「一开始就是 en-US」的抓帧**接近**（两处导航一致）
+      · 切换后抓帧与「一直是中文」的抓帧**明显不同**
+      · **顶栏条带逐像素一致**（y 1%~9%）：整图平均差会被大面积设置页
+        文字稀释 —— 去掉顶栏同步时整图只差 2.51（阈值 3.0 仍过），
+        但顶栏条带差 11.9
+
+    已知限制：底部「返回 / 确定」提示来自 borealis 自己的 `hints.json`
+    （启动时按 locale 加载），框架 `platform.hpp` 明写
+    「locale is assumed to stay the same during the whole time
+    (no locale hot swap)」——运行时切语言后这两项仍为旧语言，
+    重启即恢复。应用自己注册的动作提示（设置/上一页/下一页/退出）
+    已在 `applyLanguageChange()` 里同步更新。
+    """
+    section("运行中切换语言")
+    import numpy as np
+    cfg_zh = Path(tmpdir) / "cfg_lang_zh"
+    cfg_en = Path(tmpdir) / "cfg_lang_en"
+    cfg_sw = Path(tmpdir) / "cfg_lang_switch"
+    for d in (cfg_zh, cfg_en, cfg_sw):
+        d.mkdir(parents=True, exist_ok=True)
+    common = {"MUVIK_WINDOW": "1280x800",
+              "MUVIK_START_TAB": "3",
+              "MUVIK_FRAMEGRAB_AT_MS": "3500"}
+    rc_z, log_z, f_z = grab(tmpdir, "lang_zh",
+                            {**common, "XDG_CONFIG_HOME": str(cfg_zh)},
+                            start=3500)
+    rc_e, log_e, f_e = grab(tmpdir, "lang_en",
+                            {**common, "XDG_CONFIG_HOME": str(cfg_en),
+                             "MUVIK_LANG": "en-US"}, start=3500)
+    rc_s, log_s, f_s = grab(tmpdir, "lang_switch",
+                            {**common, "XDG_CONFIG_HOME": str(cfg_sw),
+                             "MUVIK_SET_LANG": "en-US"}, start=3500)
+    switched = "自检：切换界面语言为 en-US（顶部标签栏已同步）" in log_s
+    record("语言切换", "运行中切换语言钩子生效", switched,
+           "日志有自检行" if switched else "钩子没生效")
+    if f_s and f_e and f_z:
+        a_s = load_ppm(f_s[0]).astype(float)
+        a_e = load_ppm(f_e[0]).astype(float)
+        a_z = load_ppm(f_z[0]).astype(float)
+        if a_s.shape == a_e.shape == a_z.shape:
+            d_se = float(np.abs(a_s - a_e).mean())
+            d_sz = float(np.abs(a_s - a_z).mean())
+            # 与「一开始就英文」接近（差异只来自时钟/高亮等噪声，实测 < 2）
+            record("语言切换", "切换后画面与原生英文一致（两处导航同步）",
+                   d_se < 3.0,
+                   f"与原生英文差 {d_se:.2f}"
+                   + ("（顶部标签栏/设置页残留旧语言）" if d_se >= 3.0 else ""))
+            record("语言切换", "切换后与中文明显不同（文案真的换了）",
+                   d_sz > 3.0, f"与中文差 {d_sz:.2f}")
+            # **顶栏区域必须逐像素一致**（不只是整图接近）。
+            #
+            # 整图平均差会被「通知气泡/时钟」稀释：去掉顶部标签栏同步时
+            # 整图只差 2.51（阈值 3.0 仍过），但顶栏条带差 11.9 ——
+            # 因为顶栏只占画面 8%，被大面积设置页文字平均掉了。
+            # 单独量顶栏条带（y 1%~9%）才能抓住「四个胶囊仍是旧语言」。
+            hh, ww = a_s.shape[:2]
+            top_s = a_s[int(hh * 0.01):int(hh * 0.09)]
+            top_e = a_e[int(hh * 0.01):int(hh * 0.09)]
+            top_z = a_z[int(hh * 0.01):int(hh * 0.09)]
+            d_top_se = float(np.abs(top_s - top_e).mean())
+            d_top_sz = float(np.abs(top_s - top_z).mean())
+            record("语言切换", "顶部标签栏与原生英文完全一致（四个胶囊都换语言）",
+                   d_top_se < 1.0 and d_top_sz > 5.0,
+                   f"顶栏与英文差 {d_top_se:.2f} / 与中文差 {d_top_sz:.2f}")
+            # **设置页「界面字号」那一行也必须换语言。**
+            #
+            # `FontScale::options()` 曾把 `i18n::tr()` 的结果缓存在
+            # `static const` 里 —— 切到英文后该行仍是「Interface text
+            # size: 标准」（中英混排）。整图和顶栏判据都抓不到这 1 行，
+            # 单独量这一带（y 62%~74%）：修复后 0.00、静态缓存时 0.80。
+            y0b, y1b = int(hh * 0.62), int(hh * 0.74)
+            d_row = float(np.abs(a_s[y0b:y1b] - a_e[y0b:y1b]).mean())
+            d_row_zh = float(np.abs(a_s[y0b:y1b] - a_z[y0b:y1b]).mean())
+            record("语言切换", "设置页字号行已换语言（不再中英混排）",
+                   d_row < 0.3 and d_row_zh > 2.0,
+                   f"字号行与英文差 {d_row:.2f} / 与中文差 {d_row_zh:.2f}"
+                   + ("（档位名仍是旧语言）" if d_row >= 0.3 else ""))
+    else:
+        record("语言切换", "切换后画面与原生英文一致（两处导航同步）",
+               False, "抓帧失败")
+
+
 def check_clear_cache(tmpdir, media):
     """设置页「清空扫描缓存」必须真的清掉并**落盘**。
 
@@ -5780,6 +5876,7 @@ CHECKS = {
     "search": check_search,
     "font_scale": check_font_scale,
     "clear_cache": check_clear_cache,
+    "lang_switch": check_lang_switch,
     "consistency": check_ui_consistency,
     "asan": check_asan,
     "soak": check_soak,

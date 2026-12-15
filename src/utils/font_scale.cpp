@@ -21,7 +21,7 @@ constexpr const char* kKey = "font_scale";
 
 } // namespace
 
-const std::vector<FontScale::Option>& FontScale::options() {
+std::vector<FontScale::Option> FontScale::options() {
     // 三档的取值不是「小中大」的直觉值，而是按实际受限条件定的：
     //   0.85 —— 下限。caption 12.5 × 0.85 ≈ 10.6，再小在 640×360 下糊成一团。
     //   1.00 —— 标准，设计基准。
@@ -33,7 +33,10 @@ const std::vector<FontScale::Option>& FontScale::options() {
     // （`界面字号：标准` + 副标题）。写死中文时，英文界面会变成
     //     Interface text size: 标准
     // —— 中英混排。本轮就是抓英文截图才发现的。
-    static const std::vector<Option> opts = {
+    //
+    // **不能加 static**：i18n 结果会冻结在首次调用的语言上，
+    // 切语言后设置页仍是旧语言（第 249 轮又踩一次）。
+    return {
         {0.85f, "small",
          i18n::tr("font_scale.small", "紧凑"),
          i18n::tr("font_scale.small_desc", "小屏 / 远距离，一屏多放几项")},
@@ -44,7 +47,6 @@ const std::vector<FontScale::Option>& FontScale::options() {
          i18n::tr("font_scale.large", "大字"),
          i18n::tr("font_scale.large_desc", "近距 / 视力不便，优先看清文字")},
     };
-    return opts;
 }
 
 std::string FontScale::filePath() {

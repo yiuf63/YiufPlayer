@@ -1463,6 +1463,24 @@ brls::View* FileBrowserActivity::createLibraryView() {
         library_query_ = q;
     }
 
+    // 自检：直接切换界面语言（与语言对话框共用 applyLanguageChange()）。
+    //
+    // 第 249 轮发现：对话框回调只更新了 borealis 的 tab_frame_ 标签，
+    // 自绘的 top_tab_bar_ 仍是旧语言 —— 同一屏两套语言。
+    // 这里走同一条函数，切完立刻退出，才能从日志/抓帧验证两处同步。
+    if (const char* lang = std::getenv("MUVIK_SET_LANG")) {
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        const std::string code = lang;
+        std::thread([this, alive, code]() {
+            std::this_thread::sleep_for(std::chrono::milliseconds(600));
+            brls::sync([this, alive, code]() {
+                if (!alive->load()) return;
+                applyLanguageChange(code);
+            });
+        }).detach();
+    }
+
     // 自检：清空扫描缓存（与设置页单元格共用 clearScanCache()）。
     //
     // 第 248 轮发现 `clearCache()` 只清内存不落盘 —— 但 UI 层此前
@@ -3063,6 +3081,69 @@ void showSelectionDialog(
 
 } // namespace
 
+// 切换界面语言后的统一收尾。
+//
+// 对话框回调与 `MUVIK_SET_LANG` 测试钩子共用 —— 否则钩子测的与用户点的
+// 又是两条路径（第 248 轮 `clearScanCache()` 的教训）。
+void FileBrowserActivity::applyLanguageChange(const std::string& code) {
+    i18n::setLanguage(code);
+    if (tab_frame_) {
+        tab_frame_->setTabLabel(0, i18n::tr("tabs.library", "媒体库"));
+        tab_frame_->setTabLabel(1, i18n::tr("tabs.files", "文件"));
+        tab_frame_->setTabLabel(2, i18n::tr("tabs.history", "历史"));
+        tab_frame_->setTabLabel(3, i18n::tr("tabs.settings", "设置"));
+        tab_frame_->selectTab(3);
+    }
+    // **顶栏的自绘标签也得一起换语言。**
+    //
+    // 实测缺陷（第 249 轮）：这里原来只更新 borealis 的 `tab_frame_`
+    // 标签（侧栏），自绘的 `top_tab_bar_` 仍是旧语言的四个胶囊 ——
+    // 切到英文后侧栏写「Library / Files」、顶部仍写「媒体库 / 文件」，
+    // 同一屏两套语言。
+    //
+    // 顺带把 `active_tab_index_` 同步到 3：`selectTab(3)` 直接改
+    // TabFrame，不经过 `selectTabForTest`，L1/R1 会从旧索引算起。
+    if (top_tab_bar_) {
+        top_tab_bar_->setTabs({
+            {i18n::tr("tabs.library", "媒体库")},
+            {i18n::tr("tabs.files", "文件")},
+            {i18n::tr("tabs.history", "历史")},
+            {i18n::tr("tabs.settings", "设置")},
+        });
+        top_tab_bar_->setActive(3);
+    }
+    active_tab_index_ = 3;
+    refresh();
+
+    // **底部 Hint 栏的动作提示也要换语言。**
+    //
+    // `registerAction(hintText, ...)` 把翻译结果在注册时就冻住了
+    // （`frame_->registerAction(i18n::tr("nav.prev_tab"), BUTTON_LB, ...)`），
+    // 切语言后不重算 —— 实测英文界面下底栏仍写「设置 / 上一页 / 下一页 /
+    // 返回」。borealis 的 locale 也不支持运行时热切换
+    //（platform.hpp：「locale is assumed to stay the same during the whole
+    // time (no locale hot swap)」），所以只能就地更新动作提示并让
+    // `Hints` 重建。
+    //
+    // 当前焦点控件（A 键）的提示由控件自己注册，`refresh()` 已重建
+    // 内容视图；这里 fire 一次全局事件，让 `Hints::refillHints` 重新
+    // 读取当前焦点的 actions。
+    if (frame_) {
+        frame_->updateActionHint(brls::ControllerButton::BUTTON_LB,
+                                 i18n::tr("nav.prev_tab", "上一页"));
+        frame_->updateActionHint(brls::ControllerButton::BUTTON_RB,
+                                 i18n::tr("nav.next_tab", "下一页"));
+        frame_->updateActionHint(brls::ControllerButton::BUTTON_START,
+                                 i18n::tr("common.settings", "设置"));
+        frame_->updateActionHint(brls::ControllerButton::BUTTON_B,
+                                 i18n::tr("common.exit", "退出"));
+    }
+    brls::Application::getGlobalHintsUpdateEvent()->fire();
+
+    brls::Application::notify(i18n::tr("dialog.language_changed", "已切换语言：") + code);
+    brls::Logger::info("自检：切换界面语言为 {}（顶部标签栏已同步）", code);
+}
+
 void FileBrowserActivity::showLanguageDialog([[maybe_unused]] MediaCell* lang_row) {
     std::string cur_lang = i18n::getLanguage();
     std::vector<SelectionOption> options;
@@ -3080,18 +3161,7 @@ void FileBrowserActivity::showLanguageDialog([[maybe_unused]] MediaCell* lang_ro
     showSelectionDialog(
         i18n::tr("dialog.select_language", "选择界面语言"),
         options,
-        [this](const std::string& code) {
-            i18n::setLanguage(code);
-            if (tab_frame_) {
-                tab_frame_->setTabLabel(0, i18n::tr("tabs.library", "媒体库"));
-                tab_frame_->setTabLabel(1, i18n::tr("tabs.files", "文件"));
-                tab_frame_->setTabLabel(2, i18n::tr("tabs.history", "历史"));
-                tab_frame_->setTabLabel(3, i18n::tr("tabs.settings", "设置"));
-                tab_frame_->selectTab(3);
-            }
-            refresh();
-            brls::Application::notify(i18n::tr("dialog.language_changed", "已切换语言：") + code);
-        }
+        [this](const std::string& code) { applyLanguageChange(code); }
     );
 }
 

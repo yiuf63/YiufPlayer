@@ -113,6 +113,9 @@ private:
 
     // 交互对话框
     void showExitDialog();
+    // 切换界面语言并同步两处导航（侧栏 + 自绘顶栏）。
+    // 对话框回调与 `MUVIK_SET_LANG` 钩子共用。
+    void applyLanguageChange(const std::string& code);
     void showAboutDialog();
     void showLanguageDialog(MediaCell* lang_row);
     void showThemeDialog(MediaCell* theme_row);

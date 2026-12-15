@@ -34,7 +34,14 @@ public:
 
     // 可选档位。刻意只有三档：
     // 再多就变成「调参」而不是「选一个舒服的」，用户反而不知道选哪个。
-    static const std::vector<Option>& options();
+    //
+    // **按值返回，不能 static 缓存。**
+    //
+    // 实测缺陷（第 249 轮）：原来 `static const std::vector<Option>` 在
+    // 首次调用时就把 `i18n::tr()` 的结果冻住了。切到英文后设置页仍显示
+    // 「Interface text size: 标准」—— 中英混排（英文截图目检发现）。
+    // 档位只有 3 条，每次现算的代价可以忽略。
+    static std::vector<Option> options();
 
     // 启动时解析并**应用**（优先级：MUVIK_FONT_SCALE 环境变量 > 配置文件 > 默认）。
     // 返回实际生效的系数。

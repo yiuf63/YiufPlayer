@@ -2941,6 +2941,45 @@ def main():
                                   / "file_browser_activity.cpp").read_text(
                                       encoding="utf-8", errors="ignore"), "")
 
+    # ── 运行中切换语言：两处导航 + 字号档位名必须一起换 ──────
+    #
+    # 实测缺陷（第 249 轮，抓英文截图目检发现）：
+    #   1. 语言对话框回调只更新了 borealis 的 tab_frame_ 标签（侧栏），
+    #      自绘的 top_tab_bar_ 仍是旧语言 —— 同一屏两套语言
+    #   2. `FontScale::options()` 用 `static const` 缓存了 `i18n::tr()`
+    #      结果，切英文后设置页显示「Interface text size: 标准」
+    print("\n── 运行中切换语言 ──")
+    _fb_lang = (ROOT / "src" / "activity" / "file_browser_activity.cpp"
+                ).read_text(encoding="utf-8", errors="ignore")
+    _m_lang = re.search(
+        r"void FileBrowserActivity::applyLanguageChange\(.*?\n\}", _fb_lang,
+        re.S)
+    _lang_body = _m_lang.group(0) if _m_lang else ""
+    check("切换语言时同步顶部标签栏",
+          "top_tab_bar_->setTabs(" in _lang_body,
+          "" if "top_tab_bar_->setTabs(" in _lang_body
+          else "top_tab_bar_ 没换语言（同一屏两套语言）")
+    check("切换语言时同步 active_tab_index_",
+          "active_tab_index_ = 3;" in _lang_body, "")
+    check("切换语言时更新底部 Hint 文案",
+          "updateActionHint(" in _lang_body,
+          "" if "updateActionHint(" in _lang_body
+          else "底栏动作提示仍是旧语言")
+    _fs_h = (ROOT / "src" / "utils" / "font_scale.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    _m_fs = re.search(
+        r"std::vector<FontScale::Option> FontScale::options\(\) \{(.*?)\n\}",
+        _fs_h, re.S)
+    _fs_body = _m_fs.group(1) if _m_fs else ""
+    # **必须先去注释**：函数体里有一条「不能加 static」的说明注释，
+    # 直接查 `static` 会误判（第一次就报红了）。
+    _fs_code = "\n".join(ln for ln in _fs_body.splitlines()
+                          if not ln.lstrip().startswith("//"))
+    check("FontScale::options 不静态缓存 i18n 结果",
+          "static " not in _fs_code,
+          "" if "static " not in _fs_code
+          else "static 缓存会把档位名冻在首次调用的语言上")
+
     print("\n── 测试钩子被引用 ──")
     vu_raw = (ROOT / "tests" / "tools" / "verify_ui.py").read_text(
         encoding="utf-8", errors="ignore")
