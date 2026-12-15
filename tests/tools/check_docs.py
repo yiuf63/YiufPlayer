@@ -2884,6 +2884,30 @@ def main():
     check("没装插件分支有日志",
           "尚未安装刮削器插件，提示安装" in fbs, "")
 
+    # ── 测试专用钩子不能「写了没人用」 ──────────────────────
+    #
+    # 第 243 轮扫未引用钩子时发现：`MUVIK_FONT_SCALE_CYCLE` 与
+    # `MUVIK_AUTOPLAY_FIRST_VIDEO` 写了很久，**没有任何脚本用过** ——
+    # `check_player_extras` 的 docstring 甚至写着「字号持久化」，
+    # 但实现里根本没有这条检查。
+    # 这两个是纯测试钩子（不是生产开关），必须被 verify_ui.py 引用。
+    print("\n── 测试钩子被引用 ──")
+    vu_raw = (ROOT / "tests" / "tools" / "verify_ui.py").read_text(
+        encoding="utf-8", errors="ignore")
+    # **必须去掉注释行再查。**
+    #
+    # 反向验证时把唯一的环境变量字典项改名，检查仍通过 —— 因为
+    # 解释性注释里还写着 `MUVIK_FONT_SCALE_CYCLE`。字符串在不在
+    # 不等于「真的被当环境变量用」。
+    vu_txt = "\n".join(ln for ln in vu_raw.splitlines()
+                       if not ln.lstrip().startswith("#"))
+    for _hook in ("MUVIK_FONT_SCALE_CYCLE", "MUVIK_AUTOPLAY_FIRST_VIDEO",
+                  "MUVIK_OPEN_SETTINGS"):
+        # 环境变量字典的写法是 `"HOOK": "value"`（带引号 + 冒号）
+        used = f'"{_hook}"' in vu_txt
+        check(f"{_hook} 被 verify_ui.py 使用", used,
+              "" if used else "钩子存在但没有自动检查（只在注释里出现不算）")
+
     print("\n── 冒烟断言数 ──")
     smoke = ROOT / "src" / "selftest" / "functional_smoke.cpp"
     if smoke.exists():

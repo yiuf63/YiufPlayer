@@ -4373,6 +4373,37 @@ def check_plugin(tmpdir, media):
            and int(m_l.group(4)) == 1,
            m_l.group(0)[:70] if m_l else "日志里没有 [PLUGIN_SEARCH] 行")
 
+    # ── 从插件源点开视频 → resolvePlayUrl → 播放器（第 243 轮）──
+    #
+    # 这是插件系统最核心的用户路径：插件目录里的视频条目点了要
+    # `resolvePlayUrl` 解析出真实直链，再压 PlayerActivity 播放。
+    # `MUVIK_AUTOPLAY_FIRST_VIDEO` 钩子写了很久，但**没有任何脚本用过** ——
+    # `resolvePlayUrl` 返回空、头部没传、列表没带上，都不会被发现。
+    #
+    # 判据用**日志**而不是画面：解析出来的直链是外网 URL，
+    # 无外网环境下帧是黑的（实测），像素判据在这种环境必然失败。
+    # 能断言的是：钩子触发 → 解析出 URL → 播放器打开该 URL。
+    rc_p, log_p, files_p = grab(
+        tmpdir, "plugin_autoplay",
+        {"XDG_CONFIG_HOME": str(cfg),
+         "MUVIK_OPEN_BROWSER": "1",
+         "MUVIK_AUTOPLAY_FIRST_VIDEO": "1",
+         "MUVIK_FRAMEGRAB_AT_MS": "4500"}, start=4500)
+    trig = "测试钩子：自动触发首个视频播放: SampleVideo.mp4" in log_p
+    record("插件", "自动播放钩子触发", trig,
+           "SampleVideo.mp4" if trig else "日志里没有钩子行")
+    # 解析后的直链被交给播放器（日志形如 `打开文件 https://...`）
+    m_url = re.search(r"打开文件 (https?://\S+)", log_p)
+    resolved = bool(m_url) and "BigBuckBunny" in m_url.group(1)
+    record("插件", "resolvePlayUrl 解析出直链并交给播放器",
+           resolved,
+           m_url.group(1)[:70] if m_url else "播放器没有打开解析出的 URL")
+    # 播放页真的压栈（主界面被盖住）—— 用日志栈深不好取，改用
+    # 「插件浏览页的日志之后出现 MPVPlayerView: 打开文件」
+    record("插件", "插件视频进入播放页",
+           "MPVPlayerView: 打开文件" in log_p and resolved,
+           "播放器已加载 URL" if resolved else "未进入播放页")
+
 
 def check_keyboard(tmpdir, media):
     """软键盘（手柄文本输入）能弹出，且纯手柄可操作。
@@ -4837,12 +4868,17 @@ def check_player_extras(tmpdir, media):
     """A-B 循环 / 睡眠定时 / 字幕样式 / 字号持久化。
 
     这一组补的是「有测试钩子但没自动化检查」的空白：
-    这三项功能此前只在开发时手工跑过一次，之后不会有任何东西
+    这些功能此前只在开发时手工跑过一次，之后不会有任何东西
     提醒它们是否还正常。
 
     判据分两类：
-      · A-B / 睡眠定时 —— 看**日志里的真实状态**（是否真的跳回 / 暂停）
-      · 字幕样式 / 字号 —— 看**像素差异**（样式变了画面必须变）
+      · A-B / 睡眠定时 / 字号持久化 —— 看**日志里的真实状态**
+        （是否真的跳回 / 暂停 / 重启后读回档位）
+      · 字幕样式 —— 看**像素差异**（样式变了画面必须变）
+
+    字号持久化是第 243 轮补上的：docstring 从这里写下起就一直写着
+    「字号持久化」，但函数里**从来没有这条检查**，
+    `MUVIK_FONT_SCALE_CYCLE` 也从未被任何脚本用过。
     """
     section("播放增强")
     import re as _re
@@ -5168,6 +5204,50 @@ def check_player_extras(tmpdir, media):
                        f"蓝 {bl0:.1f} -> {bl1:.1f}")
         else:
             record("增强", "字幕样式改变画面", False, "抓帧失败")
+
+    # ── 界面字号持久化（第 243 轮）──
+    #
+    # `check_player_extras` 的 docstring 一直写着「字号持久化」，
+    # 但函数里**根本没有这条检查** —— `MUVIK_FONT_SCALE_CYCLE`
+    # 在 verify_ui / 脚本里从未被使用。这是一个 docstring 承诺、
+    # 实现缺席的例子（第 239 轮也遇到过同类）。
+    #
+    # 链路：`MUVIK_FONT_SCALE_CYCLE=1` 循环到下一档并 save() →
+    # 重启后 `[FONT] 字号档位 scale=` 应读回新值（不是默认 1）。
+    # 判据全在日志上，可外部断言。
+    fp_cfg = Path(tmpdir) / "cfg_font_persist"
+    fp_cfg.mkdir(parents=True, exist_ok=True)
+    rc_fp1, log_fp1 = run_player({
+        "XDG_CONFIG_HOME": str(fp_cfg),
+        "MUVIK_FONT_SCALE_CYCLE": "1",
+        "MUVIK_WINDOW": "1280x800",
+        "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "fp1.ppm"),
+        "MUVIK_FRAMEGRAB_AT_MS": "1500",
+    }, timeout=40)
+    m_cyc = _re.search(r"\[TEST\] 字号已循环 1 次，当前 scale=([0-9.]+)",
+                       log_fp1)
+    record("增强", "字号循环钩子生效", bool(m_cyc),
+           f"scale={m_cyc.group(1)}" if m_cyc else "日志里没有 [TEST] 字号行")
+    # 落盘：ui_settings.dat 里应有 font_scale=large
+    fp_ui = fp_cfg / "yiufplayer" / "ui_settings.dat"
+    fp_saved = fp_ui.read_text(encoding="utf-8", errors="ignore") \
+        if fp_ui.exists() else ""
+    record("增强", "字号档位已写入 ui_settings.dat",
+           "font_scale=" in fp_saved, f"文件 {len(fp_saved)} 字节" if fp_saved
+           else "ui_settings.dat 不存在")
+    # 重启后读回（不带任何字号钩子）
+    rc_fp2, log_fp2 = run_player({
+        "XDG_CONFIG_HOME": str(fp_cfg),
+        "MUVIK_WINDOW": "1280x800",
+        "MUVIK_FRAMEGRAB": str(Path(tmpdir) / "fp2.ppm"),
+        "MUVIK_FRAMEGRAB_AT_MS": "1500",
+    }, timeout=40)
+    m_rs = _re.search(r"\[FONT\] 字号档位 scale=([0-9.]+)", log_fp2)
+    restored = float(m_rs.group(1)) if m_rs else None
+    record("增强", "重启后字号档位仍保留（不是回到默认 1.0）",
+           restored is not None and abs(restored - 1.2) < 0.01,
+           f"读取到 scale={restored}" if restored is not None
+           else "日志里没有 [FONT] 行")
 
 
 def check_scrape_display(tmpdir, media):
