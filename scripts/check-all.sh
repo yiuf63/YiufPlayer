@@ -114,7 +114,7 @@ if [ "$ONLY_UI" -eq 0 ]; then
     run_check "发布包内容" python3 tests/tools/package_check.py
 
     # 发布前清单：只在有安装规则可验证时跑
-    run_check "发布前清单" python3 tests/tools/release_check.py --dev
+    run_check "发布前清单" python3 tests/tools/release_check.py
 fi
 
 # ── UI 端到端（最慢，约 90 秒）──

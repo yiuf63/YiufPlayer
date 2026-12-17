@@ -195,7 +195,7 @@ def main():
                          "CI 或者无窗口系统的环境用：那段要起真实窗口，"
                          "headless 下必然失败/超时，不代表代码有问题。")
     ap.add_argument("--dev", action="store_true",
-                    help="开发模式：GPL 依赖仅警告不判失败（发布检查务必不加此参数）")
+                    help="（已废弃，保留兼容）GPL-3.0 分发下 GPL 依赖合法，不再需要豁免")
     args = ap.parse_args()
 
     prefix = Path(args.prefix) if args.prefix else Path(
@@ -297,8 +297,12 @@ def main():
             root = ET.parse(meta).getroot()
             for tag in ("id", "name", "summary", "description", "launchable"):
                 e = root.find(tag)
+                # **必须是 bool**：`e.text or len(e)` 返回字符串，
+                # 而汇总里 `len([r for r in RESULTS if r[1] is True])`
+                # 只数严格的 True —— 5 项写进 RESULTS 却不算通过，
+                # 汇总因此显示「26 项」而实际 RESULTS 是 31 项。
                 check(f"metainfo 含 {tag}",
-                      e is not None and (e.text or len(e)),
+                      bool(e is not None and (e.text or len(e))),
                       (e.text or "").strip()[:30] if e is not None else "缺失")
             launch = root.findtext("launchable", "")
             check("launchable 与 desktop 文件名一致",
@@ -453,24 +457,22 @@ def main():
             if "依赖审计工具可用" in out and "✗ 依赖审计工具可用" in out:
                 check("许可证审计可执行", True,
                       "跳过（审计工具不可用，非代码问题）")
-                check("产物可闭源分发（发布阻断项）", True,
+                check("依赖链许可证与 GPL-3.0 分发合规", True,
                       "未判定（审计工具不可用）")
                 check("libmpv 动态链接", True, "跳过（审计工具不可用）")
                 check("mpv 符号未被静态编入", True, "跳过（审计工具不可用）")
                 raise _AuditSkipped()
 
-            # 提取关键结论
-            if "不可分发" in out or "存在 GPL 依赖" in out:
-                # 这是【发布阻断项】。不能因为「本地自测能跑」就标成通过——
-                # 那会让人误以为可以直接发版。用 FAIL 强制暴露。
-                if args.dev:
-                    check("产物可闭源分发（发布阻断项，dev 模式已豁免）", True,
-                          "警告：依赖链含 GPL，绝不能用于发布")
-                else:
-                    check("产物可闭源分发（发布阻断项）", False,
-                          "依赖链含 GPL 组件，发布前必须用 LGPL 版重建")
-            elif "可闭源分发" in out:
-                check("产物可闭源分发（发布阻断项）", True, "依赖链无非 GPL 组件")
+            # 提取关键结论。
+            #
+            # 本项目以 GPL-3.0 分发，链接 GPL 版 FFmpeg 是合法的——
+            # 旧口径「必须用 LGPL 版重建，否则不可分发」是闭源时代的
+            # 遗留（2026-10-29 起作废），此前它让发布模式永远 1/31 红。
+            if "依赖链许可证与 GPL-3.0 分发合规" in out:
+                check("依赖链许可证与 GPL-3.0 分发合规", True,
+                      "依赖链含 GPL（GPL-3.0 分发合法；须随附对应源码）"
+                      if ("存在 GPL 依赖" in out or "依赖 GPL" in out)
+                      else "依赖链无非 GPL 组件")
             else:
                 check("许可证审计可执行", False, out[-120:])
             # 静态链接检查必须通过（LGPL 硬要求）。

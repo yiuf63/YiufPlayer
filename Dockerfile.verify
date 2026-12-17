@@ -24,9 +24,9 @@
 #
 #     docker build --platform linux/amd64 -f Dockerfile.verify -t yiuf-verify .
 #     docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src \
-#         yiuf-verify python3 tests/tools/release_check.py --dev
+#         yiuf-verify python3 tests/tools/release_check.py
 #
-# 注意 `--dev`：开发机上的依赖链含 GPL，发布模式会（正确地）判失败。
+# GPL-3.0 分发下依赖链含 GPL 合法，不再需要旧的 `--dev` 豁免。
 # 去掉 `--no-launch` 才会跑「安装后启动」，但那需要窗口系统。
 
 FROM muvik-linux:latest

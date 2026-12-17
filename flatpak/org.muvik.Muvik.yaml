@@ -1,18 +1,17 @@
 # ============================================================================
 # Muvik Flatpak manifest
 #
-# 重要：本 manifest 必须产出【许可干净】的构建。
+# 重要：本 manifest 产出【不含 GPL-only 组件】的构建。
 #   - mpv 使用 -Dgpl=false（禁用 GPL-only 组件）
 #   - FFmpeg 使用 --disable-gpl --disable-version3 --disable-nonfree
 #   - 两者均动态链接
-# 任何一项回归都会使产物受 GPL 约束，导致闭源分发不合规。
-# 构建后请用 `flatpak run --command=sh org.muvik.Muvik -c \
-#   'strings /app/lib/libavutil.so* | grep -c GPL'` 之类手段复核。
+# 本项目已改为 GPL-3.0 分发，所以即使某项回归也不会「不合规」；
+# 保留这些选项是为了让依赖更轻、分发义务更简单。
+# 构建后请用 avutil_license() 复核许可证（不要用 strings 抓 "GPL"，
+# FFmpeg 源码里也有该字面量，会误判）。
 # ============================================================================
-# 构建前必读：本文件的 sha256 为占位符，需先执行
-#   scripts/update-flatpak-sources.sh
-# 填入真实哈希，否则 flatpak-builder 会因校验失败而中止。
-# 这样做是为了避免手写错误的哈希被误当成真值使用。
+# sha256 已由 scripts/update-flatpak-sources.sh 在 2026-12-17 下载真实归档
+# 回填（FFmpeg 7.1 / mpv 0.39.0）。升级版本时重新运行该脚本即可。
 app-id: org.muvik.Muvik
 
 runtime: org.freedesktop.Platform
@@ -76,10 +75,8 @@ modules:
     sources:
       - type: archive
         url: https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
-        # ⚠️ 占位符，构建前必须替换为真实哈希。
-        # 获取方法见 flatpak/README.md，或执行：
-        #   scripts/update-flatpak-sources.sh
-        sha256: REPLACE_WITH_REAL_SHA256_OF_FFMPEG_7.1
+        # 真实归档哈希（scripts/update-flatpak-sources.sh 回填）
+        sha256: 40973d44970dbc83ef302b0609f2e74982be2d85916dd2ee7472d30678a7abe6
 
   # --------------------------------------------------------------------------
   # libmpv（LGPL 构建）
@@ -100,7 +97,7 @@ modules:
       - type: archive
         url: https://github.com/mpv-player/mpv/archive/refs/tags/v0.39.0.tar.gz
         # ⚠️ 占位符，构建前必须替换为真实哈希。
-        sha256: REPLACE_WITH_REAL_SHA256_OF_MPV_0.39.0
+        sha256: 2ca92437affb62c2b559b4419ea4785c70d023590500e8a52e95ea3ab4554683
 
   # --------------------------------------------------------------------------
   # Muvik 本体

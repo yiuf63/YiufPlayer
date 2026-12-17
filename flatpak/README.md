@@ -9,20 +9,18 @@ flatpak install flathub org.freedesktop.Sdk//24.08 \
                        org.freedesktop.Sdk.Extension.llvm18//24.08
 ```
 
-## 构建前：填入真实源码哈希
+## 源码哈希（已回填）
 
-manifest 里的 `sha256` 是**占位符**，不是真实值。请先执行：
+manifest 里 FFmpeg 7.1 与 mpv 0.39.0 的 `sha256` 已由
+`./scripts/update-flatpak-sources.sh` 下载真实归档计算并回填
+（2026-12-17）。升级版本或更换归档地址后重新运行该脚本即可：
 
 ```bash
 ./scripts/update-flatpak-sources.sh
 ```
 
-脚本会下载对应版本源码并计算真实哈希回填。
-
-> 为什么不直接写死哈希？
-> 这些数值无法在离线环境核实，手填容易出错且难以发现。
-> 与其留一个看起来像真值的错误哈希（会导致 `flatpak-builder` 报
-> 一个费解的校验失败），不如明确标为占位符。
+> 不要手写哈希：手填容易出错，且错误值会让 `flatpak-builder` 报
+> 一个费解的校验失败。
 
 ## 构建
 
@@ -63,17 +61,28 @@ manifest 里不再需要 `-DALLOW_GPL_LINKAGE=OFF`（该开关已随闭源约束
 
 ### 构建后复核
 
+不要用 `strings ... | grep GPL`：FFmpeg 源码里也有该字面量，会误判。
+用官方 API `avutil_license()` 取真实许可证：
+
 ```bash
-# 容器内检查 FFmpeg 许可证字符串
 flatpak run --command=sh org.muvik.Muvik -c \
-  'strings /app/lib/libavutil.so.* | grep -m1 "GPL" || echo "未发现 GPL 标记"'
+  'python3 -c "
+import ctypes, glob
+so = glob.glob(\"/app/lib/libavutil.so*\")[0]
+lib = ctypes.CDLL(so)
+lib.avutil_license.restype = ctypes.c_char_p
+print(lib.avutil_license().decode())
+"'
 ```
 
 ## 已知限制
 
-- **未在真实 Flatpak 环境验证过**：本 manifest 的字段与选项经过静态校验
-  （YAML 合法、关键 GPL 选项存在），但沙箱环境无 flatpak 工具与网络，
-  未执行过完整构建。
+- **未执行完整构建**：本 manifest 的字段与选项经过静态校验
+  （YAML 可解析、关键 GPL 选项存在、两处 sha256 为真实归档哈希），
+  但当前开发机是 macOS，没有 `flatpak` / `flatpak-builder`
+  （Homebrew 也没有 flatpak-builder 公式），因此仍未跑过
+  `flatpak-builder`。首次构建请在 Linux 主机上按上面命令执行，
+  并按「构建后复核」用 `avutil_license()` 记下实际许可证。
 - `--filesystem=host` 已移除，改为按需挂载 `xdg-videos` / `xdg-music` /
   `/run/media` 等。这减少了沙箱暴露面，但用户若把媒体放在非常规路径，
   需要自行用 Flatseal 等工具授权。

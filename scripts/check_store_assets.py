@@ -111,24 +111,37 @@ def main():
     # 一个都没有 —— 而 store 检查只数张数，照样「通过」。
     #
     # 商店页是审核的第一道关，展示的功能与实际不符比「少一张图」更糟。
+    #
+    # **阈值从 0.5 天收紧到 0**（第 253 轮）：0.5 天（12 小时）容差
+    # 让「改完 UI 源码但还没重拍」的截图仍然通过 —— 与 package_check
+    # 的教训完全相同（发布包当初用 2 小时/20 分钟容差都放过了过期包，
+    # 最后改成无容差）。这里同样不给容差：源码比截图新就必须重拍。
+    # 唯一允许 1 秒级时间戳精度抖动。
+    #
+    # 注意：`git clone` 会把所有文件 mtime 设为同一时刻，此时
+    # lag_days≈0，不会误报；只有「源码确实比截图新」才会失败。
     ui_dirs = [ROOT / "src" / "activity", ROOT / "src" / "view",
                ROOT / "src" / "ui"]
     newest_ui = 0.0
+    newest_ui_file = ""
     for d in ui_dirs:
         if not d.exists():
             continue
         for f in d.rglob("*.cpp"):
-            newest_ui = max(newest_ui, f.stat().st_mtime)
+            mt = f.stat().st_mtime
+            if mt > newest_ui:
+                newest_ui, newest_ui_file = mt, f.relative_to(ROOT)
     shots = sorted(SHOTS.glob("*.png"))
     if shots and newest_ui > 0:
         oldest_shot = min(f.stat().st_mtime for f in shots)
         lag_days = (newest_ui - oldest_shot) / 86400.0
-        if lag_days > 0.5:
+        if lag_days > 1.0 / 86400.0:   # 1 秒时间戳精度容差
             ok = False
-            print(f" ✗ 截图比 UI 源码旧 {lag_days:.0f} 天 —— "
-                  f"商店页展示的是过期界面，请重新生成")
+            print(f" ✗ 截图比 UI 源码旧 {lag_days * 24:.1f} 小时 —— "
+                  f"商店页展示的是过期界面，请重新生成"
+                  f"（最新 UI 源码：{newest_ui_file}）")
         else:
-            print(f" ✓ 截图不旧于 UI 源码（旧 {lag_days * 24:.0f} 小时）")
+            print(f" ✓ 截图不旧于 UI 源码（旧 {max(0.0, lag_days) * 24:.1f} 小时）")
     print("── 宣传图 ──")
     for name, (w, h) in CAPSULE_SPEC.items():
         p = CAPS / name

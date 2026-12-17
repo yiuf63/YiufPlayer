@@ -126,8 +126,8 @@ python3 tests/tools/verify_ui.py --only osd
 # 3. 文档一致性（改了 UI 或文档必跑）
 python3 tests/tools/check_docs.py
 
-# 4. 发布守门（dev 模式豁免许可证项）
-python3 tests/tools/release_check.py --dev
+# 4. 发布守门（GPL-3.0 下无需豁免，直接跑）
+python3 tests/tools/release_check.py
 
 # 5. 视觉改动：抓帧目检（产物是 PPM，先转 PNG 再看）
 MUVIK_THEME=light MUVIK_OPEN_SHEET=1 \
@@ -151,18 +151,16 @@ ffmpeg -y -i /tmp/x.ppm /tmp/x.png
 
 ## 6. 待办与优先级
 
-### P0 — 发布口径修正（小改动，先做）
+### P0 — 发布口径修正（已完成，2026-12-17）
 
-- [ ] **`tests/tools/release_check.py` 的许可证检查口径过时**：还在检查「产物可闭源分发」，
-  而项目已是 GPL-3.0，「必须 LGPL 版 libmpv」**已作废**（AGENTS.md 许可证章节、
-  RELEASE-BLOCKERS.md 开头都明说了）。应改为「依赖链许可证与 GPL-3.0 分发合规」。
-  连带核对 `tests/tools/license_audit.py` 的结论文案。
-  这是当前 `release_check.py` 29/30 里唯一红项，**不是真阻断**。
+- [x] **`tests/tools/release_check.py` 的许可证检查口径已修正**：
+  项目为 GPL-3.0 后，改为「依赖链许可证与 GPL-3.0 分发合规」，
+  `license_audit.py` 结论文案同步更新，`release_check.py` 发布模式全绿。
 
 ### P1 — 真正的发布阻断项（RELEASE-BLOCKERS.md，需要外部条件）
 
 - [x] **源码公开**（GPL-3.0 §6）：仓库 `github.com/yiuf63/YiufPlayer` **已公开**（第 177 轮核实，HTTP 200）
-- [ ] **Flatpak 构建**：需要 flatpak-builder + 网络（`flatpak/` 目录已有骨架）
+- [ ] **Flatpak 构建**：哈希已补齐（2026-12-17，真实归档 sha256）；完整构建仍需 Linux 主机上的 flatpak-builder（本机 macOS 没有该工具）
 - [ ] **Steam Deck 实机验证**：无实机，所有 SteamOS 结论是静态推导
 - [ ] **人工验收**：发布前整体过一遍
 

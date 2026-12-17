@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """产物级许可证审计。
 
-回答一个具体问题：**这个已经编译出来的二进制，能不能闭源分发？**
+回答一个具体问题：**这个已经编译出来的二进制，实际链到了哪个许可证的 FFmpeg？**
+
+本项目以 GPL-3.0 分发，因此依赖链含 GPL 组件**是合法的**；这个脚本
+只是如实记录产物实际链到的 FFmpeg 许可证，供随附源码与
+THIRD-PARTY-NOTICES 登记。`--strict` 保留给「想产出不含 GPL 组件的
+更轻量构建」（例如 Flatpak LGPL 构建）时使用。
 
 与 `cmake/license_probe.cpp` 的区别：
 
@@ -18,7 +23,7 @@
 用法：
     python3 tests/tools/license_audit.py                     # 审计 build/muvik
     python3 tests/tools/license_audit.py --binary /path/to/x
-    python3 tests/tools/license_audit.py --strict            # GPL 视为失败（发布模式）
+    python3 tests/tools/license_audit.py --strict            # 要求依赖链不含 GPL（LGPL 构建用）
 """
 
 import argparse
@@ -133,7 +138,7 @@ def main():
     ap = argparse.ArgumentParser(description="产物级许可证审计")
     ap.add_argument("--binary", default=default_bin)
     ap.add_argument("--strict", action="store_true",
-                    help="GPL 视为失败（发布模式）；默认仅警告")
+                    help="要求依赖链不含 GPL 组件（LGPL 构建用）；GPL-3.0 分发不需要")
     args = ap.parse_args()
 
     binary = Path(args.binary)
@@ -204,15 +209,16 @@ def main():
     if gpl_found:
         detail = "; ".join(f"{p.name}: {l}" for p, l in gpl_found)
         if args.strict:
-            check("产物可闭源分发", False, f"依赖 GPL：{detail}")
+            check("依赖链不含 GPL 组件（--strict）", False, f"依赖 GPL：{detail}")
         else:
-            check("产物可闭源分发", True,
-                  f"警告：依赖 GPL（{detail}）——仅限本地自测，不可分发")
-        print("\n\033[33m注意：此产物链接了 GPL 组件，不能对外分发。\033[0m")
-        print("发布前必须先用 scripts/build-lgpl-libmpv.sh 产出 LGPL 版，")
-        print("再用 -DMPV_ROOT=<前缀> -DCMAKE_PREFIX_PATH=<前缀> 重新构建。")
+            check("依赖链许可证与 GPL-3.0 分发合规", True,
+                  f"依赖 GPL（{detail}）——本项目 GPL-3.0，合法；须随附对应源码")
+        if args.strict:
+            print("\n\033[33m--strict：依赖链含 GPL 组件，不符合 LGPL 构建要求。\033[0m")
+            print("需要更轻量构建时，用 scripts/build-lgpl-libmpv.sh 产出 LGPL 版，")
+            print("再用 -DMPV_ROOT=<前缀> -DCMAKE_PREFIX_PATH=<前缀> 重新构建。")
     else:
-        check("产物可闭源分发", True, "依赖链上无非 GPL 组件")
+        check("依赖链许可证与 GPL-3.0 分发合规", True, "依赖链上无非 GPL 组件")
 
     return report(args.strict, gpl_found)
 
@@ -228,9 +234,12 @@ def report(strict, gpl_found=None):
         print(f"\033[31m审计未通过：{len(failed)} / {len(RESULTS)}\033[0m")
         return 1
     if gpl_found:
-        print(f"\033[33m审计完成（{len(RESULTS)} 项）：存在 GPL 依赖，不可分发\033[0m")
-        return 0 if not strict else 1
-    print(f"\033[32m审计通过（{len(RESULTS)} 项）：可闭源分发\033[0m")
+        if strict:
+            print(f"\033[33m审计完成（{len(RESULTS)} 项）：存在 GPL 依赖（--strict 视为不合格）\033[0m")
+            return 1
+        print(f"\033[33m审计完成（{len(RESULTS)} 项）：存在 GPL 依赖（GPL-3.0 分发合法）\033[0m")
+        return 0
+    print(f"\033[32m审计通过（{len(RESULTS)} 项）：依赖链无非 GPL 组件\033[0m")
     return 0
 
 

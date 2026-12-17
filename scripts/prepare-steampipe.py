@@ -14,7 +14,7 @@
 
 用法：
     # 只组装内容、检查完整性（不连 Steam，可离线跑）
-    python3 scripts/prepare-steampipe.py --package dist/yiufplayer-steamos-x86_64-20261210
+    python3 scripts/prepare-steampipe.py --package dist/yiufplayer-steamos-x86_64-20261216
 
     # 填真实 ID 并生成可上传的配置
     python3 scripts/prepare-steampipe.py --package <目录> --appid 123456 --depotid 123457

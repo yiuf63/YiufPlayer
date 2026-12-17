@@ -882,6 +882,20 @@ def check_flatpak_manifest_consistency():
             check("Flatpak README 的资源路径与安装规则一致", not wrong,
                   "" if not wrong else f"仍写 share/muvik（应为 share/{dest}）")
 
+    # ④ manifest 的两处 sha256 必须是 64 位十六进制真值，不得残留占位符。
+    #
+    # 2026-12-17：`scripts/update-flatpak-sources.sh` 已联网下载真实归档回填。
+    # 占位符残留会让 flatpak-builder 校验失败 —— 这类「看起来像真值的
+    # 占位符」此前只能靠人 grep，现在由检查守住。
+    shas = re.findall(r"^\s*sha256:\s*(\S+)\s*$", mt, re.M)
+    placeholders = [s for s in shas if "REPLACE" in s.upper()]
+    bad_fmt = [s for s in shas if not re.fullmatch(r"[0-9a-f]{64}", s)]
+    check("Flatpak manifest 无 sha256 占位符", bool(shas) and not placeholders,
+          f"占位符 {len(placeholders)} 处" if placeholders
+          else f"{len(shas)} 处均为真实哈希")
+    check("Flatpak manifest 的 sha256 格式正确（64 位 hex）", not bad_fmt,
+          f"格式不对：{bad_fmt[:2]}" if bad_fmt else "")
+
 
 def check_repo_url_references():
     """文档里引用的仓库地址必须存在，且不得残留旧仓库名。

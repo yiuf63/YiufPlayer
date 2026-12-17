@@ -175,7 +175,13 @@ def main():
         return 1
 
     size_mb = final.stat().st_size / 1048576
-    print(f"✓ {final.relative_to(ROOT)} ({size_mb:.1f} MB)")
+    # `--out` 指到仓库外（如 /tmp 试跑）时 relative_to 会抛 ValueError，
+    # 整个脚本已经产出视频却以异常退出 —— 落盘前就打印路径，不做相对化。
+    try:
+        shown = final.relative_to(ROOT)
+    except ValueError:
+        shown = final
+    print(f"✓ {shown} ({size_mb:.1f} MB)")
     print("  验证规格：")
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
                         "stream=codec_name,width,height,r_frame_rate,bit_rate",

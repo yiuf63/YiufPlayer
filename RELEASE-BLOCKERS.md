@@ -29,10 +29,10 @@
 | 功能实现 | 全部完成并有实测证据 | — |
 | 自动化测试 | 单测 + 端到端 + 文档一致性 + 发布检查 + 目标覆盖（**各项数以脚本自身输出为准**，见下「发布前最后一遍检查」） | — |
 | **源码可获取（GPL-3.0 §6）** | ✅ **已公开**（`github.com/yiuf63/YiufPlayer`，HTTP 200） | — |
-| **Flatpak 构建** | **未执行**（需 flatpak-builder + 网络） | **是** |
+| **Flatpak 构建** | 哈希已补齐；**构建仍未执行**（本机无 flatpak-builder） | **是** |
 | **Steam Deck 实机** | **未验证** | **是** |
 | 人工验收 | 未进行 | 是 |
-| **发版流水线（release.yml）** | ⚠️ **会被 macOS runner 容量卡住** —— 见下「阻断项 5」 | **是**（打 tag 时） |
+| **发版流水线（release.yml）** | 已改为 linux/android/trimui 成功即发布（macOS 被取消不再 skip）；macOS arm64 产物仍受 runner 容量影响 —— 见下「阻断项 5」 | **部分缓解**（打 tag 时） |
 
 一条命令看当前状态：
 
@@ -114,24 +114,29 @@ python3 tests/tools/release_check.py              # 退出码 0
 
 ---
 
-## 阻断项 2：补全 Flatpak manifest 的哈希 【必须】
+## 阻断项 2：Flatpak 构建 【必须，哈希已补齐】
 
-### 为什么阻断
+### 哈希状态：已解决（2026-12-17）
 
-`flatpak/org.muvik.Muvik.yaml` 里有两处占位符：
+`flatpak/org.muvik.Muvik.yaml` 里 FFmpeg 7.1 与 mpv 0.39.0 的
+`sha256` 原先是占位符。已执行 `./scripts/update-flatpak-sources.sh`
+从官方归档下载并回填了真实哈希：
 
 ```
-sha256: REPLACE_WITH_REAL_SHA256_OF_FFMPEG_7.1
-sha256: REPLACE_WITH_REAL_SHA256_OF_MPV_0.39.0
+ffmpeg-7.1.tar.xz      40973d44970dbc83ef302b0609f2e74982be2d85916dd2ee7472d30678a7abe6
+mpv-0.39.0.tar.gz      2ca92437affb62c2b559b4419ea4785c70d023590500e8a52e95ea3ab4554683
 ```
 
-`flatpak-builder` 会因校验失败中止。这是**刻意留空**的——
-不想让手写的错误哈希被误当成真值。
+### 仍然阻断：完整构建尚未执行
 
-### 怎么做
+本机是 macOS，没有 `flatpak` / `flatpak-builder`
+（Homebrew 也没有该公式），无法执行 `flatpak-builder`。
+首次构建需在 Linux 主机上完成：
 
 ```bash
-./scripts/update-flatpak-sources.sh    # 拉取源码并填入真实 sha256
+flatpak install flathub org.freedesktop.Sdk//24.08 \
+                       org.freedesktop.Platform//24.08 \
+                       org.freedesktop.Sdk.Extension.llvm18//24.08
 flatpak-builder --user --install --force-clean build-flatpak \
     flatpak/org.muvik.Muvik.yaml
 ```
@@ -141,8 +146,10 @@ flatpak-builder --user --install --force-clean build-flatpak \
 ```bash
 # 1. 无占位符残留
 grep -c "REPLACE_WITH_REAL" flatpak/*.yaml     # 必须为 0
+# 2. manifest YAML 可解析
+python3 -c "import yaml; yaml.safe_load(open('flatpak/org.muvik.Muvik.yaml'))"
 
-# 2. 记录 Flatpak 内 FFmpeg 的实际许可证
+# 3. 记录 Flatpak 内 FFmpeg 的实际许可证
 #    不要用 strings 抓 "GPL version" —— FFmpeg 源码里也有这个字面量，
 #    会误判。正确做法是调用官方 API avutil_license()。
 #    GPL-3.0 之下 GPL 或 LGPL 都可接受，但必须**如实写进 THIRD-PARTY-NOTICES.md**，
@@ -157,7 +164,7 @@ print(lib.avutil_license().decode())
 "'
 # 把输出结果登记到 THIRD-PARTY-NOTICES.md
 
-# 3. 能启动并播放
+# 4. 能启动并播放
 flatpak run org.muvik.Muvik /path/to/video.mp4
 ```
 
@@ -228,11 +235,11 @@ python3 tests/tools/verify_ui.py
 
 ---
 
-## 阻断项 5：发版流水线的 macOS runner 容量 【必须，仅发版时】
+## 阻断项 5：发版流水线的 macOS runner 容量 【已缓解，仅发版时】
 
-### 为什么阻断
+### 为什么曾经阻断
 
-`release.yml` 的 `publish-release` 是：
+`release.yml` 的 `publish-release` 原先是：
 
     needs: [build-linux, build-macos, build-android, build-trimui]
 
@@ -243,24 +250,37 @@ GitHub 自 2026-11 起 macOS arm64 runner 容量严重不足 —— 排队约 15
     The job was not acquired by Runner of type hosted
 
 **实测（第 146 轮）**：另 3 个 job 全部成功，只有 macOS 被取消，
-于是 `publish-release` 被 skip —— **整条发版走不完**，一个 Release 都不会建。
+于是 `publish-release` 被 skip —— **整条发版走不完，一个 Release 都不会建**。
+（2026-12-14 两次 workflow_dispatch 仍是同样结果：macOS cancelled，
+publish-release skipped。）
 
 `build.yml` 已改用 `macos-15-intel` 绕开（那个池是独立容量），但
 **发布包必须是 arm64**（README 写明 Apple Silicon），不能照搬。
 
-### 怎么做（三选一）
+### 已做的修复（方案 3 的改良版）
 
-1. **等** —— GitHub arm64 容量恢复后重试（不可控）
-2. **自托管 runner** —— 一台 Apple Silicon 机器注册为 runner，跑 `macos-15`
-3. **把 macOS 产物从发布必需项里摘出去** —— 改 `needs:`，让
-   `publish-release` 只依赖 linux/android/trimui，macOS 产物另行上传
-   （代价：Release 里暂时没有 macOS 包）
+保留 `needs: [build-linux, build-macos, build-android, build-trimui]`
+（让 macOS 产物可用时能被下载），但把 `publish-release` 的 `if:` 改为
+「Linux / Android / TrimUI 三个必需产物成功，且确实是 tag 或显式给了
+`tag_name`」——不再要求 `build-macos` 成功。汇集产物时 macOS zip
+存在就附上，不存在则打印警告并继续发布。
+
+结果：macOS arm64 runner 被容量取消时，Release 仍会创建并附上
+Linux / Android / TrimUI 三个包；macOS 包待容量恢复或换方案后再补。
+注意：整次 workflow run 的状态仍会因 build-macos 被 cancelled 而显示
+未成功，但 Release 已产出。
+
+### 仍然要 owner 决定的
+
+- 是否接受「某些 Release 暂时没有 macOS 包」；若不接受，需改用
+  自托管 Apple Silicon runner 或等 GitHub arm64 容量恢复后重跑。
 
 ### 验收标准
 
 ```bash
 gh run list --workflow release.yml --limit 3   # 最近一次 tag 运行
-# → 4 个 build job 全部 success，且 publish-release 也 success
+# → 即使 macOS 被取消，Release 也应被创建（含 3 个包）
+# 若 macOS 构建成功，则 Release 应含 4 个包
 ```
 
 ---

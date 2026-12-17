@@ -1923,21 +1923,16 @@ def check_playlist(tmpdir, media):
     # 中间接着看就找不到了。
     #
     # 判据：连播跑完后，history.dat 里应当有 **多条** 不同路径的记录。
-    # **连播检查没有设 XDG_CONFIG_HOME**，程序写的是当前用户真实配置目录
-    #（`~/.config/yiufplayer/history.dat`）；只在 tmpdir 里找必然为 0
-    #（第一版就是这么误报的）。两处都找。
-    import glob as _glob2
-    _cands = [Path(tmpdir) / "**" / "history.dat"]
-    hist_files = []
-    for _pat in _cands:
-        if isinstance(_pat, Path) and _pat.is_file():
-            hist_files.append(str(_pat))
-        elif "*" in str(_pat):
-            hist_files += _glob2.glob(str(_pat), recursive=True)
+    # 本组已经设了独立的 XDG_CONFIG_HOME（pl_cfg），程序写的是
+    # `pl_cfg/yiufplayer/history.dat`。**必须精确读本组目录**：
+    # 早先用 `Path(tmpdir)/"**"/history.dat` 再取 hist_files[0]，
+    # 全量运行时 tmpdir 下还有别的检查组（如 check_filenames）的
+    # history.dat，glob 顺序不定时会取到别人的文件，导致「只有 1 条」。
+    hist_file = pl_cfg / "yiufplayer" / "history.dat"
     n_paths = 0
-    if hist_files:
+    if hist_file.is_file():
         try:
-            rows = [ln for ln in Path(hist_files[0]).read_text(
+            rows = [ln for ln in hist_file.read_text(
                         encoding="utf-8", errors="replace").splitlines()
                     if ln and not ln.startswith("#")]
             n_paths = len({ln.split("|")[0] for ln in rows})

@@ -1045,15 +1045,15 @@ if (mine && top && top != mine) {
 对每个 `libavutil` 用 `ctypes` 直接调 `avutil_license()` 判定。
 
 ```bash
-python3 tests/tools/license_audit.py           # 自测模式
-python3 tests/tools/license_audit.py --strict  # 发布模式，GPL 则退出码 1
+python3 tests/tools/license_audit.py           # 如实记录产物依赖的 FFmpeg 许可证
+python3 tests/tools/license_audit.py --strict  # 要求依赖链不含 GPL（LGPL 构建用）
 ```
 
 实测本机：
 
 ```
 libavutil.61.dylib -> GPL version 3 or later
-结论：存在 GPL 依赖，不可分发
+结论：存在 GPL 依赖（GPL-3.0 分发合法）
 ```
 
 检查项：libmpv 是否动态链接、`mpv_create` 是否只是未定义符号
@@ -1093,23 +1093,18 @@ export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/lib64/pkgconfig"
 
 重复运行会复用已解压但可能半途失败的状态。
 
-#### `release_check.py` 增加发布阻断项
+#### `release_check.py` 的许可证项（口径已于 2026-12-17 修正）
 
-`产物可闭源分发` 这一项**默认按失败处理**（不是警告）：
+早期项目是闭源，链接 GPL 组件意味着「不可分发」，所以把它当成发布阻断项。
+**2026-10-29 起项目改为 GPL-3.0**，链接 GPL 版 FFmpeg 合法 —— 旧口径
+已经作废。现在这一项叫「依赖链许可证与 GPL-3.0 分发合规」，含 GPL 也通过
+（只要随附 LICENSE / THIRD-PARTY-NOTICES / 源码链接，那几项另有检查守着）。
 
-```
-✗ 产物可闭源分发（发布阻断项）  (依赖链含 GPL 组件，发布前必须用 LGPL 版重建)
-发布前检查未通过：1 / 30
-```
-
-早期我把它写成「✓ 警告：仅限自测」——那是错的。发布检查里出现
-「能跑但只能自测」的东西必须让整体变红，否则 CI 会放过去。
-
-日常开发用 `--dev` 豁免：
+`--dev` 保留仅为兼容旧脚本，不再有任何豁免效果：
 
 ```bash
-python3 tests/tools/release_check.py         # 发布模式，GPL 阻断，退出码 1
-python3 tests/tools/release_check.py --dev   # 开发模式，退出码 0
+python3 tests/tools/release_check.py         # 发布模式（应为全绿）
+python3 tests/tools/release_check.py --dev   # 同上；--dev 已无实际作用
 ```
 
 ### 发布前清单 `release_check.py`（第 33 轮）
@@ -2038,7 +2033,7 @@ if (!subs.empty()) selectTrack("sub", subs.front().id);
 | `tests/tools/analyze_framegrab.py` | 帧缓冲分析：验证单帧 UI 是否渲染 |
 | `tests/tools/verify_ui.py` | **端到端验证**（渲染/播放/字幕/手势/插件/屏幕/性能/ASan/稳定性/对话框/字幕轨记忆）；`--list` 看分组，`--only <组>` 只跑一组 |
 | `tests/tools/check_docs.py` | **文档与实现一致性**（按键/数值/文件/环境变量/脚本路径/README） |
-| `tests/tools/release_check.py` | **发布前清单**（安装/desktop/图标/许可证/产物审计）；`--dev` 开发模式只警告 |
+| `tests/tools/release_check.py` | **发布前清单**（安装/desktop/图标/许可证/产物审计）；`--dev` 已废弃（GPL-3.0 下不再豁免） |
 
 > 上面三套的**项数不写死**：脚本每次运行都会打印自己的总数，
 > 文档里写数字必然过期（实测已漂移过三次）。

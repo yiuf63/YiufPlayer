@@ -400,14 +400,23 @@ jobs:
     #     multiple attempts
     #   - Due to capacity constraints, jobs targeting macOS arm64 runners
     #     may experience longer queue times.
-    # 这不是配置错误。此时另外 3 个 job 都成功，但 `needs:` 里含
-    # build-macos，所以发布会被 skip —— 对「发版」而言这是对的
-    #（缺 macOS 产物不该发版）。但手动 dispatch 只验证构建时，
-    # 会看到整个 run 是红的，容易被误判成「流水线坏了」。
+    # 这不是配置错误。早先 `if:` 只检查 tag，而 `needs:` 含 build-macos，
+    # 所以 macOS 被取消时发布会被 skip —— 一个 Release 都不会建。
+    # **2026-12-17 改：不再要求 build-macos 成功。**
+    #
+    # macOS arm64 runner 容量被取消时（实测 2026-12-14 两次），原先
+    # `needs` 含 build-macos 会让整个 publish-release 被 skip —— 一个
+    # Release 都不会建。现在三个必需产物（linux/android/trimui）成功就
+    # 发版；macOS 产物若是成功则附上，缺失则在汇集步骤打印警告。
+    # `always()` 必须有：否则前面有 job 被取消时默认的 success() 会跳过本 job。
     if: >-
-      github.ref_type == 'tag' ||
-      (github.event_name == 'workflow_dispatch' &&
-       github.event.inputs.tag_name != '')
+      always() &&
+      (github.ref_type == 'tag' ||
+       (github.event_name == 'workflow_dispatch' &&
+        github.event.inputs.tag_name != '')) &&
+      needs.build-linux.result == 'success' &&
+      needs.build-android.result == 'success' &&
+      needs.build-trimui.result == 'success'
     steps:
       - uses: actions/checkout@v4
 
@@ -420,7 +429,12 @@ jobs:
         run: |
           mkdir -p dist
           cp artifacts/release-linux/yiufplayer-linux-x86_64.tar.gz dist/
-          cp artifacts/release-macos/yiufplayer-macos-arm64.zip dist/
+          # macOS 产物可能因 arm64 runner 容量被取消而缺失 —— 不阻断发布。
+          if [ -f artifacts/release-macos/yiufplayer-macos-arm64.zip ]; then
+            cp artifacts/release-macos/yiufplayer-macos-arm64.zip dist/
+          else
+            echo "::warning::macOS 产物缺失（build-macos 被取消或无产物），本次 Release 不含 macOS 包"
+          fi
           cp artifacts/release-android/yiufplayer-android-arm64.apk dist/
           cp artifacts/release-trimui/yiufplayer-tg5040-aarch64.tar.gz dist/
           echo "=== 待发布文件列表 ==="
