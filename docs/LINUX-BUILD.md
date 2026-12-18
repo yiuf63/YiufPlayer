@@ -181,3 +181,86 @@ sudo steamos-readonly enable
 # 推荐 distrobox，系统更新不会重置：
 distrobox create -n deckdev -i archlinux:latest && distrobox enter deckdev
 ```
+
+## Steam Deck 上验证（2026-12-19，实机）
+
+环境：Steam Deck LCD（`steamdeck`，SteamOS holo，Linux 7.2.15-valve1，x86_64，
+glibc 2.43，AMD Custom GPU 0932 / Mesa 26.1.2，1280×800），源码 commit
+`5ef86a35620745f1c014b61f32a970ecf1113c01`。
+
+### 怎么在没有 sudo 的 Deck 上构建
+
+Deck 的 `sudo` 需要密码，且系统未装 cmake / pkgconf / devel 头文件
+（`libmpv-dev`、X11 头等都不存在）；系统自带的 `mpv` 包也没有装。
+但 Deck 已装 **podman 6.0.2** 且预缓存了 `ubuntu:latest`（80MB），
+用户目录可写，因此走 rootless 容器构建，不碰 SteamOS 只读根：
+
+```bash
+# 1) 源码同步到 Deck（macOS 开发机执行）
+rsync -az --delete --exclude 'build*/' --exclude '.git/' \
+    --exclude 'android/app/build/' --exclude 'android/.gradle/' \
+    --exclude '*.o' --exclude '*.ppm' ./ deck@steamdeck.local:~/yiufplayer/
+
+# 2) 启动持久容器并挂载源码（Deck 上执行）
+podman run -d --name deckbuild -v /home/deck/yiufplayer:/src -w /src \
+    ubuntu:latest sleep infinity
+
+# 3) 装依赖（Ubuntu 24.04 容器内；与 Dockerfile.linux 的包列表一致）
+podman exec deckbuild bash -c \
+    'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+       build-essential cmake ninja-build pkg-config git ca-certificates python3 \
+       libmpv-dev libavutil-dev libavformat-dev libavcodec-dev libswscale-dev \
+       libcurl4-openssl-dev libgl1-mesa-dev libglu1-mesa-dev libglfw3-dev \
+       libfmt-dev libtinyxml2-dev libdbus-1-dev \
+       libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev'
+
+# 4) 编译（THUMBNAILS 默认 ON）
+podman exec deckbuild bash -c 'cd /src && ./scripts/build-linux.sh'
+```
+
+注意：`archlinux:latest` 镜像当前在 Deck 上拉取会失败
+（`registry-1.docker.io` EOF），所以直接用本机已有的 `ubuntu:latest`。
+`scripts/collect-mpv-libs.sh` 依赖 `python3`，容器里要一并装上（上面已含）；
+默认 `ubuntu:latest` 不带 python3，否则会收集到 0 个库。
+
+### 实测结果
+
+- 编译通过：`build-linux/yiufplayer`，8,283,768 字节，ELF x86-64。
+- 直接依赖：`libcurl.so.4`、`libmpv.so.2`、`libavformat.so.60`、
+  `libavcodec.so.60`、`libavutil.so.58`、`libswscale.so.7`、
+  `libdbus-1.so.3`、`libstdc++.so.6`、`libm/libgcc_s/libc`；最高 glibc 符号
+  **GLIBC_2.38**（SteamOS glibc 2.43），`ldd -r` 未定义符号 0。
+- 运行时闭包：容器内 `scripts/collect-mpv-libs.sh` 收集到 186 个库
+  （约 220MB，含 175 个 SONAME 软链），随包放在 `lib/`，不依赖系统 mpv/ffmpeg。
+- 实机启动（`DISPLAY=:0`，Xwayland，`MUVIK_WINDOW=1280x800`）：
+  `./run.sh` 启动首帧 359ms；GL 用 AMD radeonsi，识别到
+  `Steam Virtual Gamepad`；抓帧 1280×800 界面正常（英文欢迎页、侧栏、底栏）。
+- 实机视频：`./run.sh /tmp/deck_test.mp4`（640×360 AVC + AAC），
+  播放页渲染彩条画面、OSD、进度条正常，`MUVIK_MUTE=1` 下退出码 0。
+- 实机音频：`./run.sh /tmp/deck_cover.mp3` + `MUVIK_OPEN_NOW_PLAYING=1`，
+  日志确认读取 `title/artist/album` 并起播，全屏正在播放页打开。
+  （容器/无音频设备的测试环境里 `playing` 前 2 秒曾为否，属设备初始化延迟。）
+
+产物在 Deck 上：
+
+```
+~/deck-player-build/yiufplayer/                       # 解包目录（245MB）
+~/deck-player-build/yiufplayer/yiufplayer             # sha256 7eff987f3301836ca8af3df1d90a27dfa6f98c9c54ed523036a14f5ed3cbb3f5
+~/deck-player-build/yiufplayer-steamos-x86_64-20261219.tar.gz  # 105MB
+                                                       # sha256 00fe67bb9ecf6806729a518b6c6cd8abe5776964caf28bf232cecd88b7f5e755
+```
+
+### 编译告警与遗留
+
+- 项目自身在 Linux 上有 3 条告警：`plugin_installer.cpp` 两处未检查
+  `system()` 返回值（`-Wunused-result`）、`top_tab_bar.cpp` 的
+  `sound` 参数未用（`-Wunused-parameter`）；第三方 borealis/fmt 的告警
+  由 SYSTEM include 隔离。这与 macOS 的 0 告警口径不同，待清理。
+- `docs/package-steamos.sh` 依赖 Docker 与 macOS 本机；Deck 上当前是手工
+  组包（二进制 + lib 闭包 + resources + 许可证 + `run.sh`），尚未跑
+  `MODE=full ./scripts/package-steamos.sh`。Flatpak manifest 也尚未在 Deck
+  上构建（需要 `flatpak-builder`，Deck 未安装且无 sudo 安装条件）。
+- 产物已链接 FFmpeg（`libavformat/libavcodec/libavutil/libswscale`），
+  但尚未单独验证 Deck 上的视频缩略图抽帧与网格卡片显示。
+- Steam 快捷方式 / 手柄配置 / 触屏 / 硬解（VAAPI）与休眠唤醒未做专项验证；
+  要正式发布仍需跑一次完整 `package-steamos.sh` 与 Flatpak 构建。
