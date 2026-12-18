@@ -91,9 +91,20 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     set(t, "brls/accent",     p.accent);
 
     set(t, "brls/click_pulse", ui::rgba(p.accent, 0.15f));
-    set(t, "brls/highlight/background", ui::rgba(p.accent, 0.19f));
+    // 焦点背景色必须是**不透明**的：borealis 的 View::drawHighlight() 用的是
+    // highlightAlpha（0→1 动画值）覆盖颜色自身的 alpha（view.cpp:590）。
+    // 旧值 ui::rgba(accent, 0.19) 实际以 alpha=1 画出 → 对话框按钮/菜单项
+    // 聚焦时整块变成刺眼的纯强调色（截图里那条满宽亮蓝「返回」就是这么来的）。
+    // 改为主文字色（深色主题＝近白胶囊 + 深色字，浅色主题＝强调色胶囊），
+    // 与顶部当前标签的视觉语言一致。
+    const bool dark_theme = (p.bg.r < 0.5f);
+    set(t, "brls/highlight/background", dark_theme ? p.text : p.accent);
+    set(t, "brls/highlight/text", dark_theme ? p.accentInk : p.accentInk);
     set(t, "brls/highlight/color1", p.accent);
     set(t, "brls/highlight/color2", p.outlineStrong);
+    // 对话框面板：抬升表面 + 主文字色；旧版用页面底色，面板与遮罩糊在一起。
+    set(t, "brls/dialog/background", p.surfaceRaised);
+    set(t, "brls/dialog/border", p.outline);
 
     set(t, "brls/sidebar/background",  p.surface);
     set(t, "brls/sidebar/active_item", is_dark ? nvgRGB(255, 255, 255) : p.accent);
@@ -104,6 +115,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     set(t, "brls/header/rectangle",  p.accent);
     set(t, "brls/header/subtitle",   p.textDim);
 
+    // 主按钮：实心强调色 + 深色字；默认按钮：比面板亮一档（raised）。
     set(t, "brls/button/primary_enabled_background", p.accent);
     set(t, "brls/button/primary_disabled_background", fill_disabled);
     set(t, "brls/button/primary_enabled_text",  p.accentInk);
@@ -204,7 +216,7 @@ std::vector<ThemeItem> getAvailableThemes() {
         ThemeItem dark;
         dark.id = "dark";
         dark.name = i18n::tr("theme.dark", "深色");
-        dark.desc = i18n::tr("theme.dark_desc", "标准深灰蓝影音底色");
+        dark.desc = i18n::tr("theme.dark_desc", "炭黑底 + 低饱和石板卡片 + 天蓝强调色");
         dark.author = "Yiuf";
         dark.version = "1.0.0";
         dark.is_builtin = true;
@@ -442,13 +454,26 @@ void applyMuvikTheme(bool force_reapply) {
         style.addMetric("brls/sidebar/item_accent_margin_sides", 0.0f);
         style.addMetric("brls/sidebar/item_accent_margin_top_bottom", 0.0f);
 
+        // 顶栏统一 92：品牌/标签/状态条（StatusStripView 与
+        // view::attachStatusStrip 都按这个高度对齐）。
         style.addMetric("brls/applet_frame/header_height", 92.0f);
         style.addMetric("brls/applet_frame/header_padding_sides", 40.0f);
-        style.addMetric("brls/applet_frame/header_title_font_size", 29.0f * ui::font::scale());
-        style.addMetric("brls/applet_frame/footer_height", 64.0f);
+        style.addMetric("brls/applet_frame/header_title_font_size", 24.0f * ui::font::scale());
 
-        style.addMetric("brls/highlight/corner_radius", 14.0f);
-        style.addMetric("brls/highlight/stroke_width", 3.0f);
+        // 底栏高度保持 64（NowPlayingBar 与状态条检查都按它定位），
+        // 但内部提示从旧版的「25.5px 键帽 + 21.5px 文案 + 每组 16px 内边距」
+        // 瘦身成紧凑胶囊：键帽 22×20、文案 13.5、组间距 8。视觉重量降下来，
+        // 底栏不再像机顶盒说明书压过内容。Hint 自绘见
+        // external/borealis/PATCHES.md 修改 22。
+        style.addMetric("brls/applet_frame/footer_height", 64.0f);
+        style.addMetric("brls/hints/footer_margin_sides", 48.0f);
+        style.addMetric("brls/hints/footer_padding_sides", 0.0f);
+        style.addMetric("brls/hints/footer_padding_top_bottom", 0.0f);
+
+        // 焦点环：旧 14 圆角 / 3px 发光圈在卡片上像「发光的机顶盒选中框」。
+        // 改成与卡片 token 一致的小圆角 + 2px 描边，焦点靠自绘 glow/描边表达。
+        style.addMetric("brls/highlight/corner_radius", 10.0f);
+        style.addMetric("brls/highlight/stroke_width", 2.0f);
     }
 #endif
 }

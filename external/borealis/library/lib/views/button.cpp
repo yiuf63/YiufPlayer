@@ -146,7 +146,23 @@ void Button::onFocusGained()
 
     this->setShadowVisibility(false);
     if (this->label)
-        this->label->setTextColor(nvgRGB(255, 255, 255));
+    {
+        // Muvik 补丁：聚焦底色不一定是深色（新主题用近白胶囊作焦点态），
+        // 固定白字会白底白字。优先取主题的 brls/highlight/text，缺省退回白。
+        Theme theme = Application::getTheme();
+        NVGcolor fg  = theme["brls/button/default_disabled_text"]; // 仅占位，避免未初始化警告
+        (void)fg;
+        // Theme 没有 has() 接口，直接读已知由本主题注册的键；旧主题没有该键时
+        // getColor 会抛异常，因此用 try/catch 兜底白字。
+        try
+        {
+            this->label->setTextColor(theme["brls/highlight/text"]);
+        }
+        catch (...)
+        {
+            this->label->setTextColor(nvgRGB(255, 255, 255));
+        }
+    }
 }
 
 void Button::onFocusLost()

@@ -31,6 +31,13 @@ class Hint : public Box
     Hint(std::shared_ptr<Action> action, bool allowAButtonTouch = false);
     static std::string getKeyIcon(ControllerButton button, bool ignoreKeysSwap = false);
 
+    // Muvik 补丁：底栏提示改为「紧凑低对比胶囊」。
+    // 旧 XML 固定键帽 25.5px + 文案 21.5px + 左右 16px 内边距，一屏 8 组
+    // 像机顶盒说明书。这里保留原标题文本与触摸点击能力（父 Box 的
+    // TapGestureRecognizer 不变），只把自绘层瘦身。
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              Style style, FrameContext* ctx) override;
+
   private:
     std::shared_ptr<Action> action;
 

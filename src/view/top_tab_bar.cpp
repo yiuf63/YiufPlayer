@@ -120,14 +120,14 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
         auto rect = [&](float rx, float ry, float rw, float rh, float rr, NVGcolor c) {
             ui::fillRoundRect(vg, mx + rx * s, my + ry * s, rw * s, rh * s, rr * s, c);
         };
-        // 机身色必须比背景明显亮，否则在深色顶栏上只剩一个三角可辨。
-        // 第一版用 surfaceRaised（#1B2C40），实测几乎与背景融合。
-        const NVGcolor body = ui::hex(0xE7EEF5);
+        // 机身用主文字色，屏幕用**真正的背景色**挖空（不写死旧深蓝，
+        // 否则浅色主题下会变成一块突兀的深色补丁）。
+        const NVGcolor body = pal.text;
         rect(96.0f, 170.0f, 320.0f, 150.0f, 56.0f, body);
         rect(92.0f, 248.0f, 104.0f, 104.0f, 44.0f, body);
         rect(316.0f, 248.0f, 104.0f, 104.0f, 44.0f, body);
         // 屏幕（用背景色挖空）
-        rect(150.0f, 196.0f, 212.0f, 98.0f, 14.0f, ui::hex(0x101A26));
+        rect(150.0f, 196.0f, 212.0f, 98.0f, 14.0f, pal.bg);
         // ice 播放三角
         nvgBeginPath(vg);
         nvgMoveTo(vg, mx + 220.0f * s, my + 202.0f * s);
@@ -138,11 +138,11 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
         nvgFill(vg);
     }
 
-    // 品牌字 "Yiuf" —— 设计稿用无衬线粗体、紧字距
+    // 品牌字 "Yiuf" —— 粗体、紧字距；比标签大一号但不过分抢眼
     {
         const std::string brand = "Yiuf";
-        // 设计稿里品牌字比标签大一号，用 display 字号
-        ui::text(vg, x + 6.0f + 44.0f + 14.0f, cy, ui::font::display(), pal.text,
+        const float brand_size = ui::font::title() + 2.0f;
+        ui::text(vg, x + 6.0f + 44.0f + 14.0f, cy, brand_size, pal.text,
                  NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, brand, ui::Weight::Strong);
     }
 
@@ -171,23 +171,29 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
     // 底座用比背景亮一档的色、半透明，既圈出「这是一组导航」，
     // 又不会抢走选中项的注意力。
     if (!tabs_.empty()) {
-        const float pad_x = 10.0f;
-        ui::fillRoundRect(vg, cursor - pad_x, cy - (TAB_H + 10.0f) * 0.5f,
-                          total + pad_x * 2.0f, TAB_H + 10.0f,
-                          (TAB_H + 10.0f) * 0.5f,
-                          ui::rgba(pal.surfaceRaised, 0.45f));
+        const float pad_x = 8.0f;
+        ui::fillRoundRect(vg, cursor - pad_x, cy - (TAB_H + 8.0f) * 0.5f,
+                          total + pad_x * 2.0f, TAB_H + 8.0f,
+                          (TAB_H + 8.0f) * 0.5f,
+                          ui::rgba(pal.surface, 0.72f));
     }
+
+    const bool is_light = pal.bg.r > 0.5f;
+    const NVGcolor active_bg = is_light ? pal.accent : pal.text;
+    const NVGcolor active_fg = is_light ? pal.accentInk : pal.accentInk;
 
     for (size_t i = 0; i < tabs_.size(); ++i) {
         const bool is_active = (static_cast<int>(i) == active_);
         const float r = TAB_H * 0.5f;
 
         if (is_active) {
-            // 当前项：白底黑字（设计稿的选中态）
-            ui::fillRoundRect(vg, cursor, tabY, widths[i], TAB_H, r, ui::hex(0xF2F6FA));
+            // 当前项：实心浅色胶囊 + 深色粗体字（聚焦不落在这里，不需要焦点环）
+            ui::fillRoundRect(vg, cursor, tabY, widths[i], TAB_H, r, active_bg);
         }
 
-        const NVGcolor fg = is_active ? ui::hex(0x0A1520) : ui::rgba(pal.textDim, 0.92f);
+        const NVGcolor fg = is_active
+            ? active_fg
+            : ui::rgba(pal.textDim, 0.88f);
         ui::text(vg, cursor + widths[i] * 0.5f, cy, ui::font::body(), fg,
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, tabs_[i].label,
                  is_active ? ui::Weight::Strong : ui::Weight::Regular);
@@ -206,10 +212,16 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
         const float ch = 26.0f;
         const float cr = 7.0f;
 
+        // 肩键提示压到「次要」层级：低饱和描边键帽，不再用抢眼的白底黑字。
+        const bool light = pal.bg.r > 0.5f;
+        const NVGcolor key_bg = light ? ui::rgba(pal.surfaceSunken, 0.9f)
+                                      : ui::rgba(pal.surfaceRaised, 0.95f);
+        const NVGcolor key_fg = light ? pal.textDim : pal.textDim;
         auto shoulder = [&](float bx, const char* label) {
-            ui::fillRoundRect(vg, bx, cy - ch * 0.5f, cw, ch, cr,
-                              ui::hex(0xD8E0E8));
-            ui::text(vg, bx + cw * 0.5f, cy, ui::font::caption(), ui::hex(0x0A1520),
+            ui::fillRoundRect(vg, bx, cy - ch * 0.5f, cw, ch, cr, key_bg);
+            ui::strokeRoundRect(vg, bx, cy - ch * 0.5f, cw, ch, cr,
+                                ui::rgba(pal.outline, 0.9f), 1.0f);
+            ui::text(vg, bx + cw * 0.5f, cy, ui::font::caption(), key_fg,
                      NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, label, ui::Weight::Strong);
         };
         shoulder(cursor_start - cw - 14.0f, "L1");

@@ -10,7 +10,7 @@ namespace muvik {
 
 // 主题变体（保留向后兼容）。
 enum class ThemeKind {
-    Dark,   // 标准深色（深灰蓝底 #0F1114）
+    Dark,   // 标准深色（炭黑底 #0B0E13）
     Oled,   // OLED 真黑（#000000 背景，A 屏省电 + 无光晕）
     Light,  // 浅色（暖白纸感底）
     Custom, // 自定义或创意工坊主题

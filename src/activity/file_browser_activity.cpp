@@ -302,7 +302,7 @@ CellMeta readVideoMeta(const MediaItem& item) {
     // 统一走 displayTitle()：有刮削用刮削，否则用文件名。
     // 之前这里和搜索各判一次「有没有元数据」，两边判断可以不一致 ——
     // 卡片显示刮削标题，搜索却只认文件名，用户按看到的名字搜不到。
-    m.title = item.displayTitle();
+    m.title = item.prettyDisplayTitle();
 
     if (meta && !meta->is_empty()) {
         if (!meta->release_date.empty()) m.sub = meta->release_date.substr(0, 4);
@@ -384,15 +384,16 @@ brls::View* FileBrowserActivity::createContentView() {
     tab_frame_->addTab(i18n::tr("tabs.settings", "设置"), BRLS_ASSET("icon/nav/settings.png"),
                        [this]() -> brls::View* { return createSettingsView(); });
 
-    // **保留 borealis 的左侧栏。**
+    // **唯一导航：顶部横向标签栏。**
     //
-    // 曾经为了对齐设计稿的「顶部横向标签栏」把它设成宽度 0 + GONE，
-    // 结果是：用户看不到自己在哪个页面，也点不到其他页面 ——
-    // 顶部标签栏能看，但侧栏的常驻导航作用没了。
-    //
-    // 现在两者并存：顶部横向标签栏负责品牌与 L1/R1 手势提示，
-    // 侧栏负责常驻的页面切换（鼠标/触屏可直接点）。
-    // 布局上侧栏在左，宽度由主题决定，不再人为清零。
+    // 之前为了「设计稿有侧栏」保留 borealis 的左侧 Sidebar，同时顶栏又画了
+    // 一套自绘标签 —— 同一屏出现两套导航、两套高亮，视觉上像旧机顶盒。
+    // 现在隐藏 Sidebar（TabFrame::setSidebarHidden），只保留顶部标签栏：
+    //   · 手柄 L1/R1、START、方向键切页仍由 TabFrame 负责内容生命周期；
+    //   · 触屏点击顶部标签走 selectTabForTest → TabFrame::selectTab；
+    //   · 侧栏隐藏后内容区 B 交还给本 Activity 处理（返回 / 退出确认）。
+    // 内容区因此拿到完整的 1280 宽度，卡片可以更大、更沉浸。
+    tab_frame_->setSidebarHidden(true);
 
     frame_ = new brls::AppletFrame(tab_frame_);
     // 标题由我们自己的品牌区画，清空默认标题文字
@@ -1971,7 +1972,7 @@ bool FileBrowserActivity::buildResumeHero(ResumeHeroSpec& out) const {
 
     out = ResumeHeroSpec{};
     out.item = *it;
-    out.title = it->displayTitle();
+    out.title = it->prettyDisplayTitle();
 
     // 探测分辨率与编码，供续播块的 chips 使用。
     //
@@ -2619,6 +2620,7 @@ brls::View* FileBrowserActivity::createSettingsView() {
     auto* scroller = new brls::ScrollingFrame();
     scroller->setGrow(1.0f);
     scroller->setMarginRight(CONTENT_SAFE_MARGIN);
+    scroller->setMarginLeft(CONTENT_SAFE_MARGIN);
     styleScrollingFrame(scroller);
 
     settings_slot_ = DynamicBox::makeSlot();
@@ -3601,6 +3603,7 @@ brls::View* FileBrowserActivity::createRecentView() {
     auto* scroller = new brls::ScrollingFrame();
     scroller->setGrow(1.0f);
     scroller->setMarginRight(CONTENT_SAFE_MARGIN);
+    scroller->setMarginLeft(CONTENT_SAFE_MARGIN);
     styleScrollingFrame(scroller);
 
     recent_slot_ = DynamicBox::makeSlot();
@@ -3644,7 +3647,7 @@ void FileBrowserActivity::renderRecentContent() {
             item.type = MediaType::Video;
         }
 
-        std::string title = item.name;
+        std::string title = item.prettyDisplayTitle();
         std::string subtitle = p.parent_path().filename().string();
         if (auto meta = MetadataStore::getInstance().get(item.path); meta && !meta->is_empty()) {
             if (!meta->title.empty()) title = meta->title;

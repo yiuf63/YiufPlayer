@@ -50,48 +50,66 @@ TabFrame::TabFrame()
     this->inflateFromXMLString(tabFrameContentXML);
 }
 
+void TabFrame::activateTab(int position)
+{
+    if (position < 0 || position >= (int)this->tabCreators.size())
+        return;
+
+    if (this->activeIndex == position && this->activeTab)
+        return;
+
+    // Remove the existing tab if it exists
+    if (this->activeTab)
+    {
+        this->removeView(this->activeTab); // will call willDisappear and delete
+        this->activeTab = nullptr;
+    }
+
+    View* newContent = this->tabCreators[(size_t)position].second();
+    if (!newContent)
+        return;
+
+    newContent->setGrow(1.0f);
+    this->addView(newContent); // addView calls willAppear
+
+    this->activeTab = newContent;
+    this->activeIndex = position;
+
+    newContent->registerAction(
+        "hints/back"_i18n, BUTTON_B, [this](View* view) {
+            // 隐藏侧栏时，内容区的 B 必须交还给外层 Activity：
+            // 它负责「从文件夹/子目录返回上一级」以及在根页面弹出退出确认。
+            if (this->sidebarHidden)
+                return false;
+            if (Application::getInputType() == InputType::TOUCH)
+                this->dismiss();
+            else
+                Application::giveFocus(this->sidebar);
+            return true;
+        },
+        false, false, SOUND_BACK);
+}
+
+void TabFrame::setSidebarHidden(bool hidden)
+{
+    this->sidebarHidden = hidden;
+    if (this->sidebar)
+    {
+        this->sidebar->setVisibility(hidden ? Visibility::GONE : Visibility::VISIBLE);
+        if (hidden)
+            this->sidebar->setWidth(0.0f);
+    }
+}
+
 void TabFrame::addTab(std::string label, TabViewCreator creator)
 {
-    this->sidebar->addItem(label, [this, creator](brls::View* view) {
+    const int position = (int)this->tabCreators.size();
+    this->tabCreators.push_back({label, creator});
+    this->sidebar->addItem(label, [this, creator, position](brls::View* view) {
         // Only trigger when the sidebar item gains focus
         if (!view->isFocused())
             return;
-
-        // Remove the existing tab if it exists
-        if (this->activeTab)
-        {
-            this->removeView(this->activeTab); // will call willDisappear and delete
-            this->activeTab = nullptr;
-        }
-
-        // Add the new tab
-        View* newContent = creator();
-
-        if (!newContent)
-            return;
-
-        newContent->setGrow(1.0f);
-        this->addView(newContent); // addView calls willAppear
-
-        this->activeTab = newContent;
-
-        // 记录当前标签序号（供 selectTab/getActiveIndex 使用）
-        int idx = 0;
-        while (SidebarItem* it = this->sidebar->getItem(idx))
-        {
-            if (it == view) { this->activeIndex = idx; break; }
-            if (++idx > 64) break;
-        }
-
-        newContent->registerAction(
-            "hints/back"_i18n, BUTTON_B, [this](View* view) {
-                if (Application::getInputType() == InputType::TOUCH)
-                    this->dismiss();
-                else
-                    Application::giveFocus(this->sidebar);
-                return true;
-            },
-            false, false, SOUND_BACK);
+        this->activateTab(position);
     });
 }
 
@@ -112,20 +130,49 @@ void TabFrame::addTab(std::string label, std::string icon, TabViewCreator creato
 
 void TabFrame::setTabLabel(int position, const std::string& label)
 {
+    if (position >= 0 && position < (int)this->tabCreators.size())
+        this->tabCreators[(size_t)position].first = label;
     if (SidebarItem* item = this->sidebar->getItem(position))
         item->setLabel(label);
 }
 
 void TabFrame::focusTab(int position)
 {
+    if (this->sidebarHidden)
+    {
+        this->activateTab(position);
+        brls::sync([this]() {
+            if (!this->activeTab)
+                return;
+            View* target = this->activeTab->getDefaultFocus();
+            if (target && target->isFocusable())
+                Application::giveFocus(target);
+        });
+        return;
+    }
     Application::giveFocus(this->sidebar->getItem(position));
 }
 
 void TabFrame::selectTab(int position)
 {
     SidebarItem* item = this->sidebar->getItem(position);
-    if (!item)
+    if (!item && !this->sidebarHidden)
         return;
+    if (position < 0 || position >= (int)this->tabCreators.size())
+        return;
+
+    if (this->sidebarHidden)
+    {
+        this->activateTab(position);
+        brls::sync([this]() {
+            if (!this->activeTab)
+                return;
+            View* target = this->activeTab->getDefaultFocus();
+            if (target && target->isFocusable())
+                Application::giveFocus(target);
+        });
+        return;
+    }
 
     // addTab 的回调在侧边栏项「获得焦点」时真正加载内容，
     // 所以这里需要先把焦点移过去。
@@ -166,9 +213,13 @@ View* TabFrame::getDefaultFocus()
     // giveFocus 最终落到侧边栏，用户按 A 只会触发「向右导航」。
     //
     // 这里主动把第一个标签加载出来，打破这个循环。
-    if (!this->activeTab && this->sidebar) {
-        if (SidebarItem* first = this->sidebar->getItem(this->activeIndex >= 0 ? this->activeIndex : 0)) {
-            Application::giveFocus(first);
+    if (!this->activeTab) {
+        if (this->sidebarHidden) {
+            this->activateTab(this->activeIndex >= 0 ? this->activeIndex : 0);
+        } else if (this->sidebar) {
+            if (SidebarItem* first = this->sidebar->getItem(this->activeIndex >= 0 ? this->activeIndex : 0)) {
+                Application::giveFocus(first);
+            }
         }
     }
 
@@ -176,6 +227,8 @@ View* TabFrame::getDefaultFocus()
         if (View* target = this->activeTab->getDefaultFocus())
             return target;
     }
+    if (this->sidebarHidden)
+        return Box::getDefaultFocus();
     return this->sidebar ? this->sidebar : Box::getDefaultFocus();
 }
 
@@ -187,6 +240,7 @@ int TabFrame::getActiveIndex() const
 void TabFrame::clearTabs()
 {
     this->sidebar->clearItems();
+    this->tabCreators.clear();
 }
 
 void TabFrame::addSeparator()

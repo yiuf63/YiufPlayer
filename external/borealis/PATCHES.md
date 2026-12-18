@@ -570,3 +570,87 @@ static void shutdownActivities()
 
 只是把已有的私有 `clear()` 暴露出来 + 复用 `exit()` 里同样的删除池清理，
 没有修改任何上游行为。
+
+
+---
+
+## 22. TabFrame 支持隐藏侧边栏（`setSidebarHidden`）
+
+**文件**：`library/include/borealis/views/tab_frame.hpp`、
+`library/lib/views/tab_frame.cpp`
+
+**背景**：本项目导航统一为顶部标签栏（`src/view/top_tab_bar.cpp`），
+旧版本同时显示左侧 Sidebar 与顶栏胶囊标签，同一屏两套导航、两套高亮。
+要在保留 `TabFrame` 切页内容生命周期（切 Tab 会 delete 旧内容，见
+`AGENTS.md` 陷阱 2）的前提下隐藏侧栏，上游没有这个开关。
+
+**修改**：
+- 新增 `setSidebarHidden(bool)`：侧栏 `Visibility::GONE` 且宽度 0；
+  内容创建缓存进 `tabCreators`，`activateTab()` 可直接创建内容并更新
+  `activeIndex`；
+- `selectTab` / `focusTab` / `getDefaultFocus` 在侧栏隐藏时直接激活内容，
+  `selectTab` 末尾把焦点交给内容区默认焦点；
+- 侧栏隐藏后内容区 B 键动作返回 `false`，交还宿主 Activity 处理
+  （文件夹返回 / 退出确认）；
+- `setTabLabel` 同步更新缓存里的标签文本；
+- `clearTabs` 清理 `tabCreators`。
+
+**兼容性**：默认 `sidebarHidden = false`，未调用 `setSidebarHidden(true)`
+时行为与上游一致。
+
+---
+
+## 23. 对话框面板 / 按钮焦点现代深色样式
+
+**文件**：`library/lib/views/dialog.cpp`、`library/lib/views/button.cpp`
+
+**背景**：旧对话框面板用 `@theme/brls/background`（页面底色），与遮罩糊成
+一片；圆角 4、描边无；聚焦按钮是一条满宽高饱和纯色（旧主题把
+`brls/highlight/background` 写成带 alpha 的颜色，而 `View::drawHighlight()`
+用 `highlightAlpha` 覆盖其 alpha，结果整块实心强调色）。
+
+**修改**：
+- `dialogXML`：面板圆角 18、1px `@theme/brls/dialog/border` 描边、
+  `@theme/brls/dialog/background` 抬升表面；底部按钮圆角 12、内边距 18；
+- `Button::onFocusGained()`：聚焦文字色优先取主题
+  `brls/highlight/text`（缺失时退回白色），避免浅色焦点胶囊上白字。
+
+**兼容性**：新增的主题键有 try/catch 兜底；未定义新键的旧主题行为不变。
+
+---
+
+## 24. 通知浮层改为暗色玻璃胶囊
+
+**文件**：`library/include/borealis/core/notification_manager.hpp`、
+`library/lib/core/notification_manager.cpp`
+
+**背景**：旧 `Notification` 用 `ViewBackground::BACKDROP`（纯白硬边矩形），
+与新版暗色 UI 冲突；且默认贴窗口最顶部压住右上角状态条（见修改 16）。
+
+**修改**：
+- 自绘 `Notification::draw()`：主题 `surface` 底（94% 不透明）+ 12 圆角
+  + 1px `outline` 描边 + 左侧 accent 小圆点；文字用主题 `text` 色；
+- 通知从顶栏下沿 +8px 开始排列，右上角留出状态条空间。
+
+**兼容性**：仅影响通知外观与位置，`notify()` 的定时/动效逻辑不变。
+
+---
+
+## 25. 底栏 Hint 改为紧凑自绘胶囊
+
+**文件**：`library/include/borealis/views/hint.hpp`、
+`library/lib/views/hint.cpp`
+
+**背景**：旧 `hintXML` 固定键帽 25.5px + 文案 21.5px + 每组左右 16px
+内边距，主界面底栏塞 8 组提示，视觉重量压过内容。仅改样式度量无法改 XML
+内联字号，且 Hint 属于 `external/` 不能依赖项目头文件。
+
+**修改**：
+- `Hint` 改为自绘 `draw()`：键帽 22×20 圆角 5 + 1px 描边，文案 13.5px，
+  组内间距 5px；颜色全部从主题 key（`brls/button/default_enabled_background`、
+  `brls/header/border`、`brls/text`、`brls/sidebar/inactive_item`）读取；
+- 构造时隐藏原 XML 子 Label（尺寸 0 不参与布局），用 nanoVG 实测宽度
+  设置自身 Yoga 宽度（高 34、左右 margin 8）；
+- 原有 `action`、`TapGestureRecognizer` 与 disabled 逻辑不变。
+
+**兼容性**：仅影响底栏提示观感；动作触发与无障碍/触摸路径不变。

@@ -21,6 +21,8 @@
 #include <borealis/views/applet_frame.hpp>
 #include <borealis/views/sidebar.hpp>
 #include <functional>
+#include <utility>
+#include <vector>
 
 namespace brls
 {
@@ -64,6 +66,16 @@ class TabFrame : public Box
     void clearTabs();
     void addSeparator();
 
+    // Muvik 补丁：隐藏左侧 Sidebar（仅用顶部标签栏导航）。
+    //
+    // TabFrame 的 addTab 原本依赖 SidebarItem 的 activeEvent 创建内容。
+    // 隐藏 Sidebar 后焦点无法落在不可见项上，因此这里改为显式激活：
+    // selectTab / getDefaultFocus 直接走缓存的 creator 创建内容，并把焦点
+    // 交给内容区默认焦点；内容区的 B 手势在不展示侧栏时交还给外层
+    // （FileBrowserActivity 负责「返回上一级 / 退出确认」）。
+    void setSidebarHidden(bool hidden);
+    bool isSidebarHidden() const { return sidebarHidden; }
+
     static View* create();
 
   private:
@@ -71,6 +83,10 @@ class TabFrame : public Box
 
     View* activeTab = nullptr;
     int activeIndex = -1;
+    bool sidebarHidden = false;
+    std::vector<std::pair<std::string, TabViewCreator>> tabCreators;
+
+    void activateTab(int position);
 };
 
 } // namespace brls

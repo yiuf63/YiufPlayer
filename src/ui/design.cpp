@@ -24,94 +24,76 @@ constexpr NVGcolor c8(unsigned r, unsigned g, unsigned b, float a = 1.0f) {
     return NVGcolor{{{r / 255.0f, g / 255.0f, b / 255.0f, a}}};
 }
 
-// 标准深色：中性偏冷的三级表面。
-// 之前用的是 #14161A 背景 + #1D1F26 侧栏，两者只差 3 个灰阶，
-// 在掌机小屏上几乎看不出分层，于是整页像「一片黑 + 一堆文字」。
-// 「影院蓝」色板 —— 取自设计交接稿
-// docs/handoff/2026-11-27-handheld-library/reference/cinema-blue.html
+// 深色主色板：中性偏冷的炭黑底 + 低饱和石板卡片 + 天蓝强调色。
 //
-// 之前的调色板是中性的（#0F1114 / #181B20 …），蓝-红通道差只有约 0.6，
-// 实拍统计下来基本等于灰。设计稿是明确的深蓝：同名槽位的 b-r 差在 22~51。
-// 两者不是「同一套色微调」，是两套东西 —— 换成这组之后才有影院感。
-//
-// 设计稿的变量与这里的对应：
-//   --bg      #152431  → surface
-//   --panel   #223545  → surfaceRaised
-//   --raised  #2b4153  → surfaceSunken
-//   --line    #405668  → outlineStrong
-//   --muted   #b5c9d8  → textDim
-//   --ink     #f1f6fa  → text
-//   --ice     #8bdcff  → accent（设计稿里用于焦点描边、主按钮底、进度条）
-//
-// bg 比 --bg 再深一档：设计稿的页面底靠径向渐变叠出来，本项目是纯色平铺，
-// 直接取 #152431 会让整屏偏亮、卡片贴不住底。取 #0c1a27（同一色阶的下两档）。
-// 影院深蓝 v2 —— 对齐设计稿的「深底 + 高对比悬浮卡片」。
-//
-// 与 v1 的差异：整体下压一档（bg #0C1A27 → #090F1B），
-// 使卡片与背景的分离靠**亮度差**而不是靠描边，观感更「沉」。
-// 这一点在设计稿上很明显：它的背景几乎接近黑，卡片才是可见的形体，
-// 而 v1 是背景和卡片都浮在中间灰调上，层次不清。
+// 为什么不再用旧「影院蓝」高饱和蓝底（#090F1B / #111D2D）：
+//   · 整屏蓝底 + 蓝色描边会把所有控件染成同一种「机顶盒」色，
+//     卡片层级只能靠描边区分，信息密度一高就糊成一片；
+//   · 新版把层级做在**表面明度**（bg < surface < raised < sunken）上，
+//     描边只做细小结界；强调色从青蓝收敛到更中性的天蓝，只给主操作、
+//     焦点环、进度条使用；
+//   · 保留轻微冷调（bg 的 B 通道略高于 R），暗场仍有影音软件的沉浸感，
+//     但不再整屏发蓝。
 constexpr Palette kDark = {
-    /* bg            */ c8(0x09, 0x0F, 0x1B),
-    /* surface       */ c8(0x11, 0x1D, 0x2D),
-    /* surfaceRaised */ c8(0x1B, 0x2C, 0x40),
-    /* surfaceSunken */ c8(0x24, 0x39, 0x51),
-    /* outline       */ c8(0x28, 0x3C, 0x52),
-    /* outlineStrong */ c8(0x3A, 0x55, 0x72),
-    /* text          */ c8(0xF1, 0xF6, 0xFA),
-    /* textDim       */ c8(0xB5, 0xC9, 0xD8),
-    /* textMute      */ c8(0x69, 0x87, 0x9C),
-    /* accent        */ c8(0x8B, 0xDC, 0xFF),
-    /* accentInk     */ c8(0x12, 0x24, 0x2F),   // 设计稿 primary 按钮的文字色
-    /* accentSoft    */ c8(0x8B, 0xDC, 0xFF, 0.16f),
+    /* bg            */ c8(0x0B, 0x0E, 0x13),
+    /* surface       */ c8(0x12, 0x17, 0x1F),
+    /* surfaceRaised */ c8(0x1A, 0x21, 0x2B),
+    /* surfaceSunken */ c8(0x23, 0x2D, 0x3A),
+    /* outline       */ c8(0x26, 0x31, 0x40),
+    /* outlineStrong */ c8(0x3A, 0x4B, 0x61),
+    /* text          */ c8(0xF4, 0xF7, 0xFA),
+    /* textDim       */ c8(0xB2, 0xBF, 0xCD),
+    /* textMute      */ c8(0x6F, 0x7F, 0x91),
+    /* accent        */ c8(0x6F, 0xC7, 0xFF),
+    /* accentInk     */ c8(0x07, 0x16, 0x21),
+    /* accentSoft    */ c8(0x6F, 0xC7, 0xFF, 0.14f),
     /* danger        */ c8(0xFF, 0x8A, 0x8A),
-    /* scrim         */ c8(0x04, 0x0C, 0x14),
-    /* scrimAlpha    */ 0.62f,
+    /* scrim         */ c8(0x05, 0x08, 0x0D),
+    /* scrimAlpha    */ 0.68f,
 };
 
 // OLED 真黑：纯黑背景，表面只提 2-3 个灰阶。
 // A 屏上「发光像素 / 熄灭像素」的对比远比 LCD 强烈，
 // 步进过大反而会把纯黑变成灰底，失去 A 屏黑的意义。
-// OLED 真黑：保留纯黑底（A 屏省电 + 真黑语义），
-// 但色阶与强调色跟影院蓝同一体系 —— 否则切到 OLED 主题后
+// 色阶与强调色跟标准深色同一体系 —— 否则切到 OLED 主题后
 // 强调色又变回旧蓝，两套主题的观感会割裂。
 constexpr Palette kOled = {
     /* bg            */ c8(0x00, 0x00, 0x00),
-    /* surface       */ c8(0x08, 0x0C, 0x10),
-    /* surfaceRaised */ c8(0x12, 0x17, 0x1E),
-    /* surfaceSunken */ c8(0x1B, 0x22, 0x2B),
-    /* outline       */ c8(0x1B, 0x22, 0x2B),
-    /* outlineStrong */ c8(0x2A, 0x33, 0x3F),
-    /* text          */ c8(0xF1, 0xF6, 0xFA),
-    /* textDim       */ c8(0xA7, 0xB2, 0xBE),
-    /* textMute      */ c8(0x5C, 0x66, 0x72),
-    /* accent        */ c8(0x8B, 0xDC, 0xFF),
-    /* accentInk     */ c8(0x12, 0x24, 0x2F),
-    /* accentSoft    */ c8(0x8B, 0xDC, 0xFF, 0.16f),
+    /* surface       */ c8(0x09, 0x0C, 0x11),
+    /* surfaceRaised */ c8(0x11, 0x16, 0x1D),
+    /* surfaceSunken */ c8(0x19, 0x21, 0x2B),
+    /* outline       */ c8(0x1D, 0x26, 0x32),
+    /* outlineStrong */ c8(0x2D, 0x3B, 0x4C),
+    /* text          */ c8(0xF4, 0xF7, 0xFA),
+    /* textDim       */ c8(0xA6, 0xB3, 0xC0),
+    /* textMute      */ c8(0x5F, 0x6E, 0x7D),
+    /* accent        */ c8(0x6F, 0xC7, 0xFF),
+    /* accentInk     */ c8(0x07, 0x16, 0x21),
+    /* accentSoft    */ c8(0x6F, 0xC7, 0xFF, 0.14f),
     /* danger        */ c8(0xFF, 0x8A, 0x8A),
     /* scrim         */ c8(0x00, 0x00, 0x00),
-    /* scrimAlpha    */ 0.62f,
+    /* scrimAlpha    */ 0.68f,
 };
 
 // 浅色：暖白纸感底，色值取自 web/ui-review 原型 [data-theme="light"]。
 // 浅色下的「压暗」变成「蒙白」——浮层遮罩用暖白低透明度盖一层，
 // 让背后的内容退后，而不是深色主题那种盖黑。
 constexpr Palette kLight = {
-    /* bg            */ c8(0xF2, 0xF1, 0xED),
+    /* bg            */ c8(0xF3, 0xF2, 0xEE),
     /* surface       */ c8(0xFF, 0xFF, 0xFF),
     /* surfaceRaised */ c8(0xFF, 0xFF, 0xFF),
-    /* surfaceSunken */ c8(0xE9, 0xE7, 0xE2),
-    /* outline       */ c8(0xDF, 0xDC, 0xD5),
-    /* outlineStrong */ c8(0xC6, 0xC2, 0xBA),
+    /* surfaceSunken */ c8(0xE8, 0xE6, 0xE0),
+    /* outline       */ c8(0xDD, 0xDA, 0xD2),
+    /* outlineStrong */ c8(0xC4, 0xC0, 0xB7),
     /* text          */ c8(0x1B, 0x1A, 0x18),
-    /* textDim       */ c8(0x5F, 0x5C, 0x56),
-    /* textMute      */ c8(0x6E, 0x6A, 0x63),
-    /* accent        */ c8(0x0E, 0x73, 0xB9),
+    /* textDim       */ c8(0x5C, 0x59, 0x53),
+    /* textMute      */ c8(0x6D, 0x69, 0x62),
+    /* accent        */ c8(0x0D, 0x6F, 0xB5),
     /* accentInk     */ c8(0xFF, 0xFF, 0xFF),
-    /* accentSoft    */ c8(0x0E, 0x73, 0xB9, 0.14f),
+    /* accentSoft    */ c8(0x0D, 0x6F, 0xB5, 0.13f),
     /* danger        */ c8(0xC0, 0x39, 0x2B),
     /* scrim         */ c8(0xE2, 0xDF, 0xD9),
-    /* scrimAlpha    */ 0.68f,
+    /* scrimAlpha    */ 0.70f,
 };
 
 int fontId(NVGcontext* vg) {
@@ -424,14 +406,15 @@ float drawPill(NVGcontext* vg, float x, float y, const std::string& label,
 void drawFocusGlow(NVGcontext* vg, float x, float y, float w, float h, float r,
                    NVGcolor accent, float strength) {
     if (w <= 0.0f || h <= 0.0f || strength <= 0.0f) return;
-    // 外层环境柔光晕染（Apple TV / OLED 硬件级悬浮质感）
-    fillRoundRect(vg, x - 5.0f, y - 5.0f, w + 10.0f, h + 10.0f, r + 5.0f,
-                  rgba(accent, 0.08f * strength));
-    // 中层柔光光环
-    strokeRoundRect(vg, x - 2.5f, y - 2.5f, w + 5.0f, h + 5.0f, r + 2.5f,
-                    rgba(accent, 0.28f * strength), 4.0f);
-    // 内层高亮定边
-    strokeRoundRect(vg, x, y, w, h, r, accent, 2.2f);
+    // 外层环境柔光晕染：克制（旧版 0.08 扩散 5px + 4px 中层光环在掌机
+    // 近距离下像发光的机顶盒选中框）。现在焦点靠「提亮底色 + 清晰描边 +
+    // 左侧短条」表达，光晕只做一层极淡的过渡。
+    fillRoundRect(vg, x - 3.0f, y - 3.0f, w + 6.0f, h + 6.0f, r + 3.0f,
+                  rgba(accent, 0.05f * strength));
+    strokeRoundRect(vg, x - 1.0f, y - 1.0f, w + 2.0f, h + 2.0f, r + 1.0f,
+                    rgba(accent, 0.20f * strength), 2.6f);
+    // 内层高亮定边：1.8px 干净的线，不是发光圈
+    strokeRoundRect(vg, x, y, w, h, r, accent, 1.8f);
 }
 
 float tabularTextWidth(NVGcontext* vg, float size, const std::string& s) {

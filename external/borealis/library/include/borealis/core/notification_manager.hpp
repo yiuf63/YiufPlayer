@@ -33,6 +33,11 @@ class Notification : public Box
     explicit Notification(const std::string& text);
     ~Notification() override;
 
+    // Muvik 补丁：通知浮层改成「暗色玻璃胶囊 + 状态点」，跟随主题色板，
+    // 圆角 12 + 细描边；旧版是贴右上角的纯白硬边方框。
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              Style style, FrameContext* ctx) override;
+
     Animatable timeoutTimer;
 
   private:

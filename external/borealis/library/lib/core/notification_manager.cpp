@@ -28,18 +28,10 @@ NotificationManager::NotificationManager()
 {
     float width = Application::getStyle().getMetric("brls/notification/width");
     this->setWidth(width);
+    // 右上角状态条下方、留 8px 内缩，不再压在时间/电量上。
     this->setTranslationX(Application::ORIGINAL_WINDOW_WIDTH - width);
-
-    // 顶部让出 AppletFrame 的 header 高度。
-    //
-    // 原因：通知默认从 y=0 开始，正好压在顶栏右上角的时间/电量/无线图标上。
-    // 项目自定义了顶栏（品牌 + 标签 + 状态条），状态条就在右上角 ——
-    // 通知一出现就与之叠字，两行都看不清。
-    //
-    // 实测截图：通知「媒体库扫描完成」直接盖在「01:07」和无线图标上。
-    // 这不只是测试时的问题，用户每次扫描完成都会看到。
     auto style = Application::getStyle();
-    this->setTranslationY(style.getMetric("brls/applet_frame/header_height"));
+    this->setTranslationY(style.getMetric("brls/applet_frame/header_height") + 8.0f);
     this->setAxis(Axis::COLUMN);
 }
 
@@ -86,16 +78,49 @@ NotificationManager::~NotificationManager()
 
 Notification::Notification(const std::string& text)
 {
-    this->setBackground(ViewBackground::BACKDROP);
+    // Muvik 补丁：不再用 ViewBackground::BACKDROP（一块纯白硬边矩形）。
+    // 背景由 draw() 自绘成暗色半透明胶囊（主题色），文字用主题主文字色。
     auto style    = Application::getStyle();
     float padding = style.getMetric("brls/notification/padding");
-    this->setPadding(padding);
+    this->setPadding(padding * 0.85f);
     float width = style.getMetric("brls/notification/width");
     this->setWidth(width);
     this->label = new Label();
     this->label->setText(text);
-    this->label->setTextColor(RGB(255, 255, 255));
+    this->label->setFontSize(15.0f);
+    Theme theme = Application::getTheme();
+    this->label->setTextColor(theme["brls/text"]);
     this->addView(label);
+}
+
+void Notification::draw(NVGcontext* vg, float x, float y, float width, float height,
+                        Style style, FrameContext* ctx)
+{
+    (void)style;
+    (void)ctx;
+    Theme theme = Application::getTheme();
+    NVGcolor bg     = theme["brls/sidebar/background"];
+    NVGcolor border = theme["brls/header/border"];
+    NVGcolor dot    = theme["brls/accent"];
+    bg.a = 0.94f;
+
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, width, height, 12.0f);
+    nvgFillColor(vg, bg);
+    nvgFill(vg);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, width, height, 12.0f);
+    nvgStrokeColor(vg, border);
+    nvgStrokeWidth(vg, 1.0f);
+    nvgStroke(vg);
+
+    // 左侧状态点：小圆点，让通知看起来是「系统消息」而非一块贴纸。
+    nvgBeginPath(vg);
+    nvgCircle(vg, x + 16.0f, y + height * 0.5f, 3.5f);
+    nvgFillColor(vg, dot);
+    nvgFill(vg);
+
+    Box::draw(vg, x, y, width, height, style, ctx);
 }
 
 Notification::~Notification() = default;

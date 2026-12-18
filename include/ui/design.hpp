@@ -9,13 +9,13 @@
 //   这里把「色板 / 间距 / 圆角 / 字号 / 阴影」集中成唯一来源，
 //   所有界面（列表、播放器 OSD、播放条）都只引用这里的 token。
 //
-// 设计取向（对齐电视端影音软件，而不是游戏机系统菜单）：
-//   · 表面分层：背景 → 卡片 → 悬停/选中，三级色阶差异足够但不刺眼
-//   · 唯一强调色（暖橙），只在「主操作 / 选中 / 进度」上出现
-//   · 停顿感：卡片用 14px 圆角、间距用 4 的倍数，避免所有元素贴在一起
-//   · 文字只用大小和明度分级，不依赖粗体（项目字体只有一个字重）
+// 设计取向（对齐 Jellyfin / Infuse / Apple TV 等电视端影音软件）：
+//   · 表面分层：炭黑背景 → 石板卡片 → 悬浮面板，靠明度而不是描边分层
+//   · 单一强调色（天蓝 #6FC7FF），只在主操作、焦点环、进度条上出现
+//   · 克制圆角（6/8/12）与 4 倍数间距，卡片全幅铺图、文字叠在底部压暗上
+//   · 字重两档：Regular 正文 / Strong 标题（resources/font/font-bold.ttf）
 //
-// OLED 变体（A 屏黑）由 deck_theme 的 ThemeKind 决定，色板自动切换。
+// OLED / 浅色变体由 muvik_theme 的 ThemeKind 决定，色板自动切换。
 
 #include <string>
 
@@ -41,7 +41,7 @@ struct Palette {
     NVGcolor accentSoft;    // 强调色低透明度（图标底、胶囊）
     NVGcolor danger;
     NVGcolor scrim;         // 浮层压暗底（浅色主题是暖白，见 kLight 注释）
-    float scrimAlpha;       // 压暗底的使用浓度（深 0.55 / 浅 0.68）
+    float scrimAlpha;       // 压暗底的使用浓度（深色 0.68 / 浅色 0.70）
 };
 
 const Palette& palette();
@@ -65,11 +65,8 @@ constexpr float xxl = 32.0f;
 
 // 圆角分级。
 //
-// 数值取自设计稿 cinema-blue.html 的实际取值分布
-//（border-radius 出现最多的是 8px / 4px / 7px / 9px / 5px / 6px）。
-// 原值是 8 / 14 / 20 —— 明显更圆，观感上「像气泡」而不是「像卡片」。
-// 小圆角是这类深色界面的通行选择：卡片多、密度高时，
-// 大圆角会让相邻卡片之间出现难看的负空间。
+// 现代流媒体界面的克制圆角：卡片用 8、弹层/面板用 12、小徽标用 6。
+// 大圆角会让密集卡片排布里出现多余负空间；胶囊只留给标签/主按钮。
 namespace radius {
 constexpr float sm   = 6.0f;   // 小元件：角标、缩略图
 constexpr float md   = 8.0f;   // 卡片
@@ -160,16 +157,10 @@ void drawFocusGlow(NVGcontext* vg, float x, float y, float w, float h, float r,
 float textWidth(NVGcontext* vg, float size, const std::string& s);
 // 字重档位。
 //
-// 项目自带的中文字体（Adobe/Noto Source，OFL 1.1）**只有一个字重**
-// （usWeightClass=400，非可变字体）。没有第二个字重文件，标题就做不出
-// 「比正文重」的层次 —— 设计稿靠字重区分，这里只能靠字号。
-//
-// 解法是 nanoVG 的 `nvgFontDilate`：它在字体图集层面把字形位图膨胀，
-// 得到视觉加粗（fontstash 的 fons__dilate()，真实生效，不是描边叠画）。
-// 好处是不用重新打包字体、不增加分发体积，也不涉及字体授权。
-//
-// 只有两档：常规 / 强调。再多会让人怀疑「为什么这行比那行粗一点」，
-// 而字重层次的意义是**明确区分层级**，不是调参数。
+// 字体资源有两个 OFL 字重：font.ttf（Regular）与 font-bold.ttf（Bold）。
+// Strong 优先用真 Bold；真 Bold 加载不到时退回 `nvgFontDilate` 模拟加粗，
+// 两条路都保留（不同平台资源打包路径不同）。
+// 只有两档：Regular 正文 / Strong 标题、当前选中项。
 enum class Weight {
     Regular,   // 正文字重
     Strong,    // 标题、当前选中项、需要强调的数字

@@ -12,10 +12,11 @@
 //   这样焦点与 Tab 生命周期（切标签会 delete 旧 Tab）仍由 borealis 负责，
 //   我们只替换「看起来是什么样」。
 //
-// 设计稿参考：docs/design-refs/gemini-library.jpg 顶部
-//   左：ice 色播放符号 + "Yiuf"
-//   中：被 L1 / R1 键位夹住的四个胶囊标签，当前项为白底黑字
-//   右：状态（时间/电量，由 StatusStripView 单独绘制）
+// 视觉规格（docs/UI-DESIGN.md §7.1）：
+//   左：品牌标记 + 粗体 "Yiuf"
+//   中：四个顶部标签，当前项白底深色字 + 粗体（焦点不落在这里）
+//   右：状态（时间 / Wi-Fi / 电量，由 StatusStripView 单独绘制）
+// 布局公式与 tabAtPoint()/tabCenterLocal() 共用，改一处要三处同步。
 
 #include <borealis.hpp>
 #include <functional>
@@ -57,10 +58,11 @@ private:
     int active_ = -1;
     std::function<void(int)> on_select_;
 
-    // 品牌区宽度：设计稿里 logo + 字约占 12% 宽度
+    // 品牌区宽度：logo + 字约占 18% 宽度（与右侧 200px 状态区之间
+    // 留出足够空间给四个标签居中）。
     static constexpr float BRAND_W = 240.0f;
-    static constexpr float TAB_H = 44.0f;
-    static constexpr float TAB_GAP = 10.0f;
+    static constexpr float TAB_H = 42.0f;
+    static constexpr float TAB_GAP = 8.0f;
     static constexpr float TAB_PAD_X = 22.0f;
 };
 
