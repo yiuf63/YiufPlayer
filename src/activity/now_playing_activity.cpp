@@ -10,6 +10,8 @@
 #include "ui/design.hpp"
 #include "ui/icons.hpp"
 #include "utils/scanner.hpp"
+#include "ui/scene_tile.hpp"
+#include "utils/thumbnail_cache.hpp"
 
 namespace muvik {
 
@@ -114,6 +116,16 @@ public:
         }
     }
 
+    // 主动请求抽取当前曲目的封面（音频内嵌 attached_pic 由
+    // ThumbnailCache 的 FFmpeg 抽帧提取，结果与视频缩略图共用 DPT1 缓存）。
+    void ensureCoverRequested(const std::string& path) {
+        if (path.empty() || path == requested_cover_path_) return;
+        requested_cover_path_ = path;
+        if (!ThumbnailCache::getInstance().has(path)) {
+            ThumbnailCache::getInstance().requestBatch({path});
+        }
+    }
+
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override {
         (void)style;
@@ -122,6 +134,12 @@ public:
 
         const auto& pal = ui::palette();
         const auto state = AudioPlayer::getInstance().getState();
+        // 切歌时按路径只发起一次封面抽帧（同路径重复调用直接返回）。
+        // 抽帧完成后 invalidateMemo() 会让下一帧的 filePath() 读到新缓存。
+        ensureCoverRequested(state.path);
+        const std::string cover_path =
+            state.path.empty() ? std::string()
+                               : ThumbnailCache::getInstance().filePath(state.path);
 
         // 1. 背景：用色板的 bg 而不是写死的 #0C0E14。
         // 那个值是旧中性色板的同色系补丁，换成影院蓝后它会变成
@@ -173,13 +191,33 @@ public:
         ui::fillRoundRect(vg, cover_x, cover_y, cover_size, cover_size, cover_r,
                           pal.surfaceRaised);
 
-        // 唱片内圈同心微凹槽
-        ui::strokeCircle(vg, cover_cx, cover_cy, cover_size * 0.36f,
-                         ui::hex(0xFFFFFF, 0.06f), 1.2f);
-        ui::strokeCircle(vg, cover_cx, cover_cy, cover_size * 0.24f,
-                         ui::hex(0xFFFFFF, 0.05f), 1.0f);
+        // 内嵌封面优先；没有时画占位（同心凹槽 + 音符）。
+        // 注意封面图必须裁进圆角矩形，否则会溢出到外面的阴影/背景上。
+        const bool has_cover = !cover_path.empty() &&
+            ui::drawCoverImage(vg, cover_path, cover_x, cover_y,
+                               cover_size, cover_size, cover_r);
+        if (has_cover) {
+            // 封面底部压暗，避免亮色封面盖过标题区
+            NVGpaint fade = nvgLinearGradient(
+                vg, cover_cx, cover_y + cover_size * 0.62f,
+                cover_cx, cover_y + cover_size,
+                ui::rgba(ui::hex(0x000000), 0.0f),
+                ui::rgba(ui::hex(0x000000), 0.42f));
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, cover_x, cover_y, cover_size, cover_size, cover_r);
+            nvgFillPaint(vg, fade);
+            nvgFill(vg);
+        } else {
+            // 唱片内圈同心微凹槽
+            ui::strokeCircle(vg, cover_cx, cover_cy, cover_size * 0.36f,
+                             ui::hex(0xFFFFFF, 0.06f), 1.2f);
+            ui::strokeCircle(vg, cover_cx, cover_cy, cover_size * 0.24f,
+                             ui::hex(0xFFFFFF, 0.05f), 1.0f);
+            ui::fillCircle(vg, cover_cx, cover_cy, 36.0f, ui::rgba(pal.accent, 0.16f));
+            ui::drawIcon(vg, ui::Icon::Music, cover_cx, cover_cy, 32.0f, pal.accent, 2.4f);
+        }
 
-        // 中心音符与氛围光环
+        // 外框：播放中呼吸强调色
         if (state.playing) {
             ui::strokeRoundRect(vg, cover_x, cover_y, cover_size, cover_size, cover_r,
                                 ui::rgba(pal.accent, 0.40f + 0.20f * pulse), 2.0f);
@@ -187,8 +225,6 @@ public:
             ui::strokeRoundRect(vg, cover_x, cover_y, cover_size, cover_size, cover_r,
                                 ui::rgba(pal.outline, 0.70f), 1.0f);
         }
-        ui::fillCircle(vg, cover_cx, cover_cy, 36.0f, ui::rgba(pal.accent, 0.16f));
-        ui::drawIcon(vg, ui::Icon::Music, cover_cx, cover_cy, 32.0f, pal.accent, 2.4f);
 
         // 5. 曲目信息（标题与副标题）
         const float title_y = cover_y + cover_size + 36.0f;
@@ -197,6 +233,7 @@ public:
                         NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, title_text, width - 160.0f);
 
         std::string sub_text = state.artist.empty() ? "Yiuf Audio Engine" : state.artist;
+        if (!state.album.empty()) sub_text += std::string(" · ") + state.album;
         if (state.duration > 0) {
             sub_text += std::string(" · ") + (state.playing ? i18n::tr("audio.playing", "正在播放") : i18n::tr("audio.paused", "已暂停"));
         }
@@ -320,6 +357,7 @@ private:
     float seek_f_cx_ = 0;
     std::chrono::steady_clock::time_point t0_;
     bool tap_selftest_done_ = false;
+    std::string requested_cover_path_;
 };
 
 NowPlayingActivity::NowPlayingActivity() = default;

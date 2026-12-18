@@ -394,6 +394,47 @@ int main(int argc, char* argv[]) {
                 brls::Logger::info("打开正在播放页");
                 brls::Application::pushActivity(new muvik::NowPlayingActivity());
             }
+            // 测试钩子：在后台音乐播放时打开视频播放页，用于验证
+            // 「视频开始前暂停音乐、离开后恢复」的互斥逻辑。
+            if (const char* vpath = std::getenv("MUVIK_TEST_VIDEO_AFTER_AUDIO")) {
+                if (vpath && *vpath) {
+                    const std::string video_path = vpath;
+                    const std::string video_name =
+                        std::filesystem::path(video_path).filename().string();
+                    std::thread([video_path, video_name]() {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(800));
+                        brls::sync([video_path, video_name]() {
+                            std::vector<muvik::MediaItem> vpl;
+                            muvik::MediaItem vi;
+                            vi.path = video_path;
+                            vi.name = video_name;
+                            vi.type = muvik::MediaType::Video;
+                            vpl.push_back(vi);
+                            brls::Logger::info("测试钩子：音频播放中打开视频 {}", video_name);
+                            brls::Application::pushActivity(
+                                new muvik::PlayerActivity(vpl, 0));
+                            // 可选：过一会儿自动退出视频页，验证音乐恢复。
+                            if (const char* close_env =
+                                    std::getenv("MUVIK_TEST_VIDEO_CLOSE_MS")) {
+                                const int close_ms = std::atoi(close_env);
+                                if (close_ms > 0) {
+                                    std::thread([close_ms]() {
+                                        std::this_thread::sleep_for(
+                                            std::chrono::milliseconds(close_ms));
+                                        brls::sync([]() {
+                                            if (brls::Application::getTopActivity()) {
+                                                brls::Logger::info(
+                                                    "测试钩子：关闭视频播放页");
+                                                brls::Application::popActivity();
+                                            }
+                                        });
+                                    }).detach();
+                                }
+                            }
+                        });
+                    }).detach();
+                }
+            }
         } else {
             brls::Logger::info("直接播放视频: {}", startup_file);
             brls::Application::pushActivity(

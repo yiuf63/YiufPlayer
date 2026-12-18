@@ -30,6 +30,11 @@ struct SceneSpec {
 void drawScene(NVGcontext* vg, float x, float y, float w, float h,
                float tl, float tr, float br, float bl, const SceneSpec& spec);
 
+// 把一张封面/缩略图按 cover 语义铺进圆角矩形。没有可用图片时返回 false
+// （调用方负责画占位）。与 drawScene 共用同一份句柄缓存与 DPT1 读取逻辑。
+bool drawCoverImage(NVGcontext* vg, const std::string& path,
+                    float x, float y, float w, float h, float radius);
+
 // FNV-1a：短字符串上分布够散，且同一条路径永远得到同一个值
 uint32_t hashString(const std::string& s);
 

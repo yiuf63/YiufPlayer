@@ -28,8 +28,9 @@ class AudioPlayer {
 public:
     struct State {
         std::string path;
-        std::string title;      // 展示用标题（默认取文件名去扩展名）
+        std::string title;      // 展示用标题（优先内嵌 title 元数据，否则文件名去扩展名）
         std::string artist;     // 从内嵌元数据读取（若存在）
+        std::string album;      // 从内嵌元数据读取（若存在）
         int64_t position = 0;   // 秒
         int64_t duration = 0;   // 秒
         bool playing = false;
@@ -83,9 +84,9 @@ private:
     void initMPV();
     void destroyMPV();
     void processEvents();
-    void notifyState();
+    void notifyState(bool force = false);
     void loadCurrent();
-    std::string readTagLocked(const char* key);
+    void publishSystemControls();
 
     mpv_handle* mpv_ = nullptr;
 
@@ -101,6 +102,16 @@ private:
     std::atomic<bool> shut_down_{false};  // shutdown 幂等标志
     std::atomic<bool> running_{false};
     std::chrono::steady_clock::time_point last_notify_;
+
+    // 上一帧已通知 UI / 系统媒体控制的快照，用于只在状态变化时刷新。
+    // 进度按整秒比较，避免每帧都往主线程队列排回调。
+    int64_t last_tick_position_ = -1;
+    int64_t last_tick_duration_ = -1;
+    bool last_tick_playing_ = false;
+    bool last_tick_active_ = false;
+    std::string last_tick_title_;
+    std::string last_tick_artist_;
+    std::string last_tick_album_;
 };
 
 } // namespace muvik

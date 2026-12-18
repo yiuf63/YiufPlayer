@@ -34,6 +34,10 @@ private:
     size_t current_index_ = 0;
     MPVPlayerView* player_view_ = nullptr;
     std::map<std::string, std::string> stream_headers_;
+    // 进入视频播放页时若后台正在放音乐，先暂停并在离场时恢复。
+    // 记录的是当时曲目路径：期间用户若切了歌就不该恢复旧曲。
+    std::string paused_audio_path_;
+    bool paused_audio_by_video_ = false;
     std::vector<std::shared_ptr<std::atomic<bool>>> alive_flags_;
 };
 

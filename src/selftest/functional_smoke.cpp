@@ -167,7 +167,6 @@ void runFunctionalSmoke() {
         // 这里验证：在焦点位于标签栏时，键盘右键应当等价于手柄右键。
         {
             fb->selectTabForTest(0);
-            const int before_tab = fb->activeTabForTest();
             auto* im = brls::Application::getPlatform()->getInputManager();
             if (im && im->getKeyboardKeyStateChanged()) {
                 brls::KeyState ks{};

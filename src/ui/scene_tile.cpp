@@ -144,6 +144,27 @@ uint32_t hashString(const std::string& s) {
     return h;
 }
 
+bool drawCoverImage(NVGcontext* vg, const std::string& path,
+                    float x, float y, float w, float h, float radius) {
+    if (!vg || path.empty() || w < 2.0f || h < 2.0f) return false;
+    const int img = imageHandle(vg, path);
+    if (img <= 0) return false;
+    int iw = 0, ih = 0;
+    nvgImageSize(vg, img, &iw, &ih);
+    if (iw <= 0 || ih <= 0) return false;
+    const float scale = std::max(w / static_cast<float>(iw),
+                                 h / static_cast<float>(ih));
+    const float dw = iw * scale;
+    const float dh = ih * scale;
+    NVGpaint paint = nvgImagePattern(vg, x + (w - dw) * 0.5f,
+                                     y + (h - dh) * 0.5f, dw, dh, 0.0f, img, 1.0f);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, paint);
+    nvgFill(vg);
+    return true;
+}
+
 bool sceneImageReady(const std::string& path) {
     return !path.empty() && g_images.find(path) != g_images.end() &&
            g_images[path] > 0;

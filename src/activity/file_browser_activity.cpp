@@ -494,16 +494,9 @@ brls::View* FileBrowserActivity::createContentView() {
         return true;
     });
 
-    // 安装「正在播放」条，并在状态变化时刷新
+    // 安装「正在播放」条。状态刷新回调由 NowPlayingBar 统一挂载
+    // （见 ensureCallback()），二级页面各自安装的播放条也会一起刷新。
     NowPlayingBar::install(frame_);
-    // 回调捕获存活标志：Activity 关闭后 AudioPlayer 仍会周期性触发，
-    // 此时 bar 指针与 this 都可能失效。
-    auto bar_alive = std::make_shared<std::atomic<bool>>(true);
-    alive_flags_.push_back(bar_alive);
-    AudioPlayer::getInstance().setStateCallback([bar_alive](const AudioPlayer::State& st) {
-        if (!bar_alive->load()) return;
-        if (auto* bar = NowPlayingBar::get()) bar->refresh(st);
-    });
 
     // 自检：自动对第一个视频触发刮削，验证「界面 → 插件 → 元数据 → 落盘」链路
     if (const char* target = std::getenv("MUVIK_AUTO_SCRAPE")) {
@@ -1276,6 +1269,9 @@ MediaCell* FileBrowserActivity::makeAudioCell(const MediaItem& item,
                                               size_t idx) {
     auto* cell = new MediaCell(ui::Icon::Music, item.name,
                                MediaScanner::formatFileSize(item.size));
+    // 有内嵌封面时用封面；没有则 drawScene 画占位 + 音符角标。
+    cell->setThumbnail(sceneSpecFor(item));
+    cell->setIdentity(item.path);
     cell->registerClickAction([playlist = std::move(playlist), idx](brls::View*) {
         // 音乐走全局音频引擎，退出本界面后继续在后台播放
         AudioPlayer::getInstance().playPlaylist(playlist, idx);
@@ -1288,8 +1284,8 @@ MediaCell* FileBrowserActivity::makeAudioCell(const MediaItem& item,
 brls::View* FileBrowserActivity::makeAudioCard(const MediaItem& item,
                                                std::vector<MediaItem> playlist,
                                                size_t idx) {
-    // 音频没有画面：这里不塞缩略图，让 drawScene 画占位 + 音符角标。
-    // 「一张看似截图的图 + 音符标」比纯色块更容易被误读成视频。
+    // 音频没有内嵌封面时 drawScene 会画占位 + 音符角标；
+    // 有封面时则直接展示封面（并保留音符角标区分类型）。
     auto* card = new MediaGridCard(item, item.name,
                                    MediaScanner::formatFileSize(item.size));
     card->setIdentity(item.path);
@@ -2458,6 +2454,7 @@ void FileBrowserActivity::renderLibraryFolder(const std::vector<MediaLibrary::Gr
     if (!direct_audios.empty()) {
         library_list_->addView(
             new SectionHeader(i18n::tr("common.audios", "音乐") + " · " + std::to_string(direct_audios.size())));
+        requestThumbnails(direct_audios);
         for (size_t i = 0; i < direct_audios.size(); ++i) {
             library_list_->addView(makeAudioCell(direct_audios[i], direct_audios, i));
         }
@@ -2508,6 +2505,7 @@ void FileBrowserActivity::renderLibraryFlat(
     }
 
     requestThumbnails(videos);
+    requestThumbnails(audios);
 
     auto renderGrid = [this](std::vector<MediaItem>& seg, bool is_video) {
         brls::Box* row = nullptr;
@@ -2601,7 +2599,7 @@ void FileBrowserActivity::requestThumbnails(const std::vector<MediaItem>& items)
     std::vector<std::string> paths;
     paths.reserve(items.size());
     for (const auto& it : items) {
-        if (it.is_video()) paths.push_back(it.path);
+        if (it.is_video() || it.is_audio()) paths.push_back(it.path);
     }
     if (paths.empty()) return;
 
@@ -3658,7 +3656,7 @@ void FileBrowserActivity::renderRecentContent() {
             title,
             subtitle);
 
-        if (item.is_video()) {
+        if (item.is_video() || item.is_audio()) {
             cell->setThumbnail(sceneSpecFor(item));
             if (!ThumbnailCache::getInstance().has(item.path)) {
                 thumb_paths_to_request.push_back(item.path);

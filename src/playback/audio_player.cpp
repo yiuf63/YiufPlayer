@@ -6,12 +6,14 @@
 #include "playback/audio_player.hpp"
 #include "utils/playback_history.hpp"
 #include "playback/background_playback.hpp"
+#include "playback/system_media_controls.hpp"
 #include <borealis/core/thread.hpp>
 #include <borealis/core/logger.hpp>
 #include <cstring>
 #include <filesystem>
 #include <algorithm>
 #include <cstdlib>
+#include <cctype>
 
 namespace fs = std::filesystem;
 
@@ -83,6 +85,8 @@ void AudioPlayer::initMPV() {
     mpv_observe_property(mpv_, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv_, 0, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv_, 0, "media-title", MPV_FORMAT_STRING);
+    // 内嵌元数据（title / artist / album）在文件加载后以 NODE_MAP 发布。
+    mpv_observe_property(mpv_, 0, "metadata", MPV_FORMAT_NODE);
 }
 
 void AudioPlayer::destroyMPV() {
@@ -90,6 +94,17 @@ void AudioPlayer::destroyMPV() {
         mpv_terminate_destroy(mpv_);
         mpv_ = nullptr;
     }
+}
+
+void AudioPlayer::publishSystemControls() {
+    State s = getState();
+    if (!active_.load() || s.path.empty()) {
+        SystemMediaControls::clear();
+        return;
+    }
+    SystemMediaControls::update(s.title, s.artist, s.album,
+                                (double)s.position, (double)s.duration,
+                                s.playing);
 }
 
 void AudioPlayer::shutdown() {
@@ -103,6 +118,7 @@ void AudioPlayer::shutdown() {
         PlaybackHistory::getInstance().updateProgress(
             s.path, s.position, s.duration);
     }
+    SystemMediaControls::shutdown();
     destroyMPV();
     if (active_.load()) BackgroundPlayback::end();
     active_.store(false);
@@ -119,17 +135,6 @@ bool AudioPlayer::playFile(const std::string& path, const std::string& title) {
     std::vector<MediaItem> single{item};
     playPlaylist(single, 0);
     return true;
-}
-
-std::string AudioPlayer::readTagLocked(const char* key) {
-    if (!mpv_) return "";
-    char* value = mpv_get_property_string(mpv_, key);
-    std::string out;
-    if (value) {
-        out = value;
-        mpv_free(value);
-    }
-    return out;
 }
 
 void AudioPlayer::playPlaylist(const std::vector<MediaItem>& items, size_t index) {
@@ -174,6 +179,8 @@ void AudioPlayer::loadCurrent() {
         // 去掉扩展名作为标题
         auto dot = state_.title.find_last_of('.');
         if (dot != std::string::npos && dot > 0) state_.title = state_.title.substr(0, dot);
+        state_.artist.clear();
+        state_.album.clear();
         state_.position = resume;
         state_.duration = 0;
         state_.playing = true;
@@ -241,6 +248,7 @@ void AudioPlayer::stop() {
     }
     active_.store(false);
     BackgroundPlayback::end();
+    SystemMediaControls::clear();
     notifyState();
 }
 
@@ -323,10 +331,17 @@ void AudioPlayer::setStateCallback(StateCallback cb) {
     callback_ = std::move(cb);
 }
 
-void AudioPlayer::notifyState() {
-    // 节流：避免每帧都触发回调
+void AudioPlayer::notifyState(bool force) {
+    // 先更新系统「正在播放」信息（macOS 媒体键 / 控制中心）。
+    // 该方法内部自己按字段变化决定真正的发布与日志，重复调用代价很小。
+    publishSystemControls();
+
+    // 节流：避免高频调用把主线程队列塞满。
+    // tick() 只在状态**变化**时调用（传 force=true），若这里再丢弃回调，
+    // 最后一次变化就永远到不了界面（例如快速暂停后进度停止变化）。
     auto now = std::chrono::steady_clock::now();
-    if (std::chrono::duration_cast<std::chrono::milliseconds>(
+    if (!force &&
+        std::chrono::duration_cast<std::chrono::milliseconds>(
             now - last_notify_).count() < 200) {
         return;
     }
@@ -364,6 +379,28 @@ void AudioPlayer::processEvents() {
                 } else if (!std::strcmp(prop->name, "media-title")) {
                     const char* t = *(char**)prop->data;
                     if (t && *t) state_.title = t;
+                } else if (!std::strcmp(prop->name, "metadata")) {
+                    // mpv 的 metadata 是 MPV_FORMAT_NODE 的 map。键名有些
+                    // 容器是小写（mp3 实测 title/artist/album），有些是
+                    // 首字母大写，统一按小写匹配。
+                    auto* node = (mpv_node*)prop->data;
+                    if (node->format == MPV_FORMAT_NODE_MAP && node->u.list) {
+                        for (int i = 0; i < node->u.list->num; ++i) {
+                            const char* key = node->u.list->keys
+                                ? node->u.list->keys[i] : nullptr;
+                            if (!key) continue;
+                            auto& val = node->u.list->values[i];
+                            if (val.format != MPV_FORMAT_STRING || !val.u.string) continue;
+                            std::string k;
+                            for (const char* p = key; *p; ++p)
+                                k.push_back((char)std::tolower((unsigned char)*p));
+                            if (k == "title") state_.title = val.u.string;
+                            else if (k == "artist") state_.artist = val.u.string;
+                            else if (k == "album_artist" && state_.artist.empty())
+                                state_.artist = val.u.string;
+                            else if (k == "album") state_.album = val.u.string;
+                        }
+                    }
                 }
                 break;
             }
@@ -410,14 +447,39 @@ void AudioPlayer::tick() {
     if (!mpv_) return;
     processEvents();
 
+    // 状态或进度变化时通知界面与系统媒体控制。
+    // 只按整秒 / 字段变化触发，既不漏掉暂停、切歌、加载时长，
+    // 也不会像每帧 notifyState 那样把主线程队列打满。
+    {
+        State s = getState();
+        const bool active = active_.load();
+        if (active != last_tick_active_ ||
+            s.position != last_tick_position_ ||
+            s.duration != last_tick_duration_ ||
+            s.playing != last_tick_playing_ ||
+            s.title != last_tick_title_ ||
+            s.artist != last_tick_artist_ ||
+            s.album != last_tick_album_) {
+            last_tick_active_ = active;
+            last_tick_position_ = s.position;
+            last_tick_duration_ = s.duration;
+            last_tick_playing_ = s.playing;
+            last_tick_title_ = s.title;
+            last_tick_artist_ = s.artist;
+            last_tick_album_ = s.album;
+            notifyState(true);
+        }
+    }
+
     // 周期性输出播放状态，便于在无音频设备的环境下验证解码确实在推进
     {
         static int frames = 0;
         if (++frames % 120 == 0 && active_.load()) {
             State s = getState();
-            brls::Logger::info("音频状态: pos={}s dur={}s playing={} title={}",
+            brls::Logger::info("音频状态: pos={}s dur={}s playing={} title={} artist={} album={}",
                                s.position, s.duration,
-                               s.playing ? "是" : "否", s.title);
+                               s.playing ? "是" : "否", s.title,
+                               s.artist, s.album);
         }
     }
 

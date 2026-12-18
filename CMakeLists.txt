@@ -218,6 +218,8 @@ if (APPLE)
         "-framework CoreWLAN"
         "-framework ForceFeedback"
         "-framework Foundation"
+        "-framework AppKit"
+        "-framework MediaPlayer"
     )
 elseif (ANDROID)
     # Android 没有桌面 OpenGL，也没有 pkg-config 里的 gl.pc。
@@ -369,6 +371,7 @@ else ()
     # 这里显式补一个空实现的源文件（内容随平台条件编译，安全）。
     list(APPEND SRC_FILES
         "${CMAKE_CURRENT_SOURCE_DIR}/src/playback/background_playback_stub.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/playback/system_media_controls_stub.cpp"
     )
 endif ()
 

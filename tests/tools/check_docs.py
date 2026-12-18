@@ -4968,6 +4968,86 @@ def main():
     #
     # 这份文档是**第三方插件开发者唯一入口**（README 链接过去）。
     # 全文写旧名会让他们以为插件要写 `%APPDATA%/muvik/...`。
+    # ── 音乐后台播放与系统媒体控制 ────────────────────────────
+    #
+    # 用户指南承诺全屏播放页有封面、进度、播控，并且 macOS 上支持媒体键；
+    # 这些能力如果被删掉/改坏而文档不变，会再次变成「文档承诺、实现没有」。
+    print("\n── 音乐播放与后台控制 ──")
+    ap_audio = (ROOT / "src" / "playback" / "audio_player.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    smc_path = ROOT / "src" / "playback" / "system_media_controls.mm"
+    smc_txt = smc_path.read_text(encoding="utf-8", errors="ignore") if smc_path.exists() else ""
+    ug_music = (ROOT / "docs" / "使用指南.md").read_text(
+        encoding="utf-8", errors="ignore")
+    check("AudioPlayer 订阅 metadata 属性",
+          'mpv_observe_property(mpv_, 0, "metadata"' in ap_audio,
+          "" if 'mpv_observe_property(mpv_, 0, "metadata"' in ap_audio
+          else "没有订阅 metadata，artist/album 永远为空")
+    check("AudioPlayer 状态变化时强制通知（不被节流吞掉）",
+          "notifyState(true)" in ap_audio,
+          "" if "notifyState(true)" in ap_audio
+          else "tick 里只在整秒变化时通知但又被 200ms 节流丢掉")
+    check("AudioPlayer 接入系统媒体控制",
+          "SystemMediaControls::update" in ap_audio
+          and "SystemMediaControls::clear" in ap_audio,
+          "" if ("SystemMediaControls::update" in ap_audio
+                 and "SystemMediaControls::clear" in ap_audio)
+          else "未调用 SystemMediaControls")
+    _cmds = ("playCommand", "pauseCommand", "togglePlayPauseCommand",
+             "nextTrackCommand", "previousTrackCommand",
+             "changePlaybackPositionCommand")
+    check("macOS 媒体键注册了播放/暂停/切歌/进度命令",
+          all(k in smc_txt for k in _cmds),
+          "" if all(k in smc_txt for k in _cmds) else "媒体键回调不完整")
+    _cm_txt = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8", errors="ignore")
+    check("macOS media controls 链接 MediaPlayer 框架",
+          "-framework MediaPlayer" in _cm_txt,
+          "" if "-framework MediaPlayer" in _cm_txt else "CMake 未链接 MediaPlayer")
+    _np_txt = (ROOT / "src" / "activity" / "now_playing_activity.cpp"
+               ).read_text(encoding="utf-8", errors="ignore")
+    check("NowPlayingActivity 使用封面渲染（不总是占位）",
+          "drawCoverImage" in _np_txt,
+          "" if "drawCoverImage" in _np_txt else "全屏播放页仍只画音符占位")
+    _pa_txt = (ROOT / "src" / "activity" / "player_activity.cpp"
+               ).read_text(encoding="utf-8", errors="ignore")
+    check("视频与音乐互斥：PlayerActivity 暂停/恢复后台音乐",
+          "暂停后台音乐" in _pa_txt and "恢复后台音乐" in _pa_txt,
+          "" if ("暂停后台音乐" in _pa_txt and "恢复后台音乐" in _pa_txt)
+          else "PlayerActivity 未做视频/音乐互斥")
+    check("使用指南写明封面 / 媒体键 / 互斥",
+          "内嵌封面" in ug_music and "媒体键" in ug_music
+          and "暂停后台音乐" in ug_music,
+          "" if ("内嵌封面" in ug_music and "媒体键" in ug_music
+                 and "暂停后台音乐" in ug_music)
+          else "用户指南缺音乐播放的新能力说明")
+    # 插件 manifest 校验必须保留（类型错误不能把整个扫描打断）
+    ap_js = (ROOT / "src" / "plugin" / "js_plugin.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    check("JSPlugin 读取 manifest.main 自定义入口",
+          'readStringField(meta, "main", "main.js", main_entry' in ap_js,
+          "" if 'readStringField(meta, "main", "main.js", main_entry' in ap_js
+          else "entry 硬编码为 main.js")
+    check("JSPlugin 校验 main 入口不能越出插件目录",
+          "isSafeRelativeEntry" in ap_js,
+          "" if "isSafeRelativeEntry" in ap_js
+          else "main 可以指向 ../ 或绝对路径")
+    inst_txt = (ROOT / "src" / "plugin" / "plugin_installer.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    check("ZIP 安装器接受自定义入口 .js（不只根目录 main.js）",
+          'endsWith(entry, ".js")' in inst_txt and 'ext == ".js"' in inst_txt
+          and 'fname == "main.js"' not in inst_txt,
+          "" if ('endsWith(entry, ".js")' in inst_txt and 'ext == ".js"' in inst_txt
+                 and 'fname == "main.js"' not in inst_txt)
+          else "安装器仍只认根目录 main.js")
+    _pd_txt = (ROOT / "docs" / "PLUGIN-DEV.md").read_text(
+        encoding="utf-8", errors="ignore")
+    check("PLUGIN-DEV 写明 main 安全限制与坏插件行为",
+          "不能是绝对路径或包含 `..`" in _pd_txt
+          and "不会中断其他插件的加载" in _pd_txt,
+          "" if ("不能是绝对路径或包含 `..`" in _pd_txt
+                 and "不会中断其他插件的加载" in _pd_txt)
+          else "插件文档没写校验规则")
+
     pd = ROOT / "docs" / "PLUGIN-DEV.md"
     if pd.exists():
         pd_t = pd.read_text(encoding="utf-8")

@@ -13,13 +13,47 @@ namespace muvik {
 static constexpr float BAR_HEIGHT = 64.0f;
 
 NowPlayingBar* NowPlayingBar::install(brls::AppletFrame* frame) {
-    if (instance_) return instance_;
     if (!frame) return nullptr;
-    instance_ = new NowPlayingBar(frame);
-    return instance_;
+    for (auto* bar : bars_) {
+        if (bar && bar->frame_ == frame) {
+            bar->refresh(AudioPlayer::getInstance().getState());
+            return bar;
+        }
+    }
+    auto* bar = new NowPlayingBar(frame);
+    bars_.push_back(bar);
+    instance_ = bar;
+    ensureCallback();
+    bar->refresh(AudioPlayer::getInstance().getState());
+    return bar;
 }
 
-NowPlayingBar::NowPlayingBar(brls::AppletFrame* frame) {
+NowPlayingBar* NowPlayingBar::get() { return instance_; }
+
+NowPlayingBar::~NowPlayingBar() {
+    bars_.erase(std::remove(bars_.begin(), bars_.end(), this), bars_.end());
+    if (instance_ == this) instance_ = bars_.empty() ? nullptr : bars_.back();
+}
+
+void NowPlayingBar::refreshAll(const AudioPlayer::State& state) {
+    auto snapshot = bars_;   // 回调期间可能有页面被销毁，先拷贝指针列表
+    for (auto* bar : snapshot) {
+        if (bar && std::find(bars_.begin(), bars_.end(), bar) != bars_.end())
+            bar->refresh(state);
+    }
+}
+
+void NowPlayingBar::ensureCallback() {
+    if (callback_installed_) return;
+    callback_installed_ = true;
+    // 回调统一由播放条自己挂一次：二级页面安装自己的播放条后也能刷新，
+    // 不再依赖 FileBrowserActivity 单独记得设状态回调。
+    AudioPlayer::getInstance().setStateCallback([](const AudioPlayer::State& st) {
+        refreshAll(st);
+    });
+}
+
+NowPlayingBar::NowPlayingBar(brls::AppletFrame* frame) : frame_(frame) {
     this->setAxis(brls::Axis::ROW);
     this->setVisibility(brls::Visibility::GONE);
     this->setHeight(BAR_HEIGHT);
@@ -66,8 +100,12 @@ void NowPlayingBar::refresh(const AudioPlayer::State& state) {
 
     title_ = state.title;
     playing_ = state.playing;
-    status_ = state.playing ? i18n::tr("player.playing", "正在播放") : i18n::tr("player.pause", "已暂停");
-    icon_ = state.playing ? ui::Icon::Play : ui::Icon::Pause;
+    // 与 web/ui-review 原型一致：正在播放时图标表示「可暂停」，
+    // 已暂停时表示「可播放」；状态文字用 audio.paused（「已暂停」），
+    // 不能复用 player.pause（「暂停」——那是动作名，不是状态）。
+    status_ = state.playing ? i18n::tr("audio.playing", "正在播放")
+                            : i18n::tr("audio.paused", "已暂停");
+    icon_ = state.playing ? ui::Icon::Pause : ui::Icon::Play;
     time_text_ = MediaScanner::formatDuration(state.position) + " / " +
                  MediaScanner::formatDuration(state.duration);
 

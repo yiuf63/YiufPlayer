@@ -9,6 +9,7 @@
 #include "utils/sleep_timer.hpp"
 #include "view/track_menu.hpp"
 #include "activity/player_activity.hpp"
+#include "playback/audio_player.hpp"
 #include "utils/playback_history.hpp"
 #include "utils/i18n.hpp"
 #include "view/media_cell.hpp"
@@ -29,6 +30,17 @@ PlayerActivity::PlayerActivity(const std::vector<MediaItem>& playlist, size_t in
     : playlist_(playlist), current_index_(initial_index) {}
 
 PlayerActivity::~PlayerActivity() {
+    // 离开视频播放页：若进入时暂停了后台音乐且曲目未变，恢复播放。
+    // 只在确实由本页面暂停过时恢复，避免干扰用户手动暂停。
+    if (paused_audio_by_video_) {
+        auto& audio = AudioPlayer::getInstance();
+        auto st = audio.getState();
+        if (audio.isActive() && !st.playing && st.path == paused_audio_path_) {
+            audio.resume();
+            brls::Logger::info("离开视频播放页，恢复后台音乐: {}", st.title);
+        }
+        paused_audio_by_video_ = false;
+    }
     for (auto& f : alive_flags_) {
         if (f) f->store(false);
     }
@@ -169,6 +181,20 @@ void PlayerActivity::onContentAvailable() {
                 player_view_->openExternalSubtitlePicker();
             });
         }).detach();
+    }
+
+    // **视频与音乐互斥：视频开始前暂停后台音乐。**
+    // 两套独立 mpv 引擎同时出声会让用户听到两路声音（视频对白 + 音乐），
+    // 而且音乐继续推进会写进度。退出视频页时在析构里恢复（见 ~PlayerActivity）。
+    {
+        auto& audio = AudioPlayer::getInstance();
+        auto st = audio.getState();
+        if (audio.isActive() && st.playing) {
+            audio.pause();
+            paused_audio_path_ = st.path;
+            paused_audio_by_video_ = true;
+            brls::Logger::info("进入视频播放页，暂停后台音乐: {}", st.title);
+        }
     }
 
     playCurrentIndex();

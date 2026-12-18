@@ -250,6 +250,24 @@ def make_media(tmpdir):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
 
+    # 带内嵌封面的音频（验证元数据解析、封面抽取与系统「正在播放」发布）
+    cover_audio = d / "cover.mp3"
+    if not cover_audio.exists():
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "lavfi",
+             "-i", "sine=frequency=520:duration=30",
+             "-f", "lavfi", "-i", "testsrc2=duration=0.1:size=300x300:rate=1",
+             "-map", "0:a", "-map", "1:v",
+             "-c:a", "libmp3lame", "-b:a", "128k",
+             "-c:v", "png", "-disposition:v", "attached_pic",
+             "-metadata", "title=封面曲目",
+             "-metadata", "artist=测试歌手",
+             "-metadata", "album=测试专辑",
+             str(cover_audio)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+
     # 连播用：三集短片段，放在独立子目录，
     # 避免与 color.mp4 / subtitled.mkv 混在一起被一起加入播放列表
     # （否则「第 2 集」会变成 20 秒的彩条视频，连播检查永远等不完）。
@@ -314,6 +332,7 @@ def make_media(tmpdir):
         "multitrack": multi,
         "subtitled": subvid,
         "audio": audio,
+        "cover_audio": cover_audio,
         "v43": v43,
         "series": series_dir / "ep1.mp4",
         "series_dir": series_dir,
@@ -1156,6 +1175,118 @@ def check_now_playing(tmpdir, media):
            f"（应落在 {h - 128}..{h - 64}），条带平均差 {bar.mean():.1f}")
     record("正在播放", "状态条不盖住底部按键提示", float(footer.mean()) < 1.0,
            f"footer 平均差 {footer.mean():.2f}")
+
+    # ── 内嵌元数据 / 封面 / 系统「正在播放」（macOS 媒体键）──
+    #
+    # 用户指南承诺全屏页显示「封面、曲名、进度条」；此前封面只是音符占位，
+    # 内嵌的 artist/album 永远不会被读取（State.artist 字段存在但从未赋值）。
+    cover_audio = media.get("cover_audio")
+    if cover_audio and os.path.exists(str(cover_audio)):
+        cfg_cov = Path(tmpdir) / "cfg_np_cover"
+        cfg_cov.mkdir(parents=True, exist_ok=True)
+        rc_cov, log_cov, f_cov = grab(
+            tmpdir, "np_cover_page",
+            {"XDG_CONFIG_HOME": str(cfg_cov),
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_OPEN_NOW_PLAYING": "1",
+             "MUVIK_FRAMEGRAB_AT_MS": "3000"},
+            args=[str(cover_audio)], start=None)
+        meta_line = re.search(
+            r"音频状态: pos=\d+s dur=\d+s playing=\S+ title=封面曲目 artist=测试歌手 album=测试专辑",
+            log_cov)
+        record("正在播放", "内嵌元数据（title/artist/album）被读取",
+               bool(meta_line),
+               meta_line.group(0)[:70] if meta_line
+               else "音频状态日志里没有 artist/album")
+        pub = re.search(r"macOS: NowPlaying 已发布: title=封面曲目 artist=测试歌手 album=测试专辑", log_cov)
+        record("正在播放", "系统「正在播放」发布曲目与歌手",
+               bool(pub), pub.group(0)[:70] if pub else "没有 NowPlaying 发布日志")
+        # 全屏页的封面位置（327..927 × 180..780 附近）应出现高饱和彩色像素；
+        # 占位画面是深色底 + 蓝色音符，不会出现大面积红/绿等非主题色。
+        if f_cov:
+            ac = load_ppm(f_cov[0]).astype(float)
+            hc, wc = ac.shape[:2]
+            box = ac[int(hc * 0.27):int(hc * 0.50),
+                     int(wc * 0.40):int(wc * 0.60)]
+            # 封面图是 testsrc2，色彩丰富；占位画面在该区域只有深蓝/灰
+            sat = box.max(axis=2) - box.min(axis=2)
+            vivid = float((sat > 80).mean() * 100)
+            record("正在播放", "全屏页展示内嵌封面（不是占位音符）",
+                   vivid > 20.0, f"封面区域高饱和像素 {vivid:.1f}%")
+        else:
+            record("正在播放", "全屏页展示内嵌封面（不是占位音符）", False,
+                   "抓帧失败")
+        # 媒体库中音频条目的缩略图也应使用封面（有封面时不再是占位）
+        cfg_lib = Path(tmpdir) / "cfg_audio_cover_lib"
+        app_lib = cfg_lib / "yiufplayer"
+        app_lib.mkdir(parents=True, exist_ok=True)
+        cover_dir = Path(tmpdir) / "cover_media"
+        cover_dir.mkdir(parents=True, exist_ok=True)
+        dst_cover = cover_dir / "cover.mp3"
+        if not dst_cover.exists():
+            shutil.copy2(str(cover_audio), str(dst_cover))
+        (app_lib / "libraries.dat").write_text(
+            f"{cover_dir}|封面测试|1|1700000000|\n", encoding="utf-8")
+        rc_cl, log_cl, f_cl = grab(
+            tmpdir, "np_cover_lib",
+            {"XDG_CONFIG_HOME": str(cfg_lib),
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_START_TAB": "0",
+             "MUVIK_FRAMEGRAB_AT_MS": "3500"},
+            args=[], start=None)
+        if f_cl:
+            al = load_ppm(f_cl[0]).astype(float)
+            hl, wl = al.shape[:2]
+            # 「最近添加」第一行的 16:9 缩略图（x≈242..402, y≈475..565）
+            thumb = al[int(hl * 0.60):int(hl * 0.72),
+                       int(wl * 0.20):int(wl * 0.30)]
+            thumb_sat = thumb.max(axis=2) - thumb.min(axis=2)
+            thumb_vivid = float((thumb_sat > 80).mean() * 100)
+            record("正在播放", "媒体库音频条目缩略图显示封面",
+                   thumb_vivid > 15.0, f"缩略图区域高饱和像素 {thumb_vivid:.1f}%")
+        else:
+            record("正在播放", "媒体库音频条目缩略图显示封面", False, "抓帧失败")
+
+    # ── 视频/音乐互斥：进入视频页暂停后台音乐，离开后恢复 ──
+    #
+    # 两条独立 mpv 引擎（AudioPlayer 与 MPVPlayerView）原来互不感知，
+    # 视频对白与后台音乐同时出声。钩子 MUVIK_TEST_VIDEO_AFTER_AUDIO 在
+    # 音频起播 800ms 后压入 PlayerActivity；切到后台/返回后析构恢复音乐。
+    video_for_mix = media.get("series") if media else None
+    if video_for_mix and os.path.exists(str(video_for_mix)):
+        cfg_mix = Path(tmpdir) / "cfg_audio_video_mix"
+        cfg_mix.mkdir(parents=True, exist_ok=True)
+        rc_mix, log_mix, _ = grab(
+            tmpdir, "audio_video_mix",
+            {"XDG_CONFIG_HOME": str(cfg_mix),
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_MUTE": "1",
+             "MUVIK_TEST_VIDEO_AFTER_AUDIO": str(video_for_mix),
+             "MUVIK_FRAMEGRAB_AT_MS": "2800"},
+            args=[str(audio)], start=None)
+        paused = "进入视频播放页，暂停后台音乐" in log_mix
+        record("正在播放", "进入视频页时暂停后台音乐", paused,
+               "日志有暂停后台音乐" if paused else "视频与音乐没有互斥")
+        # 音频状态在视频打开后应为 playing=否
+        record("正在播放", "视频打开后后台音乐确实处于暂停",
+               "进入视频播放页，暂停后台音乐" in log_mix and
+               "音频状态: pos=" in log_mix and
+               re.search(r"音频状态: pos=\d+s dur=\d+s playing=否", log_mix) is not None,
+               f"日志出现 playing=否: {bool(re.search(r'playing=否', log_mix))}")
+
+        # 自动关闭视频页后应恢复后台音乐（析构里恢复）
+        rc_res, log_res, _ = grab(
+            tmpdir, "audio_video_resume",
+            {"XDG_CONFIG_HOME": str(Path(tmpdir) / "cfg_audio_video_mix2"),
+             "MUVIK_WINDOW": "1280x800",
+             "MUVIK_MUTE": "1",
+             "MUVIK_TEST_VIDEO_AFTER_AUDIO": str(video_for_mix),
+             "MUVIK_TEST_VIDEO_CLOSE_MS": "1500",
+             "MUVIK_FRAMEGRAB_AT_MS": "3200"},
+            args=[str(audio)], start=None)
+        resumed = "离开视频播放页，恢复后台音乐" in log_res
+        record("正在播放", "退出视频页后恢复后台音乐", resumed,
+               "日志有恢复后台音乐" if resumed else "离开视频页后音乐没有恢复")
 
     # ── 命令行启动音频时：同目录队列 + 播完自动下一首 ──
     #
@@ -4700,6 +4831,48 @@ def check_plugin(tmpdir, media):
            "外置目录插件" in log_ex and "com.test.extdemo" in log_ex,
            next((ln.strip() for ln in log_ex.splitlines()
                  if "外置目录插件" in ln), "日志里没有加载该插件")[:70])
+
+    # ── manifest 校验 / 自定义入口 / 坏插件不拖垮加载 ──
+    #
+    # 文档承诺 `main` 可选并支持自定义入口；坏 manifest（字段类型错）
+    # 曾因 nlohmann type_error 穿出 loadAll 打断整个插件扫描。这里装一个
+    # 自定义入口的正常插件和一个类型错误的坏插件，验证正常插件能加载、
+    # 内部函数（hasFunction）被正确识别、坏插件被跳过并留日志。
+    cfg_mv = Path(tmpdir) / "cfg_plugin_manifest_validation"
+    mv_plug = cfg_mv / "yiufplayer" / "plugins"
+    good = mv_plug / "custom_entry"
+    good.mkdir(parents=True, exist_ok=True)
+    (good / "manifest.json").write_text(
+        '{"id":"com.test.custom-entry","name":"自定义入口插件","version":"1.0.0",'
+        '"main":"entry/main.js","capabilities":["video_source"]}', encoding="utf-8")
+    (good / "entry").mkdir(exist_ok=True)
+    (good / "entry" / "main.js").write_text(
+        'async function listDirectory(p){return {directories:[],files:'
+        '[{name:"custom.mp4",path:"/custom.mp4",size:1,type:"video"}]};}\n'
+        'async function resolvePlayUrl(p){return {url:"http://example.invalid/custom.mp4"};}\n',
+        encoding="utf-8")
+    bad = mv_plug / "bad_manifest"
+    bad.mkdir(parents=True, exist_ok=True)
+    (bad / "manifest.json").write_text(
+        '{"id": 12345, "name": "坏清单插件"}', encoding="utf-8")
+    (bad / "main.js").write_text("async function search(){return [];}\n",
+                                 encoding="utf-8")
+    rc_mv, log_mv, _ = grab(
+        tmpdir, "plugin_manifest_validation",
+        {"XDG_CONFIG_HOME": str(cfg_mv),
+         "MUVIK_OPEN_PLUGINS": "1",
+         "MUVIK_FRAMEGRAB_AT_MS": "3000"}, start=3000)
+    record("插件", "manifest.main 自定义入口生效",
+           "已加载插件: 自定义入口插件" in log_mv and "com.test.custom-entry" in log_mv,
+           next((ln.strip() for ln in log_mv.splitlines()
+                 if "自定义入口插件" in ln), "日志里没有加载自定义入口插件")[:80])
+    record("插件", "坏 manifest 被跳过且不中断其余插件加载",
+           "manifest.json 字段 id 类型错误" in log_mv
+           and "已加载插件: 自定义入口插件" in log_mv,
+           "日志有 id 类型错误且正常插件仍加载"
+           if ("manifest.json 字段 id 类型错误" in log_mv
+               and "已加载插件: 自定义入口插件" in log_mv)
+           else "坏插件错误信息缺失或拖垮了加载")
 
     # ── 从插件源点开视频 → resolvePlayUrl → 播放器（第 243 轮）──
     #

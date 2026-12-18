@@ -205,9 +205,9 @@ brls::View* SeriesActivity::createContentView() {
     if (std::getenv("MUVIK_SERIES_PLAY")) {
         auto alive = std::make_shared<std::atomic<bool>>(true);
         alive_flags_.push_back(alive);
-        std::thread([this, alive]() {
+        std::thread([alive]() {
             std::this_thread::sleep_for(std::chrono::milliseconds(600));
-            brls::sync([this, alive]() {
+            brls::sync([alive]() {
                 if (!alive->load()) return;
                 brls::Logger::info("自检：剧集页按 X 播放");
                 brls::Application::injectButton(brls::BUTTON_X);

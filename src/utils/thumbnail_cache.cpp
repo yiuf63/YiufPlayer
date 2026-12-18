@@ -137,15 +137,21 @@ bool extractFrame(const std::string& media, const std::string& out) {
 
         // 定位到片头之后：第 0 帧经常是黑场或台标，抽出来整排卡片都是黑的。
         // 取时长的 1/10，上限 120 秒 —— 两小时的电影不会跳到第 12 分钟。
-        int64_t target = 10LL * AV_TIME_BASE;
-        if (fmt->duration > 0) target = fmt->duration / 10;
-        const int64_t cap = 120LL * AV_TIME_BASE;
-        if (target > cap) target = cap;
-        if (av_seek_frame(fmt, -1, target, AVSEEK_FLAG_BACKWARD) < 0) {
-            // 有些容器不支持 seek：退回从头读
-            av_seek_frame(fmt, -1, 0, AVSEEK_FLAG_BACKWARD);
+        //
+        // 音频内嵌封面（MP3 的 attached_pic）是独立图片流，没有时间轴；
+        // 对它 seek 可能失败或跳过唯一一帧，直接从头解码即可。
+        const bool attached_pic = (st->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0;
+        if (!attached_pic) {
+            int64_t target = 10LL * AV_TIME_BASE;
+            if (fmt->duration > 0) target = fmt->duration / 10;
+            const int64_t cap = 120LL * AV_TIME_BASE;
+            if (target > cap) target = cap;
+            if (av_seek_frame(fmt, -1, target, AVSEEK_FLAG_BACKWARD) < 0) {
+                // 有些容器不支持 seek：退回从头读
+                av_seek_frame(fmt, -1, 0, AVSEEK_FLAG_BACKWARD);
+            }
+            avcodec_flush_buffers(cc);
         }
-        avcodec_flush_buffers(cc);
 
         bool decoded = false;
         while (av_read_frame(fmt, pkt) >= 0) {

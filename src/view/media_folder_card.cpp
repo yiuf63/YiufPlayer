@@ -25,7 +25,6 @@ namespace {
 constexpr float INSET_X = 8.0f;
 constexpr float INSET_TOP = 2.0f;
 constexpr float INSET_BOTTOM = 8.0f;
-constexpr float CAPTION_H = 58.0f;   // 两行文字 + 呼吸
 constexpr float GAP = 2.0f;          // 四宫格的缝
 
 void fillRoundedVarying(NVGcontext* vg, float x, float y, float w, float h,
