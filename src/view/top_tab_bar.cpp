@@ -38,6 +38,21 @@ TopTabBar::TopTabBar() {
         }));
 }
 
+// **非聚焦控件也必须能命中触摸。**
+//
+// borealis 的 `View::hitTest()` 开头就判 `if (!isFocusable()) return nullptr;`
+// —— 而顶部标签栏刻意不参与手柄焦点（`setFocusable(false)`），结果真机/触控
+// 点标签永远到不了本视图的 `gestureRecognizerRequest()`，只有测试钩子直接
+// 调 gestureRecognizerRequest 才能切页。表现就是「电脑上脚本过、平板上点不动」。
+// 这里按 frame 命中自己，真实触摸路径才与单测一致。
+brls::View* TopTabBar::hitTest(brls::Point point) {
+    if (this->getAlpha() == 0.0f ||
+        this->getVisibility() != brls::Visibility::VISIBLE) {
+        return nullptr;
+    }
+    return this->getFrame().pointInside(point) ? this : nullptr;
+}
+
 void TopTabBar::setTabs(std::vector<Tab> tabs) {
     tabs_ = std::move(tabs);
     if (active_ >= static_cast<int>(tabs_.size())) active_ = -1;

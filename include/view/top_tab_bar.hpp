@@ -44,6 +44,9 @@ public:
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override;
 
+    // 本视图不参与手柄焦点，但必须接收触摸命中（见 cpp 注释）。
+    brls::View* hitTest(brls::Point point) override;
+
     // 某个标签在控件本地坐标下的中心点。自动化点击与命中测试共用同一套
     // 布局公式，避免两处各算一遍（第 236 轮）。
     bool tabCenterLocal(int index, float& out_x, float& out_y);
