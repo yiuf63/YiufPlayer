@@ -206,10 +206,12 @@ PluginInstaller::Result PluginInstaller::installFromZip(const std::string& zip_p
     } else if (g_unzip_tool == "busybox") {
         runCommand({g_unzip_tool, "unzip", "-o", "-q", zip_path, "-d", target}, rc);
     } else if (g_unzip_tool == "bsdtar") {
-        std::system(("mkdir -p '" + target + "'").c_str());
+        std::error_code mk_ec;
+        fs::create_directories(target, mk_ec);
         runCommand({g_unzip_tool, "-xf", zip_path, "-C", target}, rc);
     } else {
-        std::system(("mkdir -p '" + target + "'").c_str());
+        std::error_code mk_ec;
+        fs::create_directories(target, mk_ec);
         runCommand({g_unzip_tool, "x", "-y", "-o" + target, zip_path}, rc);
     }
     if (rc != 0) {

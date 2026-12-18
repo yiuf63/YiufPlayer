@@ -28,6 +28,7 @@ TopTabBar::TopTabBar() {
     //（屏幕坐标，与 getX()/getY() 同一坐标系），再由 tabAtPoint() 命中。
     this->addGestureRecognizer(new brls::TapGestureRecognizer(
         [this](brls::TapGestureStatus status, brls::Sound* sound) {
+            (void)sound;
             if (status.state != brls::GestureState::END) return;
             const int idx = tabAtPoint(status.position.x - this->getX(),
                                        status.position.y - this->getY(),

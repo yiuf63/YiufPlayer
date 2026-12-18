@@ -241,21 +241,21 @@ podman exec deckbuild bash -c 'cd /src && ./scripts/build-linux.sh'
   日志确认读取 `title/artist/album` 并起播，全屏正在播放页打开。
   （容器/无音频设备的测试环境里 `playing` 前 2 秒曾为否，属设备初始化延迟。）
 
-产物在 Deck 上：
+产物在 Deck 上（最后一次编译已清理项目自身 3 条 Linux 告警后重新打包）：
 
 ```
 ~/deck-player-build/yiufplayer/                       # 解包目录（245MB）
-~/deck-player-build/yiufplayer/yiufplayer             # sha256 7eff987f3301836ca8af3df1d90a27dfa6f98c9c54ed523036a14f5ed3cbb3f5
+~/deck-player-build/yiufplayer/yiufplayer             # sha256 190ab6b36cf8df13f20c8a4a54e6fc060d2e7a93e246d82db2ef94a35ad882bb
 ~/deck-player-build/yiufplayer-steamos-x86_64-20261219.tar.gz  # 105MB
-                                                       # sha256 00fe67bb9ecf6806729a518b6c6cd8abe5776964caf28bf232cecd88b7f5e755
+                                                       # sha256 763d49fa60878ba13b193fb34bed9ffba47c4c0f102979e485c41a9a24487984
 ```
 
 ### 编译告警与遗留
 
-- 项目自身在 Linux 上有 3 条告警：`plugin_installer.cpp` 两处未检查
-  `system()` 返回值（`-Wunused-result`）、`top_tab_bar.cpp` 的
-  `sound` 参数未用（`-Wunused-parameter`）；第三方 borealis/fmt 的告警
-  由 SYSTEM include 隔离。这与 macOS 的 0 告警口径不同，待清理。
+- 项目自身在 Linux 上原有 3 条告警（`plugin_installer.cpp` 两处未检查
+  `system()` 返回值、`top_tab_bar.cpp` 的 `sound` 参数未用），已改用
+  `fs::create_directories` 与 `(void)sound` 清理；第三方 borealis/fmt 的
+  告警由 SYSTEM include 隔离，项目代码 0 告警。
 - `docs/package-steamos.sh` 依赖 Docker 与 macOS 本机；Deck 上当前是手工
   组包（二进制 + lib 闭包 + resources + 许可证 + `run.sh`），尚未跑
   `MODE=full ./scripts/package-steamos.sh`。Flatpak manifest 也尚未在 Deck
