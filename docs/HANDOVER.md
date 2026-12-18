@@ -88,7 +88,8 @@ borealis 的 Activity 栈**只渲染栈顶**，pushActivity 做浮层会得到�
 
 文字/颜色/间距一律走 `ui::palette()` / `ui::space` / `ui::radius` / `ui::font`，
 禁止字面量（AGENTS.md 硬性规则 3）。borealis 侧边栏/按钮的度量覆盖集中在
-`src/theme/deck_theme.cpp`（侧栏 160px 等，数值与 web/ui-review 原型一一对应）。
+`src/theme/muvik_theme.cpp`（侧栏度量等；2026-12 起导航改为顶部标签栏、
+原左侧栏已隐藏，见 `docs/UI-DESIGN.md` §7.1。`deck_theme.cpp` 是旧名）。
 
 ---
 

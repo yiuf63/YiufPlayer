@@ -28,13 +28,15 @@ cd web/ui-review && python3 -m http.server 8899
 | 原型 | 实机 |
 | :--- | :--- |
 | `.screen` 宽 1280、高 720 / 800 / 960 | `contentWidth = 1280`，`contentHeight = 1280 × 高/宽` |
-| 列表行高 72、缩略图 88×50、标题 17 / 副标题 12.5 | 实机 `MediaCell::HEIGHT = 76`，缩略图 96×54（略大于原型） |
-| 网格卡片约 248 × 186（列宽 25%，一行四张） | 实机 `MediaGridCard::HEIGHT = 200`，同样一行四张 |
+| 列表行高 72 / 标题 17+副标题 12.5 | 实机 `MediaCell::HEIGHT = 76`，缩略图 112×63 |
+| 网格卡片 16:10 叠印标题（整图 + 底部 scrim） | `MediaGridCard::HEIGHT = 200`，同样整图 + 叠印标题 |
+| 顶部标签栏唯一导航（无左侧栏） | `TopTabBar` + `TabFrame::setSidebarHidden(true)`，已同步 |
+| 顶部标签：高 42 + 底座 8、当前项浅色实心胶囊 + 粗体 | `TopTabBar` 同规格，已同步 |
 | OSD 进度条可视高 5 / 命中高 46 | `osd::BAR_H` / `osd::BAR_HIT_H` |
 | 主控 64·46·40、设置 40、命中区 48 | `osd::TRANSPORT_D` / `SIDE_D` / `SKIP_D` / `SETTINGS_D` |
 | OSD 左右边距 `clamp(w×0.042, 24, 56)` | `osd::marginFor()` |
-| 侧栏 176、条目 56、图标 18 + 字号 17 | 实机 `sidebar_width = 176`，已一致 |
-| OSD 顶栏 112 / 底栏 168 / 一条工具条 | 实机 `osd::BOTTOM_H = 168`，已一致 |
+| OSD 顶栏 112 / 底栏 168 / barCY h−56 / toolCY h−126 | 实机 `osd::BOTTOM_H = 168`，已一致 |
+| 深色色板 `#0B0E13 / #12171F / #1A212B / #2A2D3A`、强调色 `#6FC7FF` | `src/ui/design.cpp` 已一致 |
 
 缩放只发生在最外层 `.screen` 的 `transform` 上，所以改窗口大小不会改变任何
 相对间距 —— 和实机 `windowScale` 的行为一致。
@@ -116,10 +118,10 @@ cd web/ui-review && python3 -m http.server 8899
 | 信息架构（媒体库/文件/历史/设置） | 4 Tab | `createContentView()` 同结构 | ✅ 已同步 |
 | 媒体库分组 + 视图菜单 | 有 | `LibraryViewOptions` + `ViewSheet` | ✅ 已同步 |
 | 文件夹层（MX Player 式） | 有 | `openFolder()` / `MediaFolderCard` | ✅ 已同步 |
-| 侧栏宽度 | 176 | `brls/tab_frame/sidebar_width = 176` | ✅ 已同步 |
+| 顶部标签栏（原侧栏已隐藏） | 唯一导航 | `TabFrame::setSidebarHidden(true)` + `TopTabBar` | ✅ 已同步 |
 | OSD 底栏 | 168（两行两轴） | `osd::BOTTOM_H = 168` | ✅ 已同步 |
-| 列表行 16:9 缩略图 | 88×50 | `MediaCell` 缩略图 96×54，行高 76 | 🟡 尺寸略异 |
-| 网格卡片 | 234×176 | `MediaGridCard::HEIGHT = 200` | 🟡 尺寸略异 |
+| 列表行 16:9 缩略图 | 88×50 | `MediaCell` 缩略图 112×63，行高 76 | 🟡 尺寸略异 |
+| 网格卡片 | 16:10 整图叠印 | `MediaGridCard::HEIGHT = 200` | ✅ 已同步 |
 | 字幕文件选择器 | 有 | `FilePickerActivity` | ✅ 已同步 |
 | 浅色主题三态 | 有 | `ThemeKind::{Dark,Oled,Light}` | ✅ 已同步 |
 | 字幕面板（轨道/延时） | 有 UI | `track_menu.cpp` | ✅ 已同步 |
@@ -156,7 +158,7 @@ cd web/ui-review && python3 -m http.server 8899
 | 操作 | 键盘 / 鼠标 |
 | :--- | :--- |
 | 移动焦点 | `↑` / `↓`（网格里按一行 4 个跳） |
-| 切换侧栏 ↔ 内容 | `←` / `→`（网格里先横向换卡片） |
+| 切换标签页 | `Q` / `E`（相当于 L1 / R1），或点击顶部标签 |
 | 确认 | `Enter` |
 | 视图菜单 | `V`，`Esc` 收起 |
 | 进入 / 退出文件夹 | `Enter` / `Esc` |

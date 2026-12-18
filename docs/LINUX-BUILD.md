@@ -234,7 +234,7 @@ podman exec deckbuild bash -c 'cd /src && ./scripts/build-linux.sh'
   （约 220MB，含 175 个 SONAME 软链），随包放在 `lib/`，不依赖系统 mpv/ffmpeg。
 - 实机启动（`DISPLAY=:0`，Xwayland，`MUVIK_WINDOW=1280x800`）：
   `./run.sh` 启动首帧 359ms；GL 用 AMD radeonsi，识别到
-  `Steam Virtual Gamepad`；抓帧 1280×800 界面正常（英文欢迎页、侧栏、底栏）。
+  `Steam Virtual Gamepad`；抓帧 1280×800 界面正常（英文欢迎页、顶部标签栏、底栏）。
 - 实机视频：`./run.sh /tmp/deck_test.mp4`（640×360 AVC + AAC），
   播放页渲染彩条画面、OSD、进度条正常，`MUVIK_MUTE=1` 下退出码 0。
 - 实机音频：`./run.sh /tmp/deck_cover.mp3` + `MUVIK_OPEN_NOW_PLAYING=1`，

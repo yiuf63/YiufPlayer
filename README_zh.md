@@ -1,5 +1,7 @@
 # Yiuf Player 🎬🎮
 
+> 界面截图见 [`docs/store-assets/screenshots/`](docs/store-assets/screenshots/)（由 `scripts/gen_store_screenshots.py` 从真实帧缓冲抓帧生成，可用 `MUVIK_FRAMEGRAB` 自行复现）。
+
 **专为 Steam Deck、掌机与大屏设计的沉浸式手柄优先媒体播放器。**
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)

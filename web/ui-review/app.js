@@ -269,8 +269,8 @@ const RISKS = [
     text: '12.5 字号在 640×480 掌机上只有 6.25 物理像素；44 的触控目标缩到 22px。是否要给最小支持宽度，低于它切换成「大字模式」？' },
   { tag: '触控', name: '设置行的净空',
     text: '6 个 40px 圆钮、间距 12，相邻命中区间净空只剩 4 逻辑像素。字幕和音轨并排，是整屏最容易点错的地方。' },
-  { tag: 'OSD', name: '8 秒自动隐藏',
-    text: '触屏用户要在 8 秒内从 6 个图标里找到「画面比例」。手柄有焦点导航，触屏只能靠记忆。是否改成「点空白处才收起」？' },
+  { tag: 'OSD', name: '4.5 秒自动隐藏',
+    text: '触屏用户要在 4.5 秒内从 6 个图标里找到「画面比例」。手柄有焦点导航，触屏只能靠记忆。是否改成「点空白处才收起」？' },
   { tag: '输入', name: '亮度仍只有手势',
     text: 'LT/RT 已经接管音量，但亮度在没有触摸屏的设备上无法调节。要不要把亮度也放进 OSD，或做成「LT/RT + 长按」？' },
   { tag: '缩略图', name: '首帧多半是黑场',
@@ -936,16 +936,19 @@ function renderApp() {
     '</div>';
 
   app.innerHTML =
-    '<header class="app-header" data-name="应用顶栏" data-spec="高 92 · 左右内边距 48 · 标题 29px">' +
+    '<header class="app-header" data-name="应用顶栏" data-spec="高 92 · 品牌 + 顶部标签栏（唯一导航）+ 状态条">' +
       '<span class="mark">' + ic('video', 24, 1.8) + '</span>' +
-      '<h1>Muvik</h1>' +
-      (state.tab === 'media' || state.tab === 'history' ? layoutSeg : '') +
-      '<span class="ver"><i></i>GPL-3.0</span>' +
+      '<h1>Yiuf</h1>' +
+      '<span class="shoulder">L1</span>' +
+      '<nav class="top-tabs" id="topTabs" data-name="顶部标签栏" ' +
+        'data-spec="唯一导航 · 高 42 + 底座 8 · 当前项浅色实心胶囊 + 粗体 · 点击/L1/R1 切页">' +
+        TABS.map((t) => '<button class="top-tab' + (state.tab === t.key ? ' active' : '') + '" ' +
+          'data-tab="' + t.key + '">' + esc(t.label) + '</button>').join('') +
+      '</nav>' +
+      '<span class="shoulder">R1</span>' +
+      '<span class="status-strip">' + clock(false) + ' · Wi-Fi · 电量</span>' +
     '</header>' +
     '<div class="app-body">' +
-      '<nav class="sidebar" id="sidebar" data-name="侧边栏" ' +
-        'data-spec="宽 176（1280 的 13.75%）· 条目高 56 · 图标 18 + 文字 17 · 强调条 3×26">' +
-        navHTML() + '</nav>' +
       '<section class="main" id="main">' +
         '<div id="toolbar">' + toolbarHTML() + '</div>' +
         '<div class="list" id="list">' + listHTML() + '</div>' +
@@ -953,8 +956,7 @@ function renderApp() {
     '</div>' +
     npHTML() +
     '<div id="sheetLayer">' + viewSheetHTML() + '</div>' +
-    '<footer class="app-footer" data-name="底部提示栏" data-spec="高 64 · 提示字号 13 · 左右内边距 40">' +
-      '<span class="clock">' + ic('clock', 18, 1.7) + '<span id="appClock">' + clock(true) + '</span></span>' +
+    '<footer class="app-footer" data-name="底部提示栏" data-spec="高 64 · Hint 紧凑胶囊（键帽 20 高 + 文案 13.5）· 左右 48">' +
       '<span class="hints">' + hintsHTML() + '</span>' +
     '</footer>';
 
@@ -982,7 +984,7 @@ function bindAppEvents() {
     if (state.annotate) return; // 标注模式由全局捕获处理
     const lay = e.target.closest('[data-layout]');
     if (lay) { setLayout(lay.dataset.layout); return; }
-    const nav = e.target.closest('.nav-item');
+    const nav = e.target.closest('.nav-item, .top-tab');
     if (nav) { switchTab(nav.dataset.tab); return; }
 
     /* 视图菜单：入口开合、四组选项、升序降序、恢复默认。
@@ -1159,7 +1161,7 @@ function goUp() {
 
 /* ── 焦点 ─────────────────────────────────────────────────── */
 
-function navItems() { return $$('.nav-item'); }
+function navItems() { return $$('.top-tab'); }
 /* 菜单打开时，方向键要走进菜单，而不是在遮罩背后移动列表焦点。
    实机上这是焦点栈的压栈，原型里用同一套 zone 表示。 */
 function mainItems() {
@@ -1264,12 +1266,12 @@ function screenSize() {
  *
  * 2026-11 改版：从「三行 + 三条轴」压成「两行 + 两条轴」。
  *   旧：设置行(距底 196, 右对齐) / 主控行(130, 居中) / 进度条(66) / 时间(34)
- *   新：工具条(124, 左端 m ↔ 右端 w−m) / 进度条(58) + 时间内联在两端
+ *   新：工具条(距底 126, 水平居中) / 进度条(距底 56) + 时间内联在两端
  * 底栏高度随之 238 → 168。 */
 function osdGeom(w, h) {
   const m = clamp(w * 0.042, 24, 56);
-  const barCY = h - 58;    // 进度条中心
-  const toolCY = h - 124;  // 工具条中心（唯一一行控件）
+  const barCY = h - 56;    // 进度条中心（与 osd::barCenterY 一致）
+  const toolCY = h - 126;  // 工具条中心（与 osd::toolCenterY 一致）
   const gap = 62;          // 时间占位：进度条两端各让出这么多
   return {
     m: m,
@@ -1360,7 +1362,7 @@ function buildPlayer() {
 
       '<div class="osd on fade" id="osd" data-name="播放器 OSD" ' +
         'data-spec="顶栏 112 / 底栏 168 / 进度条 5 / 工具条 64·46·40 / 设置 40" ' +
-        'data-risk="触屏用户要在 8 秒内从 6 个图标里找到目标；手柄有焦点导航，触屏只能靠记忆。">' +
+        'data-risk="触屏用户要在 4.5 秒内从 6 个图标里找到目标；手柄有焦点导航，触屏只能靠记忆。">' +
         '<div class="osd-top"></div>' +
         '<div class="osd-bottom"></div>' +
 
@@ -1400,7 +1402,7 @@ function buildPlayer() {
       '</div>' +
 
       /* 字幕面板与文件选择器都挂在 .osd 之外：
-         OSD 会在 8 秒后收起，但用户正在挑字幕时不能被收走。 */
+         OSD 会在 4.5 秒后收起，但用户正在挑字幕时不能被收走。 */
       '<div class="sub-panel' + (p.subPanel ? ' on' : '') + '" id="subPanel" ' +
         'style="right:' + g.m + 'px;bottom:186px;width:324px">' + subPanelHTML() + '</div>' +
       '<div class="pk-layer' + (p.subPicker ? ' on' : '') + '" id="subPicker">' +
@@ -2538,19 +2540,24 @@ function onKey(e) {
     if (state.sheet) { moveFocus(1); return; }
     // 网格里左右就是「换一个卡片」，不离开主区域；到末张就停住
     if (moveInGrid(1) !== 'nogrid') return;
-    if (state.focus.zone === 'sidebar') { state.focus = { zone: 'main', i: 0 }; applyFocus(); }
     return;
   }
   if (k === 'ArrowLeft') {
     e.preventDefault();
     if (state.sheet) { moveFocus(-1); return; }
     const r = moveInGrid(-1);
-    if (r === 'moved') return;              // 网格内已经左移一格
-    // 'before'（网格首张）与 'nogrid'（列表区）都回侧栏
-    if (r !== 'nogrid' || state.focus.zone === 'main') {
-      state.focus = { zone: 'sidebar', i: TABS.findIndex((t) => t.key === state.tab) };
-      applyFocus();
-    }
+    if (r === 'moved') return;
+    return;
+  }
+  // L1 / R1 切标签页（与实机一致）；Tab 焦点不进入标签栏
+  if (k === 'PageDown' || k === 'e' || k === 'E') {
+    e.preventDefault();
+    switchTab(TABS[(TABS.findIndex((t) => t.key === state.tab) + 1) % TABS.length].key);
+    return;
+  }
+  if (k === 'PageUp' || k === 'q' || k === 'Q') {
+    e.preventDefault();
+    switchTab(TABS[(TABS.findIndex((t) => t.key === state.tab) - 1 + TABS.length) % TABS.length].key);
     return;
   }
   if (k === 'Enter') { e.preventDefault(); activateFocused(); return; }

@@ -382,31 +382,18 @@ def check_basic_render(tmpdir, media):
     # 取中间几行，避开顶部工具栏与底部按键条
     h_px = lum.shape[0]
     col_has = (lum[int(h_px * 0.3):int(h_px * 0.8)] > 45).any(axis=0)
-    # 跳过左侧栏（176 逻辑像素）再算内容留白 ——
-    # 不跳的话采样到的是侧栏里的图标，不是内容区的左边界。
-    # 侧栏宽度取自 brls/tab_frame/sidebar_width。
-    SIDEBAR = 176
+    # 顶部导航改造后左侧 Sidebar 已隐藏（唯一导航是顶部标签栏），
+    # 内容区从屏幕左缘开始，只保留自身的安全边距（48 逻辑像素）。
+    # 这里直接量绝对左留白，并同时校验右侧也有呼吸空间。
     xs = np.nonzero(col_has)[0]
-    xs = xs[xs > SIDEBAR]
     if len(xs) > 10:
         left_pad = int(xs.min())
         right_pad = int(lum.shape[1] - 1 - xs.max())
-        # 判据必须是「相对侧栏的额外留白」，不是绝对 x。
-        #
-        # 用绝对值会一条都测不出问题：侧栏本身宽 176，即使内容边距设成 0，
-        # 首个内容像素也落在 ~181，永远 > 30（实测把边距改成 20 并删掉
-        # marginLeft 后，这条检查依然绿）。
-        # **侧栏已经没有了。**
-        #
-        # 顶部横向标签栏取代了 borealis 的左侧 Sidebar（宽度设为 0），
-        # 所以「相对侧栏的额外留白」这个判据失去意义 —— 实测左 177px、
-        # 「相对侧栏」却只有 1px。
-        #
-        # 现在该测的是「内容左右留白是否对称且在合理范围」。
-        # 不对称会一眼看出，比如左边贴边、右边空一大片。
         content_inset = left_pad
-        record("基础渲染", "内容相对侧栏有留白（>30px）", content_inset > 30,
-               f"左 {left_pad}px，相对侧栏 {content_inset}px")
+        record("基础渲染", "内容左留白合理（>30px）", content_inset > 30,
+               f"左 {left_pad}px / 右 {right_pad}px")
+        record("基础渲染", "内容右侧留白合理（>30px）", right_pad > 30,
+               f"右 {right_pad}px")
         # 不检查「左右对称」。
         #
         # 实测左 229 / 右 62 —— 但左边多出来的是侧栏（176）+ 内容边距（48）
@@ -664,7 +651,10 @@ def check_osd(tmpdir, media):
     h, w = a.shape[:2]
 
     white = (a.min(axis=2) > 150)
-    accent_color = ((a[:, :, 2] > 200) & (a[:, :, 1] > 120) & (a[:, :, 0] < 100))
+    # 强调色容差：深色主题 accent = #6FC7FF (111,199,255)，旧断言写死
+    # r<100 对应的是已被替换的旧 #1A9FFF。这里仍要求「明显偏蓝绿且不是白」，
+    # 只是把红色上限放宽到 150（白字 r=255 仍会被排除）。
+    accent_color = ((a[:, :, 2] > 200) & (a[:, :, 1] > 120) & (a[:, :, 0] < 150))
 
     # 顶部栏（片名 + 时间）
     top_white = int(white[: int(h * 0.09)].sum())
@@ -1237,9 +1227,12 @@ def check_now_playing(tmpdir, media):
         if f_cl:
             al = load_ppm(f_cl[0]).astype(float)
             hl, wl = al.shape[:2]
-            # 「最近添加」第一行的 16:9 缩略图（x≈242..402, y≈475..565）
-            thumb = al[int(hl * 0.60):int(hl * 0.72),
-                       int(wl * 0.20):int(wl * 0.30)]
+            # 「最近添加」第一行的 16:9 缩略图。旧版侧栏占 176px，缩略图
+            # 落在 x≈242..402；隐藏侧栏（唯一导航改为顶部标签栏）后内容区
+            # 从 48px 起排，缩略图移到 x≈75..190、y≈470..540（1280x800）。
+            # 仍检查同一语义：该区域应是高饱和的内嵌封面而不是深色占位。
+            thumb = al[int(hl * 0.585):int(hl * 0.68),
+                       int(wl * 0.065):int(wl * 0.145)]
             thumb_sat = thumb.max(axis=2) - thumb.min(axis=2)
             thumb_vivid = float((thumb_sat > 80).mean() * 100)
             record("正在播放", "媒体库音频条目缩略图显示封面",
