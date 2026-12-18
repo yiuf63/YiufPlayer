@@ -132,8 +132,11 @@ bool PluginInstaller::validateZipEntries(const std::string& zip_path, std::strin
             err = "压缩包内含有路径穿越条目，已拒绝安装：" + entry;
             return false;
         }
+        // 允许任何相对路径的 .js 入口（manifest.main 可指向 entry/main.js），
+        // 不再只认根目录 main.js。真正加载时 JSPlugin 还会校验入口是
+        // 插件目录内的相对路径。
         if (endsWith(entry, ".so") || endsWith(entry, ".dylib") || endsWith(entry, ".dll") ||
-            endsWith(entry, "manifest.json") || endsWith(entry, "main.js")) {
+            endsWith(entry, "manifest.json") || endsWith(entry, ".js")) {
             has_library = true;
         }
     }
@@ -223,7 +226,8 @@ PluginInstaller::Result PluginInstaller::installFromZip(const std::string& zip_p
             if (!e.is_regular_file()) continue;
             std::string ext = e.path().extension().string();
             std::string fname = e.path().filename().string();
-            if (ext == ".so" || ext == ".dylib" || ext == ".dll" || fname == "manifest.json" || fname == "main.js") {
+            if (ext == ".so" || ext == ".dylib" || ext == ".dll" ||
+                ext == ".js" || fname == "manifest.json") {
                 found = true;
                 break;
             }

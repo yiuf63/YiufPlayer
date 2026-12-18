@@ -15,6 +15,49 @@ using json = nlohmann::json;
 
 namespace muvik {
 
+namespace {
+
+// 读取 manifest 字符串字段：字段缺失时使用默认值；存在但类型不对时
+// 返回 false 并由调用方给出明确错误。
+//
+// 原实现直接 `meta.value("id", "")`。nlohmann::json 在键存在但类型不符时
+// 会抛 type_error，而 loadFromDirectory 没有把这段包在 try 里 ——
+// 一个 `"id": 123` 的坏 manifest 能把异常抛到 PluginManager::loadAll，
+// 启动扫描直接中断。坏插件应被跳过并留下可读日志，而不是拖垮宿主。
+bool readStringField(const json& meta, const char* key,
+                     const std::string& fallback, std::string& out,
+                     std::string* out_err) {
+    auto it = meta.find(key);
+    if (it == meta.end() || it->is_null()) {
+        out = fallback;
+        return true;
+    }
+    if (!it->is_string()) {
+        if (out_err) {
+            *out_err = std::string("manifest.json 字段 ") + key +
+                       " 类型错误（应为 string）";
+        }
+        return false;
+    }
+    out = it->get<std::string>();
+    return true;
+}
+
+// `main` 入口路径必须留在插件目录内：拒绝绝对路径与 `..` 段，
+// 防止一份被投递的插件读取插件目录之外的文件并执行。
+bool isSafeRelativeEntry(const std::string& rel) {
+    if (rel.empty()) return false;
+    fs::path p(rel);
+    if (p.is_absolute()) return false;
+    for (const auto& part : p) {
+        const std::string seg = part.string();
+        if (seg == "..") return false;
+    }
+    return true;
+}
+
+} // namespace
+
 JSPlugin::JSPlugin(std::string dir_path, std::string id, std::string name, std::string version)
     : dir_path_(std::move(dir_path)),
       id_(std::move(id)),
@@ -30,14 +73,9 @@ bool JSPlugin::hasCapability(const std::string& cap) const {
 
 std::shared_ptr<JSPlugin> JSPlugin::loadFromDirectory(const std::string& dir_path, std::string* out_err) {
     std::string manifest_path = dir_path + "/manifest.json";
-    std::string main_js_path = dir_path + "/main.js";
 
     if (!fs::exists(manifest_path)) {
         if (out_err) *out_err = "缺少 manifest.json: " + manifest_path;
-        return nullptr;
-    }
-    if (!fs::exists(main_js_path)) {
-        if (out_err) *out_err = "缺少 main.js: " + main_js_path;
         return nullptr;
     }
 
@@ -54,17 +92,39 @@ std::shared_ptr<JSPlugin> JSPlugin::loadFromDirectory(const std::string& dir_pat
         if (out_err) *out_err = std::string("解析 manifest.json 失败: ") + e.what();
         return nullptr;
     }
+    if (!meta.is_object()) {
+        if (out_err) *out_err = "manifest.json 顶层必须是 JSON 对象";
+        return nullptr;
+    }
 
-    std::string id = meta.value("id", "");
-    std::string name = meta.value("name", "");
-    std::string version = meta.value("version", "1.0.0");
-    std::string author = meta.value("author", "");
-    std::string description = meta.value("description", "");
+    std::string id, name, version, author, description, main_entry;
+    if (!readStringField(meta, "id", "", id, out_err) ||
+        !readStringField(meta, "name", "", name, out_err) ||
+        !readStringField(meta, "version", "1.0.0", version, out_err) ||
+        !readStringField(meta, "author", "", author, out_err) ||
+        !readStringField(meta, "description", "", description, out_err) ||
+        !readStringField(meta, "main", "main.js", main_entry, out_err)) {
+        return nullptr;
+    }
 
     if (id.empty() || name.empty()) {
         if (out_err) *out_err = "manifest.json 缺少必需字段 id 或 name";
         return nullptr;
     }
+    if (main_entry.empty() || !isSafeRelativeEntry(main_entry)) {
+        if (out_err) {
+            *out_err = "manifest.json 的 main 入口必须是插件目录内的相对路径: " +
+                       main_entry;
+        }
+        return nullptr;
+    }
+
+    const fs::path main_js_path = fs::path(dir_path) / main_entry;
+    if (!fs::exists(main_js_path) || !fs::is_regular_file(main_js_path)) {
+        if (out_err) *out_err = "缺少入口脚本 " + main_entry + ": " + main_js_path.string();
+        return nullptr;
+    }
+    const std::string main_js_path_str = main_js_path.string();
 
     auto plugin = std::make_shared<JSPlugin>(dir_path, id, name, version);
     plugin->author_ = author;
@@ -119,17 +179,23 @@ std::shared_ptr<JSPlugin> JSPlugin::loadFromDirectory(const std::string& dir_pat
         for (const auto& s : *settings_arr) {
             if (s.is_object()) {
                 PluginSettingField f;
-                f.key = s.value("key", "");
+                // 设置项结构由插件作者手写：字段类型不对时忽略该字段并回退，
+                // 不让一个写错的 schema 使整个插件无法加载。
+                auto strField = [&s](const char* key, const std::string& fallback) {
+                    auto it = s.find(key);
+                    if (it == s.end() || !it->is_string()) return fallback;
+                    return it->get<std::string>();
+                };
+                f.key = strField("key", "");
                 // title（文档写法）与 label（旧写法）都认，最后回退到 key
-                if (s.contains("label") && s["label"].is_string()) {
-                    f.label = s.value("label", f.key);
-                } else if (s.contains("title") && s["title"].is_string()) {
-                    f.label = s.value("title", f.key);
-                } else {
-                    f.label = f.key;
-                }
-                f.type = s.value("type", "string");
-                f.default_value = s.contains("default") ? s.value("default", "") : s.value("default_value", "");
+                const std::string label = strField("label", "");
+                const std::string title = strField("title", "");
+                if (!label.empty()) f.label = label;
+                else if (!title.empty()) f.label = title;
+                else f.label = f.key;
+                f.type = strField("type", "string");
+                f.default_value = s.contains("default") ? strField("default", "")
+                                                        : strField("default_value", "");
                 if (!f.key.empty()) {
                     plugin->settings_.push_back(f);
                     // 如果持久化配置中尚未有此项且该字段具有默认值，写入默认配置
@@ -145,12 +211,12 @@ std::shared_ptr<JSPlugin> JSPlugin::loadFromDirectory(const std::string& dir_pat
         }
     }
 
-    // 2. 读取 main.js
+    // 2. 读取入口脚本（manifest.main，默认 main.js）
     std::string script;
     {
         std::ifstream ifs(main_js_path);
         if (!ifs.is_open()) {
-            if (out_err) *out_err = "无法打开 main.js: " + main_js_path;
+            if (out_err) *out_err = "无法打开 " + main_entry + ": " + main_js_path.string();
             return nullptr;
         }
         std::ostringstream ss;
@@ -158,11 +224,11 @@ std::shared_ptr<JSPlugin> JSPlugin::loadFromDirectory(const std::string& dir_pat
         script = ss.str();
     }
 
-    // 3. 创建 QuickJS 运行时沙箱并执行 main.js
+    // 3. 创建 QuickJS 运行时沙箱并执行入口脚本
     auto runtime = std::make_unique<JSRuntimeHost>(id);
     std::string js_err;
-    if (!runtime->evaluate(script, main_js_path, &js_err)) {
-        if (out_err) *out_err = "main.js 加载失败: " + js_err;
+    if (!runtime->evaluate(script, main_js_path_str, &js_err)) {
+        if (out_err) *out_err = main_entry + " 加载失败: " + js_err;
         brls::Logger::error("加载 JS 插件失败 {} ({}): {}", name, id, js_err);
         return nullptr;
     }

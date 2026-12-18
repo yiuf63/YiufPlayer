@@ -82,6 +82,20 @@ bool makeNoLibZip(const std::string& zip_path) {
     return std::system("python3 /tmp/muvik_test_zip/mk_nolib.py") == 0;
 }
 
+// 自定义入口（entry/main.js）的合法 JS 插件包：验证 ZIP 安装器不再
+// 只认根目录 main.js。
+bool makeCustomEntryZip(const std::string& zip_path) {
+    std::system("mkdir -p /tmp/muvik_test_zip");
+    std::string py =
+        "import zipfile\n"
+        "z = zipfile.ZipFile('" + zip_path + "', 'w')\n"
+        "z.writestr('manifest.json', '{\"id\":\"com.test.zip-custom\",\"name\":\"Zip 自定义入口\",\"main\":\"entry/main.js\"}')\n"
+        "z.writestr('entry/main.js', 'async function search(){return [];}\\n')\n"
+        "z.close()\n";
+    std::ofstream("/tmp/muvik_test_zip/mk_custom.py") << py;
+    return std::system("python3 /tmp/muvik_test_zip/mk_custom.py") == 0;
+}
+
 // 生成一个带路径穿越条目的恶意包
 bool makeSlipZip(const std::string& zip_path) {
     std::string py =
@@ -133,6 +147,8 @@ int main() {
     CHECK_TRUE(makeGoodZip("/tmp/good_plugin.zip"), "构造正常插件包");
     CHECK_TRUE(makeNoLibZip("/tmp/nolib.zip"), "构造无动态库的包");
     CHECK_TRUE(makeSlipZip("/tmp/slip.zip"), "构造路径穿越的恶意包");
+    CHECK_TRUE(makeCustomEntryZip("/tmp/custom_entry_plugin.zip"),
+               "构造自定义入口插件包");
 
     TEST_BEGIN("安装器 / 正常安装");
     auto good = PluginInstaller::installFromZip("/tmp/good_plugin.zip");
@@ -159,6 +175,18 @@ int main() {
     {
         auto wrongext = PluginInstaller::installFromZip("/tmp/good_plugin.zip.bak");
         CHECK_FALSE(wrongext.ok, "非 .zip 后缀被拒绝");
+    }
+
+    TEST_BEGIN("安装器 / 自定义入口 .js 插件包");
+    {
+        auto custom = PluginInstaller::installFromZip("/tmp/custom_entry_plugin.zip");
+        CHECK_TRUE(custom.ok, "manifest.main 指向子目录入口的包可安装");
+        if (custom.ok) {
+            CHECK_TRUE(fs::exists(custom.install_dir + "/entry/main.js"),
+                       "子目录入口脚本按相对路径解压");
+            CHECK_TRUE(PluginInstaller::uninstall(custom.install_dir),
+                       "自定义入口插件可卸载");
+        }
     }
 
     TEST_BEGIN("安装器 / 重复安装");
@@ -227,6 +255,7 @@ int main() {
 
     TEST_END();
     std::system("rm -rf /tmp/muvik_test_zip /tmp/good_plugin.zip "
-                "/tmp/nolib.zip /tmp/slip.zip /tmp/muvik_test_installer");
+                "/tmp/nolib.zip /tmp/slip.zip /tmp/custom_entry_plugin.zip "
+                "/tmp/muvik_test_installer");
     return TEST_SUMMARY();
 }

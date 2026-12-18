@@ -22,7 +22,7 @@ Yiuf Player 提供了基于 **QuickJS** 的轻量级 JavaScript 插件沙盒系�
 ```text
 my_awesome_plugin/
 ├── manifest.json   # 插件元数据清单与配置声明
-└── main.js          # 插件核心业务逻辑入口
+└── main.js          # 插件核心业务逻辑入口（可由 manifest.main 指定其他相对路径）
 ```
 
 ---
@@ -67,7 +67,7 @@ my_awesome_plugin/
   * `"scraper"`: 刮削器插件（提供在线影视信息与海报拉取）；
   * `"video_source"`: 视频源插件（提供目录树浏览与视频流播放）；
   * `"media_stream"` / `"storage"` / `"search"`: 上面两种的高级写法（旧版插件用）。
-* `main` (string, 可选): 入口 JS 文件，默认为 `"main.js"`。
+* `main` (string, 可选): 入口 JS 文件，默认为 `"main.js"`。必须是插件目录内的相对路径，不能是绝对路径或包含 `..`。
 * `configSchema` (array, 可选): 声明插件的自定义设置项，会在「设置 → 插件管理」中自动生成可视化配置界面。
 
 > **两套名字都支持，随便用哪套**
@@ -83,6 +83,12 @@ my_awesome_plugin/
 > 另外 `capabilities` 可以整段省略：宿主会通过 `hasFunction()` 自动探测
 > （实现 `listDirectory`/`resolvePlayUrl` → storage，`search`/`loadLinks` → media_stream，
 > `scrapeSearch`/`scrapeDetail` → scraper）。
+>
+> **校验与失败行为**：`manifest.json` 顶层必须是 JSON 对象，`id` / `name` 必填且为字符串；
+> `version` / `author` / `description` / `main` 若给出也必须是字符串。校验失败或入口脚本有
+> 语法错误时，该插件会被跳过并在日志中给出具体原因，不会中断其他插件的加载。
+> 现成示例见 `examples/demo_js_plugin/`、`examples/tmdb_scraper_plugin/`（刮削器）与
+> `examples/webdav_plugin/`（C ABI 视频源）。
 
 ---
 
@@ -255,10 +261,17 @@ console.error("错误记录:", err);
 * **macOS**: `~/.config/yiufplayer/plugins/<插件名>/`
 
 ### 2. 打包分发
-插件开发完成后，将 `manifest.json` 与 `main.js` 打包为标准 ZIP 文件（注意：`manifest.json` 必须位于 ZIP 包根目录）：
+插件开发完成后，将 `manifest.json`、入口脚本（默认 `main.js`）以及它们引用的其他文件一起打包为标准 ZIP 文件（注意：`manifest.json` 必须位于 ZIP 包根目录）：
 ```bash
 zip -r my-scraper-v1.0.0.zip manifest.json main.js
 ```
+如果 `manifest.json` 的 `main` 指向自定义入口（例如 `entry/main.js`），把该文件按相对路径一并打包：
+
+```bash
+zip -r my-plugin-v1.0.0.zip manifest.json entry/main.js
+```
+
+ZIP 安装器会接受任意 `.js` 入口文件，但安装后加载仍按上述 manifest 校验规则执行。
 
 ### 3. 用户安装方式
 用户打开 Yiuf Player -> **设置** -> **插件管理** -> **从 ZIP 包安装插件**，选中制作好的 `.zip` 文件即可一键安装并启用。

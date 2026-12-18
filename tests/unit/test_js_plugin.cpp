@@ -356,6 +356,89 @@ int main() {
     }
     fs::remove_all(dl_dir);
 
+    // ── manifest 校验 / 自定义入口 / 坏插件优雅失败 ──────────────
+    //
+    // 之前的实现把入口路径写死为 main.js（尽管文档写了 `main` 可选），
+    // 并且 `meta.value("id", "")` 遇到类型错误的字段会抛 nlohmann
+    // type_error；异常穿出 loadAll 会把整个插件扫描/启动过程打断。
+    // 这里逐条验证错误可读、插件被跳过而不崩溃。
+    TEST_BEGIN("JSPlugin / manifest 校验与自定义入口");
+    {
+        std::string vdir = "/tmp/test_deckplayer_manifest_validate";
+        fs::remove_all(vdir);
+        fs::create_directories(vdir + "/custom");
+
+        // 自定义 main 入口
+        std::ofstream(vdir + "/manifest.json") << R"({
+            "id": "com.test.custom-main",
+            "name": "自定义入口插件",
+            "version": "1.0.0",
+            "main": "custom/entry.js",
+            "capabilities": ["storage"]
+        })";
+        std::ofstream(vdir + "/custom/entry.js") << R"JS(
+            async function listDirectory(path) {
+                return { directories: [], files: [{ name: "x.mp4", path: "/x.mp4", type: "video" }] };
+            }
+        )JS";
+        std::string e;
+        auto custom = JSPlugin::loadFromDirectory(vdir, &e);
+        CHECK_TRUE(custom != nullptr, "manifest.main 指定自定义入口可加载");
+        if (custom) {
+            std::vector<MediaItem> items;
+            CHECK_TRUE(custom->listDirectory("/", items), "自定义入口导出的函数可用");
+            CHECK_EQ(items.size(), (size_t)1, "自定义入口返回的数据生效");
+        }
+        fs::remove_all(vdir);
+
+        auto expectReject = [](const std::string& tag, const std::string& manifest,
+                               const std::string& script_name, const std::string& script,
+                               const std::string& err_substr, const std::string& what) {
+            std::string d = "/tmp/test_deckplayer_bad_manifest_" + tag;
+            fs::remove_all(d);
+            fs::create_directories(d);
+            std::ofstream(d + "/manifest.json") << manifest;
+            if (!script_name.empty()) {
+                std::ofstream(d + "/" + script_name) << script;
+            }
+            std::string err;
+            auto p = JSPlugin::loadFromDirectory(d, &err);
+            CHECK_TRUE(p == nullptr, (what + "（被拒绝）").c_str());
+            CHECK_TRUE(err.find(err_substr) != std::string::npos,
+                       (what + "（错误信息可读：" + err_substr + "）").c_str());
+            fs::remove_all(d);
+        };
+
+        expectReject("id_type",
+            R"({"id": 123, "name": "坏 id"})", "main.js",
+            "function search(){return [];}",
+            "类型错误", "manifest.id 不是字符串");
+        expectReject("name_missing",
+            R"({"id": "com.test.no-name"})", "main.js",
+            "function search(){return [];}",
+            "id 或 name", "缺少 name");
+        expectReject("main_missing_file",
+            R"({"id": "com.test.missing-main", "name": "缺入口", "main": "nope.js"})",
+            "main.js", "function search(){return [];}",
+            "nope.js", "main 指向不存在的文件");
+        expectReject("main_escape",
+            R"({"id": "com.test.escape", "name": "越界入口", "main": "../outside.js"})",
+            "main.js", "function search(){return [];}",
+            "相对路径", "main 指向插件目录之外");
+        expectReject("main_absolute",
+            R"({"id": "com.test.abs", "name": "绝对入口", "main": "/etc/passwd"})",
+            "main.js", "function search(){return [];}",
+            "相对路径", "main 为绝对路径");
+        expectReject("not_object",
+            R"([1, 2, 3])", "main.js",
+            "function search(){return [];}",
+            "JSON 对象", "manifest 顶层不是对象");
+        expectReject("syntax_error",
+            R"({"id": "com.test.badjs", "name": "坏脚本"})", "main.js",
+            "function broken( {",
+            "main.js 加载失败", "入口脚本语法错误");
+    }
+
     TEST_END();
     return TEST_SUMMARY();
 }
