@@ -100,7 +100,7 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 **本项目状态：✅ 已生成** —— `docs/store-assets/trailer/yiufplayer-trailer.mp4`
 
     分辨率  1920×1080      帧率  30 fps
-    码率    5260 Kbps      编码  H.264 + AAC
+    码率    5401 Kbps      编码  H.264 + AAC
     时长    31.6 秒        容器  .mp4（16:9）
 
 由 `scripts/gen_store_trailer.py` **程序化生成**：把 12 张 1920×1080
@@ -208,7 +208,7 @@ Valve 的定义：
 | :--- | :--- | :--- |
 | 通过 Steam 启动跑满 5 分钟 | ❌ 未做 | 需要先上传 depot，再实测 |
 | 至少 5 张宽屏截图 | ✅ 已准备（12 张，均 1920×1080） | 其中 5 张已指定归类为 gameplay，见 [`store-assets/README.md`](store-assets/README.md)。**仍需在 Steamworks 后台逐张设置类别标签** —— 那是后台操作，图片本身已就绪 |
-| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5260 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
+| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5401 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
 | 商店宣传图（含 logo） | ✅ 8 张 capsule + **12 张截图**（截图均 1920×1080，其中 5 张标注为 gameplay） | 见 `docs/store-assets/` |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |

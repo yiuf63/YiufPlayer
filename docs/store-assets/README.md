@@ -13,7 +13,7 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 | 文件 | `trailer/yiufplayer-trailer.mp4` | `.mp4`/`.mov`/`.wmv` |
 | 分辨率 | 1920×1080 | 最高 1920×1080 |
 | 帧率 | 30 fps | 30/29.97 或 60/59.94 |
-| 码率 | 5260 Kbps | 5,000+ Kbps |
+| 码率 | 5401 Kbps | 5,000+ Kbps |
 | 编码 | H.264 + AAC | 首选 |
 | 时长 | 31.6 秒 | — |
 
