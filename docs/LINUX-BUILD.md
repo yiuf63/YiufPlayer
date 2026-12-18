@@ -182,6 +182,20 @@ sudo steamos-readonly enable
 distrobox create -n deckdev -i archlinux:latest && distrobox enter deckdev
 ```
 
+## 容器构建（2026-12-19，视觉改版后）
+
+用 `Dockerfile.linux`（linux/amd64，Colima 容器内 qemu 仿真）重新编译：
+
+```
+./scripts/build-linux.sh → build-linux/yiufplayer 8,103,144 字节 ELF x86-64
+项目源码告警 0（外部 borealis/fmt 头文件仍由 SYSTEM include 隔离）
+ldd -r 未定义符号 0
+最高 glibc 符号 GLIBC_2.35，依赖 libavformat/libavcodec/libavutil/libswscale 59/59/57/6
+```
+
+Steam Deck 实机此时离线（`192.168.31.49` ARP incomplete，SSH 不可达），
+本次未再部署到 Deck；下方 2026-12-19 实机记录是改版前一次构建的验证。
+
 ## Steam Deck 上验证（2026-12-19，实机）
 
 环境：Steam Deck LCD（`steamdeck`，SteamOS holo，Linux 7.2.15-valve1，x86_64，
