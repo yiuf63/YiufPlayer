@@ -360,7 +360,7 @@ void PlayerActivity::showPlaylistDialog() {
         // 不再拼接「序号. 」，因为文件名本身常带 01./02. 前缀，
         // 拼出来会变成「2. 02. Blade Runner 2049.mp4」。顺序由列表位置表达，
         // 当前项另有「播放中」badge。
-        auto* cell = new MediaCell(ui::Icon::Video, item.name, detail);
+        auto* cell = new MediaCell(ui::Icon::Video, item.prettyDisplayTitle(), detail);
         cell->setHeight(64.0f);
         cell->setBadge(is_current ? i18n::tr("player.playing", "播放中") : "");
 
@@ -424,7 +424,11 @@ void PlayerActivity::playCurrentIndex() {
     }
 
     player_view_->setStreamHeaders(stream_headers_);
-    player_view_->openFile(item.path, item.name, resume_pos, item.matched_subtitles);
+    // 标题栏显示 prettified 名称（去掉扩展名与发布组尾巴），与卡片一致；
+    // 日志里的「打开文件 <path>」仍走 path，不受影响。
+    const std::string shown_title = item.prettyDisplayTitle();
+    player_view_->openFile(item.path, shown_title.empty() ? item.name : shown_title,
+                           resume_pos, item.matched_subtitles);
 }
 
 } // namespace muvik

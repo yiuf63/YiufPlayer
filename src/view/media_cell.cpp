@@ -74,25 +74,26 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     const float card_w = width - 28.0f;
     const float card_h = height - 12.0f;
 
-    // 选中态背景：提亮并融入适量主题色，形成清晰可辨的选中光晕。
-    // 用 fa 插值——未选中时是纯 surface，选中时混入 16% 强调色。
-    ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::md,
-                      fa > 0.0f ? ui::mix(pal.surface, ui::mix(pal.surfaceRaised, pal.accent, 0.16f), fa)
-                                : pal.surface);
+    // 选中态背景：提亮一档并融入 8% 主题色。旧版混 16% 强调色在深色底上
+    // 偏蓝发灰，选中行像一块「被染色的塑料」；新视觉靠表面明度 + 描边 +
+    // 左侧短条表达焦点，强调色只做点到为止的着色。
+    const ui::Palette& p = pal;
+    const NVGcolor idle_fill = ui::mix(p.surface, p.bg, 0.22f);
+    const NVGcolor focus_fill = ui::mix(p.surfaceRaised, p.accent, 0.045f);
+    ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
+                      ui::mix(idle_fill, focus_fill, fa));
 
-    // 描边常驻（未选中淡、选中被光晕盖住），这样过渡中不会出现「边框消失」
-    ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::md,
-                        ui::rgba(pal.outline, 0.75f * (1.0f - fa)), 1.0f);
+    // 细描边：未选中低对比界线，选中被强调色覆盖。
+    ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
+                        ui::rgba(p.outline, 0.55f * (1.0f - fa)), 1.0f);
 
     if (fa > 0.01f) {
-        // 选中态多层氛围光晕：柔光漫射 + 内层实线描边，电视/掌机距离下极为醒目。
-        // 光晕强度随 fa 渐入 —— 直接按 1.0 画会在过渡开头闪一下。
-        ui::drawFocusGlow(vg, card_x, card_y, card_w, card_h, ui::radius::md,
-                          ui::rgba(pal.accent, fa));
-        // 选中态左侧短竖条：锚定视觉焦点。高度和透明度都跟着 fa 长出来。
-        const float bar_h = 32.0f * fa;
-        ui::fillRoundRect(vg, card_x + 5.0f, y + height * 0.5f - bar_h * 0.5f,
-                          4.5f, bar_h, 2.25f, ui::rgba(pal.accent, fa));
+        ui::drawFocusGlow(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
+                          ui::rgba(p.accent, fa * 0.9f));
+        // 选中态左侧短竖条：锚定视觉焦点。
+        const float bar_h = 26.0f * fa;
+        ui::fillRoundRect(vg, card_x + 4.0f, y + height * 0.5f - bar_h * 0.5f,
+                          3.0f, bar_h, 1.5f, ui::rgba(p.accent, fa));
     }
 
     // 左侧：16:9 缩略图或类型图标块。
@@ -100,29 +101,31 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     // 不用百分比 —— 列表在窄窗口下会让缩略图缩到认不出的尺寸。
     float content_x = 0.0f;
     if (has_thumb_) {
-        const float tw = 96.0f;
+        // 16:9 真实帧（或占位）：112×63 比旧 96×54 更易辨认，同时仍放得下
+        // 76 行高里的两级文字。
+        const float tw = 112.0f;
         const float th = tw * 9.0f / 16.0f;
-        const float tx = card_x + 18.0f;
+        const float tx = card_x + 14.0f;
         const float ty = y + height * 0.5f - th * 0.5f;
         ui::drawScene(vg, tx, ty, tw, th, 8.0f, 8.0f, 8.0f, 8.0f, thumb_);
         if (fa > 0.01f) {
-            ui::strokeRoundRect(vg, tx, ty, tw, th, 8.0f, ui::rgba(pal.accent, fa), 2.0f);
+            ui::strokeRoundRect(vg, tx, ty, tw, th, 8.0f, ui::rgba(pal.accent, fa), 1.8f);
         }
-        content_x = tx + tw + 14.0f;
+        content_x = tx + tw + 16.0f;
     } else {
-        // 类型图标块：随行高自适应（对话框里的行更矮，图标也要跟着收）
-        const float tile = std::clamp(height - 24.0f, 32.0f, 46.0f);
-        const float tile_x = card_x + 22.0f;
+        // 类型图标块：随行高自适应（对话框里的行更矮，图标也要跟着收）。
+        // 用「圆角方形 + 极淡表面」而不是彩色块：设置/文件页一屏十几行，
+        // 每行一块彩色方块会变成糖果盒。
+        const float tile = std::clamp(height - 26.0f, 30.0f, 42.0f);
+        const float tile_x = card_x + 16.0f;
         const float tile_y = y + height * 0.5f - tile * 0.5f;
-        ui::fillRoundRect(vg, tile_x, tile_y, tile, tile, 13.0f,
-                          ui::mix(ui::rgba(pal.surfaceSunken, 0.55f),
-                                  ui::rgba(pal.accent, 0.22f), fa));
-        // 图标只在选中时用强调色。以前整列都是橙色，一屏十几个橙色图标，
-        // 焦点反而看不出来 —— 强调色必须稀缺才有意义。
-        ui::drawIcon(vg, icon_, tile_x + tile * 0.5f, tile_y + tile * 0.5f, tile * 0.5f,
-                     ui::mix(ui::rgba(pal.textDim, 0.85f), pal.accent, fa),
-                     1.9f + 0.3f * fa);
-        content_x = tile_x + tile + 16.0f;
+        ui::fillRoundRect(vg, tile_x, tile_y, tile, tile, 10.0f,
+                          ui::mix(ui::rgba(p.surfaceRaised, 0.95f),
+                                  ui::rgba(p.accentSoft.r > 0 ? p.accent : p.accent, 0.16f), fa));
+        ui::drawIcon(vg, icon_, tile_x + tile * 0.5f, tile_y + tile * 0.5f, tile * 0.48f,
+                     ui::mix(ui::rgba(p.textDim, 0.86f), p.accent, fa),
+                     1.8f + 0.2f * fa);
+        content_x = tile_x + tile + 14.0f;
     }
 
     // 勾选框：放在最右，比角标更靠外。
@@ -155,15 +158,15 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     }
 
     // 右侧：元信息 + 指示箭头
-    const float right = card_x + card_w - 18.0f;
+    const float right = card_x + card_w - 16.0f;
     float badge_right = right - (chevron_ ? 22.0f : 0.0f)
                         - (check_state_ >= 0 ? check_w : 0.0f);
     const float badge_w = badge_.empty()
                               ? 0.0f
                               : ui::textWidth(vg, ui::font::detail(), badge_);
     if (!badge_.empty()) {
-        ui::text(vg, badge_right, y + height * 0.5f, ui::font::detail(),
-                 ui::mix(pal.textMute, pal.accent, fa),
+        ui::text(vg, badge_right, y + height * 0.5f, ui::font::caption(),
+                 ui::mix(pal.textMute, pal.textDim, fa * 0.6f),
                  NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, badge_);
     }
     if (chevron_) {
@@ -185,13 +188,13 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
 
     if (!title_.empty()) {
         ui::textClipped(vg, text_x, title_y,
-                        ui::font::body(), ui::mix(pal.text, ui::hex(0xFFFFFF), fa),
+                        ui::font::body(), pal.text,
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
                         title_, text_max, ui::Weight::Strong);
     }
     if (has_subtitle) {
-        ui::textClipped(vg, text_x, y + height * 0.5f + (has_progress ? 12.0f : 14.0f),
-                        ui::font::caption(), ui::mix(pal.textDim, pal.text, fa),
+        ui::textClipped(vg, text_x, y + height * 0.5f + (has_progress ? 12.0f : 15.0f),
+                        ui::font::caption(), ui::rgba(pal.textDim, 0.86f),
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, text_max);
     }
 

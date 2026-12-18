@@ -17,7 +17,6 @@ namespace {
 constexpr float INSET_X = 8.0f;
 constexpr float INSET_TOP = 2.0f;
 constexpr float INSET_BOTTOM = 8.0f;
-constexpr float CAPTION_H = 52.0f;
 
 } // namespace
 
@@ -42,59 +41,87 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
 
     const auto& pal = ui::palette();
     const bool focused = this->isFocused();
-    const float r = ui::radius::md;
+    const float r = ui::radius::lg;
 
     const float cx = x + INSET_X;
     const float cy = y + INSET_TOP;
     const float cw = width - INSET_X * 2.0f;
     const float ch = height - INSET_TOP - INSET_BOTTOM;
-    const float thumbH = ch - CAPTION_H;
 
+    // 整张缩略图铺满卡片，片名/副标题压在底部 scrim 上（Apple TV / Infuse
+    // 的流媒体卡片语言）。旧版「图在上 + 52px 独立文字栏」会把 16:9 画面
+    // 压成 16:11，且一屏两套排版（卡片有栏、目录卡叠印）显得拼装。
     ui::fillRoundRect(vg, cx, cy, cw, ch, r,
-                      focused ? ui::mix(pal.surfaceRaised, pal.accent, 0.16f) : pal.surface);
+                      focused ? ui::mix(pal.surfaceRaised, pal.accent, 0.10f) : pal.surface);
 
-    ui::drawScene(vg, cx, cy, cw, thumbH, r, r, 0.0f, 0.0f, sceneSpecFor(item_));
+    ui::drawScene(vg, cx, cy, cw, ch, r, r, r, r, sceneSpecFor(item_));
 
-    // 缩略图下缘压一条暗渐变，避免浅色画面把标题区「顶」上去
-    NVGpaint fade = nvgLinearGradient(vg, cx, cy + thumbH - 44.0f, cx, cy + thumbH,
-                                      ui::rgba(ui::hex(0x000000), 0.0f),
-                                      ui::rgba(ui::hex(0x000000), 0.45f));
-    nvgBeginPath(vg);
-    nvgRect(vg, cx, cy + thumbH - 44.0f, cw, 44.0f);
-    nvgFillPaint(vg, fade);
-    nvgFill(vg);
+    // 底部压暗：从 55% 高度起渐变到 92% 黑，保证任何画面上的白字都可读
+    {
+        const float scrim_h = ch * 0.58f;
+        NVGpaint fade = nvgLinearGradient(vg, cx, cy + ch - scrim_h, cx, cy + ch,
+                                          ui::rgba(ui::hex(0x000000), 0.0f),
+                                          ui::rgba(ui::hex(0x05080D), 0.92f));
+        nvgBeginPath(vg);
+        nvgRoundedRectVarying(vg, cx, cy + ch - scrim_h, cw, scrim_h,
+                              r, r, r, 0.0f);
+        nvgFillPaint(vg, fade);
+        nvgFill(vg);
+    }
 
-    // 续播进度：贴在缩略图底边，比列表里的进度条更短更细
+    // 顶部轻压暗：让右上角徽标在亮画面上也有底
+    {
+        const float top_h = 44.0f;
+        NVGpaint top = nvgLinearGradient(vg, cx, cy, cx, cy + top_h,
+                                         ui::rgba(ui::hex(0x000000), 0.36f),
+                                         ui::rgba(ui::hex(0x000000), 0.0f));
+        nvgBeginPath(vg);
+        nvgRoundedRectVarying(vg, cx, cy, cw, top_h, r, r, 0.0f, 0.0f);
+        nvgFillPaint(vg, top);
+        nvgFill(vg);
+    }
+
+    // 续播进度：贴缩略图底边
     if (progress_ >= 0.0f) {
         const float ph = 3.0f;
-        ui::fillRoundRect(vg, cx, cy + thumbH - ph, cw, ph, 1.5f,
+        ui::fillRoundRect(vg, cx, cy + ch - ph, cw, ph, 0.0f,
                           ui::rgba(ui::hex(0xFFFFFF), 0.22f));
         const float w = std::max(2.0f, cw * std::min(1.0f, progress_));
-        ui::fillRoundRect(vg, cx, cy + thumbH - ph, w, ph, 1.5f, pal.accent);
+        ui::fillRoundRect(vg, cx, cy + ch - ph, w, ph, 0.0f, pal.accent);
     }
 
     // 右上角短标签
     if (!badge_.empty() && cw > 90.0f) {
-        const float bw = ui::textWidth(vg, ui::font::caption(), badge_) + 14.0f;
-        const float bx = cx + cw - 7.0f - bw;
-        const float by = cy + 7.0f;
-        ui::fillRoundRect(vg, bx, by, bw, 21.0f, 6.0f, ui::hex(0x000000, 0.68f));
-        ui::text(vg, bx + bw * 0.5f, by + 10.5f, ui::font::caption(), pal.text,
-                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge_);
+        const float bw = ui::textWidth(vg, ui::font::caption(), badge_) + 16.0f;
+        const float bx = cx + cw - 10.0f - bw;
+        const float by = cy + 10.0f;
+        ui::fillRoundRect(vg, bx, by, bw, 22.0f, 11.0f, ui::hex(0x000000, 0.62f));
+        ui::strokeRoundRect(vg, bx, by, bw, 22.0f, 11.0f,
+                            ui::rgba(pal.text, 0.16f), 1.0f);
+        ui::text(vg, bx + bw * 0.5f, by + 11.0f, ui::font::caption(), pal.text,
+                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge_, ui::Weight::Strong);
     }
 
-    const float tx = cx + 12.0f;
-    const float maxW = cw - 24.0f;
-    ui::textClipped(vg, tx, cy + thumbH + 20.0f, ui::font::body(), focused ? ui::hex(0xFFFFFF) : pal.text,
+    // 叠印文字：主标题 + 副标题（副标题空则主标题独占底边）
+    const float tx = cx + 14.0f;
+    const float maxW = cw - 28.0f;
+    const bool has_sub = !subtitle_.empty();
+    const float title_y = cy + ch - (has_sub ? 38.0f : 22.0f);
+    const float sub_y = cy + ch - 17.0f;
+
+    ui::textClipped(vg, tx, title_y, ui::font::body(), ui::hex(0xFFFFFF),
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, maxW,
                     ui::Weight::Strong);
-    ui::textClipped(vg, tx, cy + thumbH + 39.0f, ui::font::caption(), focused ? pal.text : pal.textMute,
-                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, maxW);
+    if (has_sub) {
+        ui::textClipped(vg, tx, sub_y, ui::font::caption(),
+                        ui::rgba(ui::hex(0xE6ECF2), 0.82f),
+                        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, maxW);
+    }
 
     if (focused) {
-        ui::drawFocusGlow(vg, cx, cy, cw, ch, r, pal.accent);
+        ui::drawFocusGlow(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.9f));
     } else {
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.75f), 1.0f);
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.55f), 1.0f);
     }
 }
 

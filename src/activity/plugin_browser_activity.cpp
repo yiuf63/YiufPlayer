@@ -40,7 +40,8 @@ brls::View* PluginBrowserActivity::createContentView() {
 
     scroller_ = new brls::ScrollingFrame();
     scroller_->setGrow(1.0f);
-    scroller_->setMarginRight(28.0f);
+    scroller_->setMarginRight(48.0f);
+    scroller_->setMarginLeft(48.0f);
     styleScrollingFrame(scroller_);
     scroller_->setContentView(list_);
 

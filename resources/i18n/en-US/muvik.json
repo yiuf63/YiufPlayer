@@ -522,7 +522,9 @@
     "has_sub": " · Subtitles",
     "watched_prefix": "Watched ",
     "continue_suffix": " · Resume",
-    "resolving": "Resolving episode playback link…"
+    "resolving": "Resolving episode playback link…",
+    "episodes_title": "Episodes",
+    "ep_prefix": "Episode "
   },
   "nav": {
     "prev_tab": "Previous",

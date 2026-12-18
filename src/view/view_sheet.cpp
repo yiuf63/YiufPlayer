@@ -110,7 +110,9 @@ ViewSheet::ViewSheet(std::function<void()> on_change, std::function<void()> on_c
     // 不注册即可让事件冒泡到宿主 FileBrowserActivity 的 L1/R1 处理，
     // 行为与浮层关闭时一致。
 
-    panel_ = new CardBox(ui::radius::lg, pal.surfaceRaised);
+    // 面板：raised 表面 + 18 圆角 + 1px 描边（自绘在 draw 里，见下），
+    // 外圈再压一层极淡的黑色阴影把浮层从遮罩里托起来。
+    panel_ = new CardBox(ui::radius::lg + 6.0f, pal.surfaceRaised);
     panel_->setAxis(brls::Axis::COLUMN);
     panel_->setWidth(PANEL_W);
     panel_->setMarginBottom(PANEL_BOTTOM);

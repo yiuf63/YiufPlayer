@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <string>
 #include <vector>
 #include <string>
@@ -77,6 +79,98 @@ struct MediaItem {
             return name.substr(0, dot);
         }
         return name;
+    }
+
+    // 更「好看」的展示名：有刮削标题直接用；否则在 displayTitle() 的
+    // 基础上把 release 文件名里的分隔符和技术标记去掉（例如
+    // `Harbor.S01E02.1080p.WEB-DL.mkv` → `Harbor`、`sample1` 保持原样、
+    // `S.W.A.T.` 保持缩写原貌）。**不改 displayTitle()** —— 排序/搜索与
+    // 单测都以它为契约；这里只负责「卡片/标题栏上读起来像片名」。
+    //
+    // 规则保守，避免误伤：
+    //   · 至少有 2 个分隔符（. _ -）或 1 个技术标记才改写；
+    //   · 去掉 SxxExx / 年份 / 分辨率 / 编码等尾巴；
+    //   · 结果为空或只剩 1 个字符时退回 displayTitle()。
+    std::string prettyDisplayTitle() const {
+        if (!display_title.empty()) return display_title;
+        const std::string base = displayTitle();
+        // 纯英文/数字/中文混合都处理；CJK 名字里很少用点作分隔，
+        // 命中时也按分隔符替换成空格（「流浪地球.2019」→「流浪地球」）。
+        static const char* const kTailMarkers[] = {
+            "blu-ray", "bluray", "web-dl", "webdl", "webrip", "brrip",
+            "bdrip", "dvdrip", "hdtv", "remux", "2160p", "1080p", "720p",
+            "480p", "x264", "x265", "h264", "h265", "hevc", "avc", "aac",
+            "ac3", "dts", "10bit", "hdr", "proper", "repack",
+        };
+        std::string lower = base;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+        // 1) 去掉 SxxExx / 第N集 / 1x02 这类集号片段（它属于剧集页，不该出现在片名）
+        std::string work = base;
+        // 找第一个季集标记
+        for (size_t i = 0; i + 4 < lower.size(); ++i) {
+            if (lower[i] == 's' && std::isdigit((unsigned char)lower[i + 1])) {
+                size_t j = i + 1;
+                while (j < lower.size() && std::isdigit((unsigned char)lower[j])) ++j;
+                if (j + 1 < lower.size() && lower[j] == 'e' &&
+                    std::isdigit((unsigned char)lower[j + 1])) {
+                    work = base.substr(0, i);
+                    break;
+                }
+            }
+        }
+        // 2) 技术标记截断 / 年份截断（2018 这种独立 4 位数字）
+        std::string wl = work;
+        std::transform(wl.begin(), wl.end(), wl.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        size_t cut = work.size();
+        for (const char* m : kTailMarkers) {
+            const size_t p = wl.find(m);
+            if (p != std::string::npos && p < cut) cut = p;
+        }
+        for (size_t i = 0; i + 4 <= wl.size(); ++i) {
+            if (std::isdigit((unsigned char)wl[i]) &&
+                (i == 0 || !std::isdigit((unsigned char)wl[i - 1])) &&
+                (i + 4 == wl.size() || !std::isdigit((unsigned char)wl[i + 4]))) {
+                int y = 0;
+                try { y = std::stoi(wl.substr(i, 4)); } catch (...) { y = 0; }
+                if (y >= 1900 && y <= 2100 && (i == 0 || !std::isalpha((unsigned char)wl[i - 1]))) {
+                    cut = std::min(cut, i);
+                    break;
+                }
+            }
+        }
+        work = work.substr(0, cut);
+
+        // 3) 分隔符 → 空格、压缩空白、去首尾
+        std::string out;
+        out.reserve(work.size());
+        bool prev_space = true;
+        for (char c : work) {
+            if (c == '.' || c == '_' || c == '-' || c == '[' || c == ']' ||
+                c == '(' || c == ')' || c == '{' || c == '}') {
+                c = ' ';
+            }
+            if (c == ' ') {
+                if (!prev_space) out.push_back(' ');
+                prev_space = true;
+            } else {
+                out.push_back(c);
+                prev_space = false;
+            }
+        }
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+
+        // 保守回退：没有发生任何「清洗」时保持原文（避免把 S.W.A.T.、
+        // 普通带空格文件名之类的正常名字改坏）。
+        const bool had_sep = base.find('.') != std::string::npos ||
+                             base.find('_') != std::string::npos ||
+                             base.find('[') != std::string::npos;
+        const bool changed = (work != base) || had_sep;
+        if (!changed || out.empty() || out.size() <= 1) return base;
+        return out;
     }
 
     bool is_directory() const { return type == MediaType::Directory; }

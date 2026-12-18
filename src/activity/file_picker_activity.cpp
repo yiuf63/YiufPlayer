@@ -20,7 +20,7 @@ namespace muvik {
 
 namespace {
 
-constexpr float kContentSafeMargin = 28.0f;
+constexpr float kContentSafeMargin = 48.0f;
 
 // **不能做成全局变量。**
 //
@@ -97,6 +97,7 @@ brls::View* FilePickerActivity::createContentView() {
     scroller_ = new brls::ScrollingFrame();
     scroller_->setGrow(1.0f);
     scroller_->setMarginRight(kContentSafeMargin);
+    scroller_->setMarginLeft(kContentSafeMargin);
     styleScrollingFrame(scroller_);
     scroller_->setContentView(list_);
 

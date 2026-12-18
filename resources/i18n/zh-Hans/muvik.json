@@ -522,7 +522,9 @@
     "has_sub": " · 含字幕",
     "watched_prefix": "看到 ",
     "continue_suffix": " · 续播",
-    "resolving": "正在解析剧集播放直链…"
+    "resolving": "正在解析剧集播放直链…",
+    "episodes_title": "选集",
+    "ep_prefix": "第 "
   },
   "nav": {
     "prev_tab": "上一页",

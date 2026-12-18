@@ -79,6 +79,12 @@ namespace muvik {
 //   几何全部从「视口高度」推导，因此 16:10 / 16:9 / 4:3 都同一套比例。
 // ─────────────────────────────────────────────────────────────
 namespace osd {
+// OSD 永远叠在视频画面上，使用固定暗色 + 天蓝强调色（不跟随浅色主题）。
+// accent 与 ui::palette() 深色主题的 accent（#6FC7FF）一致；旧值是更饱和的
+// #1A9FFF（26,159,255），在 4.5px 细进度条与玻璃按钮上偏「机顶盒蓝」。
+// 用宏保留原来的 nvgRGBA(r,g,b,a) 调用形态，避免逐个调用点改错。
+#define OSD_ACCENT(r, g, b, a) nvgRGBA(111, 199, 255, (a))
+#define OSD_ACCENT_SOFT(r, g, b, a) nvgRGBA(150, 216, 255, (a))
 // 字号（与 ui::font 分级对齐）
 constexpr float FONT_TITLE    = 20.0f;  // 片名
 constexpr float FONT_TIME     = 14.0f;  // 时间
@@ -1015,11 +1021,11 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
 
         // 半透明暗色毛玻璃底色：由原先 236（92.5% 不透明）改为 130（51% 半透明），通透不挡画面
         ui::fillRoundRect(vg, box_x, box_y, box_w, box_h, 16.0f,
-                          nvgRGBA(16, 20, 26, (int)(130 * fade)));
+                          nvgRGBA(11, 14, 19, (int)(176 * fade)));
         ui::strokeRoundRect(vg, box_x, box_y, box_w, box_h, 16.0f,
-                            nvgRGBA(255, 255, 255, (int)(38 * fade)), 1.2f);
+                            nvgRGBA(255, 255, 255, (int)(34 * fade)), 1.0f);
         ui::drawIcon(vg, hudIconFor(hud_icon_), box_x + 30.0f, mid_y, osd::FONT_HUD_ICON,
-                     nvgRGBA(26, 159, 255, (int)(255 * fade)));
+                     nvgRGBA(111, 199, 255, (int)(255 * fade)));
         ui::text(vg, box_x + 54.0f, mid_y, osd::FONT_HUD,
                  nvgRGBA(255, 255, 255, (int)(255 * fade)),
                  NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
@@ -1033,7 +1039,7 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
                               nvgRGBA(255, 255, 255, (int)(42 * fade)));
             ui::fillRoundRect(vg, bar_x, bar_y,
                               bar_w * std::clamp(hud_progress_, 0.0f, 1.0f), 4.0f, 2.0f,
-                              nvgRGBA(26, 159, 255, (int)(255 * fade)));
+                              nvgRGBA(111, 199, 255, (int)(255 * fade)));
         }
     }
 
@@ -1048,11 +1054,11 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
         const float px = x + (width - pw) * 0.5f;
         const float py = y + 18.0f;
         ui::fillRoundRect(vg, px, py, pw, 44.0f, 22.0f,
-                          nvgRGBA(18, 20, 24, (int)(226 * fade)));
+                          nvgRGBA(11, 14, 19, (int)(226 * fade)));
         ui::strokeRoundRect(vg, px, py, pw, 44.0f, 22.0f,
                             nvgRGBA(255, 255, 255, (int)(26 * fade)));
         ui::drawIcon(vg, ui::Icon::Unlock, px + 30.0f, py + 22.0f, 18.0f,
-                     nvgRGBA(26, 159, 255, (int)(255 * fade)));
+                     nvgRGBA(111, 199, 255, (int)(255 * fade)));
         ui::text(vg, px + 50.0f, py + 22.5f, 14.0f,
                  nvgRGBA(255, 255, 255, (int)(240 * fade)),
                  NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, label);
@@ -1185,14 +1191,14 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
 
         ui::fillRoundRect(vg, bar_x, track_top, std::max(active_w, track_h),
                           track_h, track_h * 0.5f,
-                          nvgRGBA(26, 159, 255, (int)(255 * a)));
+                          nvgRGBA(111, 199, 255, (int)(255 * a)));
 
         // 滑块原点：普通状态为细腻白点；手柄聚焦或拖动时原点放大并带光晕指示
         if (seek_dragging_ || is_bar_focused) {
             ui::fillCircle(vg, knob_x, bar_cy, osd::KNOB_R_DRAG + 5.0f,
-                           nvgRGBA(26, 159, 255, (int)(110 * a)));
+                           nvgRGBA(111, 199, 255, (int)(110 * a)));
             ui::fillCircle(vg, knob_x, bar_cy, osd::KNOB_R_DRAG + 2.5f,
-                           nvgRGBA(102, 192, 244, (int)(220 * a)));
+                           nvgRGBA(160, 223, 255, (int)(220 * a)));
             ui::fillCircle(vg, knob_x, bar_cy, osd::KNOB_R_DRAG,
                            nvgRGBA(255, 255, 255, (int)(255 * a)));
         } else {
@@ -1211,9 +1217,9 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
         float px = std::clamp(knob_x - pw * 0.5f, x + m, x + width - m - pw);
         const float py = bar_cy - 33.0f;
         ui::fillRoundRect(vg, px, py, pw, ph, ph * 0.5f,
-                          nvgRGBA(18, 20, 24, (int)(240 * a)));
+                          nvgRGBA(11, 14, 19, (int)(240 * a)));
         ui::strokeRoundRect(vg, px, py, pw, ph, ph * 0.5f,
-                          nvgRGBA(26, 159, 255, (int)(180 * a)));
+                          nvgRGBA(111, 199, 255, (int)(180 * a)));
         ui::tabularText(vg, px + pw * 0.5f, py + ph * 0.5f, 12.0f,
                         nvgRGBA(255, 255, 255, (int)(255 * a)),
                         NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, label);
@@ -1292,15 +1298,15 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         const bool p = pressed(ac);
         const bool f = (osd_focus_ == f_item);
 
-        NVGcolor bg = f ? nvgRGBA(26, 159, 255, (int)(65 * a))
+        NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
                         : nvgRGBA(8, 10, 14, (int)((p ? 214 : 156) * a));
-        NVGcolor border = f ? nvgRGBA(26, 159, 255, (int)(255 * a))
-                            : nvgRGBA(26, 159, 255, (int)((p ? 200 : 40) * a));
+        NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
+                            : nvgRGBA(111, 199, 255, (int)((p ? 200 : 40) * a));
         float stroke_w = f ? 2.5f : (p ? 1.6f : 1.0f);
 
         if (f) {
             ui::strokeCircle(vg, cx, cy, d * 0.5f + 3.0f,
-                             nvgRGBA(102, 192, 244, (int)(140 * a)), 2.5f);
+                             nvgRGBA(160, 223, 255, (int)(140 * a)), 2.5f);
         }
 
         ui::drawIconButton(vg, ic, cx, cy, d, iconSize, bg, white, border, stroke_w);
@@ -1314,15 +1320,15 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         const bool p = pressed(TouchAction::Back);
         const bool f = (osd_focus_ == OsdFocusItem::Back);
 
-        NVGcolor bg = f ? nvgRGBA(26, 159, 255, (int)(65 * a))
+        NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
                         : nvgRGBA(8, 10, 14, (int)((p ? 214 : 156) * a));
-        NVGcolor border = f ? nvgRGBA(26, 159, 255, (int)(255 * a))
+        NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
                             : nvgRGBA(255, 255, 255, (int)((p ? 120 : 40) * a));
         float stroke_w = f ? 2.5f : 1.0f;
 
         if (f) {
             ui::strokeCircle(vg, cx, cy, 22.0f,
-                             nvgRGBA(102, 192, 244, (int)(140 * a)), 2.5f);
+                             nvgRGBA(160, 223, 255, (int)(140 * a)), 2.5f);
         }
 
         ui::drawIconButton(vg, ui::Icon::Back, cx, cy, 38.0f, 19.0f,
@@ -1343,14 +1349,14 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     {
         const bool p = pressed(TouchAction::PlayPause);
         const bool f = (osd_focus_ == OsdFocusItem::PlayPause);
-        const NVGcolor fill = p ? nvgRGBA(70, 185, 255, (int)(255 * a))
-                                : nvgRGBA(26, 159, 255, (int)(255 * a));
+        const NVGcolor fill = p ? nvgRGBA(150, 216, 255, (int)(255 * a))
+                                : nvgRGBA(111, 199, 255, (int)(255 * a));
 
         if (f) {
             ui::strokeCircle(vg, tcx, tcy, osd::TRANSPORT_D * 0.5f + 4.0f,
-                             nvgRGBA(102, 192, 244, (int)(230 * a)), 3.0f);
+                             nvgRGBA(160, 223, 255, (int)(230 * a)), 3.0f);
             ui::strokeCircle(vg, tcx, tcy, osd::TRANSPORT_D * 0.5f + 7.5f,
-                             nvgRGBA(26, 159, 255, (int)(110 * a)), 2.5f);
+                             nvgRGBA(111, 199, 255, (int)(110 * a)), 2.5f);
         }
 
         ui::fillCircle(vg, tcx, tcy, osd::TRANSPORT_D * 0.5f, fill);
@@ -1392,16 +1398,16 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         const bool p = pressed(TouchAction::Speed);
         const bool f = (osd_focus_ == OsdFocusItem::Speed);
 
-        NVGcolor bg = f ? nvgRGBA(26, 159, 255, (int)(65 * a))
+        NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
                         : nvgRGBA(8, 10, 14, (int)((p ? 214 : 156) * a));
-        NVGcolor border = f ? nvgRGBA(26, 159, 255, (int)(255 * a))
-                            : nvgRGBA(26, 159, 255, (int)((p ? 200 : 90) * a));
+        NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
+                            : nvgRGBA(111, 199, 255, (int)((p ? 200 : 90) * a));
         float stroke_w = f ? 2.5f : 1.0f;
 
         if (f) {
             ui::strokeRoundRect(vg, px - 3.0f, scy - pill_h * 0.5f - 3.0f,
                                 pill_w + 6.0f, pill_h + 6.0f, (pill_h + 6.0f) * 0.5f,
-                                nvgRGBA(102, 192, 244, (int)(140 * a)), 2.5f);
+                                nvgRGBA(160, 223, 255, (int)(140 * a)), 2.5f);
         }
 
         ui::fillRoundRect(vg, px, scy - pill_h * 0.5f, pill_w, pill_h,
@@ -1409,7 +1415,7 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         ui::strokeRoundRect(vg, px, scy - pill_h * 0.5f, pill_w, pill_h,
                             pill_h * 0.5f, border, stroke_w);
         ui::drawIcon(vg, ui::Icon::Speed, px + 18.0f, scy, 16.0f,
-                     nvgRGBA(26, 159, 255, (int)(240 * a)), 1.8f);
+                     nvgRGBA(111, 199, 255, (int)(240 * a)), 1.8f);
         ui::text(vg, px + 32.0f, scy + 0.5f, 14.0f,
                  nvgRGBA(255, 255, 255, (int)(240 * a)),
                  NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, spd);

@@ -136,11 +136,19 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             nvgFill(vg);
         }
 
-        // 不再叠第二层纵向渐变。
-        //
-        // 第一版在 gradW 范围内又加了一层纵向压暗，结果它的左、右边界
-        // 与横向渐变的覆盖区域不一致，在剧照上切出一条竖直硬线
-        //（实测 x≈780 处可见）。单层横向渐变已经够用，浅色剧照也是。
+        // 纵向轻压暗：底边压到接近黑，让进度条/按钮在亮画面底部也有对比。
+        // 只在底部 45% 内渐隐，不与左侧横向渐变打架（旧版硬边是两段
+        // 横向渐变拼接造成的，这里用单段纵向渐变不会产生竖线）。
+        {
+            const float bh = height * 0.55f;
+            NVGpaint bot = nvgLinearGradient(vg, 0, y + height - bh, 0, y + height,
+                                             nvgRGBAf(0, 0, 0, 0.0f),
+                                             nvgRGBAf(0, 0, 0, 0.55f));
+            nvgBeginPath(vg);
+            nvgRect(vg, x, y + height - bh, width, bh);
+            nvgFillPaint(vg, bot);
+            nvgFill(vg);
+        }
 
         const float pad = ui::space::lg;
         // 文案左边界。
@@ -198,11 +206,11 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                 if (text.empty()) return;
                 const float cw = ui::textWidth(vg, ui::font::detail(), text) + 22.0f;
                 ui::fillRoundRect(vg, chip_x, chip_y, cw, chip_h, chip_h * 0.5f,
-                                  ui::rgba(ui::hex(0x000000), 0.42f));
+                                  ui::rgba(ui::hex(0x000000), 0.38f));
                 ui::strokeRoundRect(vg, chip_x, chip_y, cw, chip_h, chip_h * 0.5f,
-                                    ui::rgba(pal.textDim, 0.30f), 1.0f);
+                                    ui::rgba(pal.text, 0.16f), 1.0f);
                 ui::text(vg, chip_x + cw * 0.5f, chip_y + chip_h * 0.5f,
-                         ui::font::detail(), ui::rgba(pal.textDim, 0.96f),
+                         ui::font::detail(), ui::rgba(pal.text, 0.94f),
                          NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, text);
                 chip_x += cw + 8.0f;
             };
@@ -262,9 +270,8 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             }
             ui::fillRoundRect(vg, left, btnY, pw, btnH, btnH * 0.5f, pal.accent);
             if (fa > 0.01f) {
-                // 内层白色定边（设计稿的按钮是"白描边 + 冰蓝填充"）
                 ui::strokeRoundRect(vg, left, btnY, pw, btnH, btnH * 0.5f,
-                                    ui::rgba(ui::hex(0xFFFFFF), 0.92f * fa), 2.5f);
+                                    ui::rgba(ui::hex(0xFFFFFF), 0.85f * fa), 2.0f);
             }
             ui::text(vg, left + pw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
                      pal.accentInk, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, primary,
@@ -272,9 +279,11 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
             const std::string secondary = i18n::tr("resume.info", "影片信息");
             const float sw = ui::textWidth(vg, ui::font::body(), secondary) + 40.0f;
-            const float sx = left + pw + 14.0f;
+            const float sx = left + pw + 12.0f;
+            ui::fillRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
+                              ui::rgba(ui::hex(0x0B0E13), 0.55f));
             ui::strokeRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
-                                ui::rgba(pal.textDim, 0.55f), 1.5f);
+                                ui::rgba(pal.text, 0.42f), 1.2f);
             ui::text(vg, sx + sw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
                      pal.text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
         }

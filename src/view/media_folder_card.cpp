@@ -62,7 +62,7 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     const float cw = width - INSET_X * 2.0f;
     const float ch = height - INSET_TOP - INSET_BOTTOM;
     const float thumbH = ch;   // 整图铺满，文字叠印在上面
-    const float r = ui::radius::md;
+    const float r = ui::radius::lg;
 
     // 底板只在没有缩略图时可见（有图时整图会盖住它）。
     // 保留是为了 n==0 的空目录仍有形体。
@@ -113,12 +113,13 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
         char buf[24];
         std::snprintf(buf, sizeof(buf), "%d", videos_ + audios_);
         const std::string count = buf;
-        const float bw = std::max(26.0f, ui::textWidth(vg, ui::font::caption(), count) + 14.0f);
-        const float bx = cx + cw - 8.0f - bw;
-        const float by = cy + thumbH - 8.0f - 22.0f;
-        ui::fillRoundRect(vg, bx, by, bw, 22.0f, 6.0f, ui::hex(0x000000, 0.72f));
+        const float bw = std::max(24.0f, ui::textWidth(vg, ui::font::caption(), count) + 14.0f);
+        const float bx = cx + cw - 10.0f - bw;
+        const float by = cy + 10.0f;
+        ui::fillRoundRect(vg, bx, by, bw, 22.0f, 11.0f, ui::hex(0x000000, 0.58f));
+        ui::strokeRoundRect(vg, bx, by, bw, 22.0f, 11.0f, ui::rgba(pal.text, 0.16f), 1.0f);
         ui::text(vg, bx + bw * 0.5f, by + 11.0f, ui::font::caption(), pal.text,
-                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, count);
+                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, count, ui::Weight::Strong);
     }
 
     // ── 文字叠印在图上（对齐设计稿）──
@@ -164,10 +165,12 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name_, maxW,
                     ui::Weight::Strong);
 
-    // 焦点：只描边，不铺底。设计稿的卡片没有独立信息栏，
-    // 焦点靠一圈强调色描边表达即可。
+    // 未聚焦：一圈极淡界线把卡片从页面底上托出来；聚焦：强调色描边
+    // + 克制的柔光。旧版聚焦光晕过强，近看像一圈发光灯带。
     if (focused) {
-        ui::drawFocusGlow(vg, cx, cy, cw, ch, r, pal.accent);
+        ui::drawFocusGlow(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.9f));
+    } else {
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.55f), 1.0f);
     }
 }
 

@@ -35,7 +35,8 @@ brls::View* NetworkBrowserActivity::createContentView() {
 
     auto* scroll = new brls::ScrollingFrame();
     scroll->setGrow(1.0f);
-    scroll->setMarginRight(28.0f);
+    scroll->setMarginRight(48.0f);
+    scroll->setMarginLeft(48.0f);
     styleScrollingFrame(scroll);
     scroll->setContentView(list_);
 

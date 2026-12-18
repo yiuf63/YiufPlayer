@@ -24,6 +24,11 @@
 #include "view/media_cell.hpp"
 #include "view/now_playing_bar.hpp"
 #include "view/tool_button.hpp"
+#include "view/media_thumb.hpp"
+#include "model/metadata_store.hpp"
+#include "utils/thumbnail_cache.hpp"
+#include "utils/app_paths.hpp"
+#include "ui/scene_tile.hpp"
 
 namespace muvik {
 
@@ -38,82 +43,192 @@ SeriesActivity::~SeriesActivity() {
 }
 
 brls::View* SeriesActivity::createContentView() {
-    const auto& pal = ui::palette();
-
     auto* root = new brls::Box();
     root->setAxis(brls::Axis::COLUMN);
     root->setGrow(1.0f);
     root->setPadding(16.0f, 28.0f, 16.0f, 28.0f);
 
-    // ── 顶部 Hero 区域：海报/信息、简介、快捷续播按钮 ──
-    auto* hero = new brls::Box();
-    hero->setAxis(brls::Axis::COLUMN);
-    hero->setWidthPercentage(100.0f);
-    hero->setMarginBottom(16.0f);
-
-    // 标题行（包含可见的返回按钮与作品标题）
-    auto* title_box = new brls::Box();
-    title_box->setAxis(brls::Axis::ROW);
-    title_box->setAlignItems(brls::AlignItems::CENTER);
-    title_box->setMarginBottom(6.0f);
-
-    auto* back_btn = new ToolButton(i18n::tr("common.back", "返回"), ui::Icon::Back, 12.0f);
-    back_btn->setMarginRight(14.0f);
-    back_btn->registerClickAction([](brls::View*) {
-        brls::Application::popActivity();
-        return true;
-    });
-    title_box->addView(back_btn);
-
-    std::string full_title = series_.title;
-    if (!series_.release_date.empty()) {
-        full_title += " (" + series_.release_date.substr(0, 4) + ")";
+    // ── 顶部 Hero：全宽剧照 + 左侧渐变 scrim + 剧名/信息/操作 ──
+    //
+    // 旧版是一列普通 Label（剧名、标签、简介、一个按钮），页面上半部分
+    // 空荡且没有任何视觉主体，像未完成的设置页。新版按「流媒体详情页」
+    // 重做：代表集（上次那集/第 1 集）的真实帧作背景（没有帧时用占位），
+    // 左侧压暗保证文字可读，右侧露出画面；下方保留清晰的剧集列表。
+    constexpr float HERO_H = 300.0f;
+    const bool has_still = !series_.episodes.empty() &&
+        ui::sceneImageFileExists(sceneSpecFor(series_.representativeItem()).thumb_path);
+    // 抽帧还没完成时主动排队（重建列表等回调不会刷新 hero，直接重绘整个页面
+    // 代价太大；这里只请求，下一次进入该页面即带图）。
+    if (!series_.episodes.empty() && ThumbnailCache::getInstance().enabled()) {
+        const auto& rep = series_.representativeItem();
+        if (!has_still && !ThumbnailCache::getInstance().has(rep.path)) {
+            // 回调不捕获 this：Activity 可能已销毁（AGENTS 陷阱 3）。
+            ThumbnailCache::getInstance().requestBatch({rep.path}, []() {});
+        }
     }
 
-    auto* title_lbl = new brls::Label();
-    title_lbl->setText(full_title);
-    title_lbl->setFontSize(ui::font::title());
-    title_lbl->setTextColor(pal.text);
-    title_box->addView(title_lbl);
-    hero->addView(title_box);
+    class SeriesHero : public brls::Box {
+    public:
+        SeriesHero(SeriesGroup& sg, float height) : sg_(sg), height_(height) {
+            this->setHeight(height_);
+            this->setWidthPercentage(100.0f);
+            this->setFocusable(false);
+        }
+        void draw(NVGcontext* vg, float x, float y, float width, float height,
+                  brls::Style style, brls::FrameContext* ctx) override {
+            (void)style; (void)ctx;
+            const auto& pal = ui::palette();
+            const float h = height_;
+            const float r = ui::radius::lg;
+            const float ix = x + 8.0f, iy = y + 4.0f, iw = width - 16.0f, ih = h - 8.0f;
 
-    // 标签与评分：流派 · ★ 评分 · 共 X 集
-    std::string tag_text;
-    if (!series_.genres.empty()) tag_text += series_.genres + " · ";
-    if (series_.rating > 0.0) {
-        char buf[32];
-        std::snprintf(buf, sizeof(buf), "★ %.1f · ", series_.rating);
-        tag_text += buf;
-    }
-    tag_text += i18n::tr("series.total_prefix", "共 ") + std::to_string(series_.episodes.size()) + i18n::tr("series.total_suffix", " 集");
+            // 背景：代表集真实帧（无图时由 drawScene 画占位）
+            if (!sg_.episodes.empty()) {
+                ui::SceneSpec spec = sceneSpecFor(sg_.representativeItem());
+                ui::drawScene(vg, ix, iy, iw, ih, r, r, r, r, spec);
+            } else {
+                ui::fillRoundRect(vg, ix, iy, iw, ih, r, pal.surface);
+            }
+            // 左侧/底部渐变压暗（两段叠加，避免硬边）
+            {
+                NVGpaint side = nvgLinearGradient(vg, ix, iy, ix + iw * 0.74f, iy,
+                                                  nvgRGBAf(0, 0, 0, 0.82f),
+                                                  nvgRGBAf(0, 0, 0, 0.0f));
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, ix, iy, iw, ih, r);
+                nvgFillPaint(vg, side);
+                nvgFill(vg);
+                NVGpaint bottom = nvgLinearGradient(vg, ix, iy + ih * 0.42f, ix, iy + ih,
+                                                    nvgRGBAf(0, 0, 0, 0.0f),
+                                                    nvgRGBAf(0, 0, 0, 0.72f));
+                nvgBeginPath(vg);
+                nvgRoundedRect(vg, ix, iy, iw, ih, r);
+                nvgFillPaint(vg, bottom);
+                nvgFill(vg);
+            }
+            ui::strokeRoundRect(vg, ix, iy, iw, ih, r, ui::rgba(pal.outline, 0.55f), 1.0f);
 
-    auto* tag_lbl = new brls::Label();
-    tag_lbl->setText(tag_text);
-    tag_lbl->setFontSize(ui::font::caption());
-    tag_lbl->setTextColor(pal.accent);
-    tag_lbl->setMarginBottom(8.0f);
-    hero->addView(tag_lbl);
+            const float left = ix + 26.0f;
+            const float max_w = iw - 52.0f;
 
-    // 剧集剧情概要
-    if (!series_.overview.empty()) {
-        auto* desc_lbl = new brls::Label();
-        desc_lbl->setText(series_.overview);
-        desc_lbl->setFontSize(ui::font::body());
-        desc_lbl->setTextColor(pal.textDim);
-        desc_lbl->setLineHeight(1.35f);
-        desc_lbl->setMarginBottom(12.0f);
-        hero->addView(desc_lbl);
-    }
+            // 顶部：返回按钮提示（可选择行）；标题区放左下
+            const float title_size = ui::font::display() * 1.35f;
+            const float title_y = iy + ih - 92.0f;
+            std::string title = sg_.title.empty() ? i18n::tr("media.series_detail", "剧集详情") : sg_.title;
+            ui::textClipped(vg, left, title_y, title_size, ui::hex(0xFFFFFF),
+                            NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title, max_w * 0.72f,
+                            ui::Weight::Strong);
 
-    // 主操作按钮：继续播放 / 从头播放
+            // 元信息行：年份 · 类型 · ★ 评分 · 共 N 集
+            std::string meta;
+            if (!sg_.release_date.empty()) meta += sg_.release_date.substr(0, 4);
+            if (!sg_.genres.empty()) {
+                if (!meta.empty()) meta += "  ·  ";
+                meta += sg_.genres;
+            }
+            if (sg_.rating > 0.0) {
+                char buf[32];
+                std::snprintf(buf, sizeof(buf), "  ·  ★ %.1f", sg_.rating);
+                meta += buf;
+            }
+            if (!meta.empty()) meta += "  ·  ";
+            meta += i18n::tr("series.total_prefix", "共 ") +
+                    std::to_string(sg_.episodes.size()) + i18n::tr("series.total_suffix", " 集");
+            // 元信息必须始终可见（旧版在无年份/类型/评分时整行消失，只剩
+            // 一个孤零零的「共 3 集」；现在总集数内联到同一行）。
+            ui::textClipped(vg, left, title_y - 34.0f, ui::font::detail(),
+                            ui::rgba(pal.text, 0.88f),
+                            NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta, max_w * 0.8f);
+
+            // 集数进度 chip：已看完数 / 总集数
+            if (sg_.completed_count > 0 || sg_.last_watched_idx >= 0) {
+                char buf[64];
+                if (sg_.last_watched_idx >= 0) {
+                    const int real_ep = sg_.episodeOf(static_cast<size_t>(sg_.last_watched_idx));
+                    const int ep = real_ep > 0 ? real_ep : sg_.last_watched_idx + 1;
+                    std::snprintf(buf, sizeof(buf), "%s %d",
+                                  i18n::tr("series.watched_prefix", "看到 ").c_str(), ep);
+                } else {
+                    std::snprintf(buf, sizeof(buf), "%d / %zu", sg_.completed_count,
+                                  sg_.episodes.size());
+                }
+                const std::string chip = buf;
+                const float cw = ui::textWidth(vg, ui::font::caption(), chip) + 22.0f;
+                const float cx = left + max_w * 0.72f - cw;
+                ui::fillRoundRect(vg, cx, title_y - 52.0f, cw, 26.0f, 13.0f,
+                                  ui::rgba(ui::hex(0x000000), 0.5f));
+                ui::strokeRoundRect(vg, cx, title_y - 52.0f, cw, 26.0f, 13.0f,
+                                    ui::rgba(pal.text, 0.2f), 1.0f);
+                ui::text(vg, cx + cw * 0.5f, title_y - 39.0f, ui::font::caption(),
+                         ui::rgba(pal.text, 0.95f), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, chip);
+            }
+
+            // 简介：最多两行（nanoVG 无自动折行，按宽度显式截断到 2 行）
+            if (!sg_.overview.empty()) {
+                const float desc_max = iw * 0.56f;
+                const float line_h = 20.0f;
+                // 简化的按字符宽度折行（中文按字宽，ASCII 按实测）
+                std::string rest = sg_.overview;
+                for (int line = 0; line < 2 && !rest.empty(); ++line) {
+                    nvgFontFaceId(vg, brls::Application::getDefaultFont());
+                    nvgFontSize(vg, ui::font::caption());
+                    // 用 ui::ellipsize 不可见；逐字符裁到宽度
+                    size_t cut = 0;
+                    std::string chunk;
+                    for (size_t i = 0; i < rest.size();) {
+                        unsigned char c = static_cast<unsigned char>(rest[i]);
+                        size_t len = (c < 0x80) ? 1 : ((c >> 5) == 0x6) ? 2 : ((c >> 4) == 0xE) ? 3 : 4;
+                        std::string trial = chunk + rest.substr(i, len);
+                        if (ui::textWidth(vg, ui::font::caption(), trial) > desc_max) break;
+                        chunk = trial;
+                        i += len;
+                        cut = i;
+                    }
+                    if (line == 1 && cut < rest.size() && !chunk.empty()) {
+                        // 第二行末尾补省略号（去掉最后一个字符给省略号让位）
+                        std::string trimmed = chunk;
+                        if (!trimmed.empty()) {
+                            // 回退一个 UTF-8 码点
+                            size_t q = trimmed.size() - 1;
+                            while (q > 0 && (static_cast<unsigned char>(trimmed[q]) & 0xC0) == 0x80) --q;
+                            trimmed.erase(q);
+                        }
+                        chunk = ui::ellipsize(vg, ui::font::caption(), trimmed + "…", desc_max);
+                    }
+                    if (chunk.empty()) break;
+                    ui::text(vg, left, iy + 78.0f + line * line_h, ui::font::caption(),
+                             ui::rgba(pal.text, 0.82f),
+                             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, chunk);
+                    rest = rest.substr(std::min(cut, rest.size()));
+                    if (cut == 0) break;
+                }
+            }
+
+            // 剧集页的操作按钮由外层 ToolButton 承载；背景层不再画。
+            Box::draw(vg, x, y, width, height, style, ctx);
+        }
+    private:
+        SeriesGroup& sg_;
+        float height_;
+    };
+
+    auto* hero_panel = new SeriesHero(series_, HERO_H);
+    root->addView(hero_panel);
+
+    // 叠在 hero 上的操作区（返回 / 标题 / 继续播放）—— 文字与背景都自绘，
+    // 只有按钮是真实可聚焦控件，绝对定位到 hero 左下角。
+    auto* actions = new brls::Box();
+    actions->setAxis(brls::Axis::ROW);
+    actions->setAlignItems(brls::AlignItems::CENTER);
+    actions->setWidthPercentage(100.0f);
+    actions->setHeight(64.0f);
+    actions->setMarginTop(-84.0f);
+    actions->setMarginBottom(18.0f);
+    actions->setPaddingLeft(34.0f);
+    actions->setPaddingRight(34.0f);
+
     std::string play_label;
     if (series_.last_watched_idx >= 0 && series_.last_watched_idx < (int)series_.episodes.size()) {
-        // 用**真实季集号**，不是下标 +1。
-        //
-        // 实测（fixture: mixed-directory-with-missing-episodes）：
-        // 目录里只有 S01E05 和 S01E08，上次看的是 E08。
-        // E08 的下标是 1，写成「第 2 集」—— 用户会以为文件放错了。
-        // 文件名里没有集号时（OP/ED、录屏）才退回下标。
         const int real_ep = series_.episodeOf(static_cast<size_t>(series_.last_watched_idx));
         const int shown_ep = (real_ep > 0) ? real_ep : (series_.last_watched_idx + 1);
         play_label = i18n::tr("series.resume_ep", "继续播放：第 ") + std::to_string(shown_ep) + i18n::tr("series.total_suffix", " 集");
@@ -131,16 +246,15 @@ brls::View* SeriesActivity::createContentView() {
         playEpisode(static_cast<size_t>(idx));
         return true;
     });
-    hero->addView(play_btn_);
+    actions->addView(play_btn_);
+    root->addView(actions);
 
-    root->addView(hero);
-
-    // ── 分隔线 ──
-    auto* line = new brls::Box();
-    line->setWidthPercentage(100.0f);
-    line->setHeight(1.0f);
-    line->setMarginBottom(12.0f);
-    root->addView(line);
+    // ── 剧集列表标题 ──
+    {
+        auto* sec = new SectionHeader(i18n::tr("series.episodes_title", "选集") + " · " +
+                                      std::to_string(series_.episodes.size()));
+        root->addView(sec);
+    }
 
     // ── 选集列表区域 ──
     auto* scroller = new brls::ScrollingFrame();
@@ -246,6 +360,12 @@ void SeriesActivity::refreshEpisodeList() {
 
     auto& hist = PlaybackHistory::getInstance();
 
+    if (ThumbnailCache::getInstance().enabled()) {
+        std::vector<std::string> paths;
+        for (const auto& ep : series_.episodes) paths.push_back(ep.path);
+        ThumbnailCache::getInstance().requestBatch(paths, []() {});
+    }
+
     for (size_t i = 0; i < series_.episodes.size(); ++i) {
         const auto& item = series_.episodes[i];
 
@@ -253,9 +373,16 @@ void SeriesActivity::refreshEpisodeList() {
         if (!item.matched_subtitles.empty()) {
             detail += i18n::tr("series.has_sub", " · 含字幕");
         }
-
-        auto* cell = new MediaCell(ui::Icon::Video, item.name, detail);
-        cell->setHeight(64.0f);
+        const int real_ep = series_.episodeOf(i);
+        const int ep_no = (real_ep > 0) ? real_ep : static_cast<int>(i + 1);
+        // 每集用真实画面作缩略图（与媒体库列表一致）；标题用 prettified 名。
+        auto* cell = new MediaCell(ui::Icon::Video,
+                                   i18n::tr("series.ep_prefix", "第 ") + std::to_string(ep_no) +
+                                       i18n::tr("series.total_suffix", " 集"),
+                                   item.prettyDisplayTitle() + " · " + detail);
+        cell->setThumbnail(sceneSpecFor(item));
+        cell->setIdentity(item.path);
+        cell->setHeight(76.0f);
 
         HistoryRecord rec;
         if (hist.getRecord(item.path, rec)) {
