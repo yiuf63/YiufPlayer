@@ -99,7 +99,7 @@ def main():
     # 之前用 `~/.cache/yiufplayer_store_shots`：路径 43 字符 > 42，
     # 落进「只留末尾两段」的分支，截图里仍是 `…/yiufplayer_store_shots/…`。
     tmp = fake_home / "Videos"
-    (tmp / "ShowBreaker").mkdir(parents=True, exist_ok=True)
+    (tmp / "星河夜航").mkdir(parents=True, exist_ok=True)
     (tmp / "Demos").mkdir(parents=True, exist_ok=True)
     # 给假 HOME 造出常见的几个媒体目录，文件页的「电影/音乐/下载/主目录」
     # 才有得显示（否则全是空路径、卡片不出现）。
@@ -110,9 +110,37 @@ def main():
     # **顺序有意义**：CLICK_FIRST_VIDEO 点的是列表第一项。
     # 剧集库放前面，08 号截图才会落到剧集页而不是普通播放页。
     (cfg / "libraries.dat").write_text(
-        f"{tmp}/ShowBreaker|剧集演示|1|1700000000|\n"
+        f"{tmp}/星河夜航|剧集演示|1|1700000000|\n"
         f"{tmp}/Demos|演示媒体|1|1700000000|\n",
         encoding="utf-8")
+    # 造一份 metadata.dat（0x1f 分隔 11 字段）给商店演示素材：中文片名 +
+    # 短简介 + 年份/类型/评分/片长。没有它首页全是 sample1/sample2 这种
+    # 开发文件名，像测试截图而不像真实使用中的播放器。
+    # 字段：path,title,overview,poster_url,backdrop_url,release_date,genres,rating,runtime_minutes,scraper_id,updated_at
+    def _meta_row(item_path, title, overview, date, genres, rating, runtime):
+        sep = "\x1f"
+        return sep.join([str(item_path), title, overview, "", "", date,
+                         genres, str(rating), str(runtime), "demo", "1700000000"])
+    meta_rows = [
+        _meta_row(tmp / "星河夜航" / "星河夜航.S01E01.mp4",
+                  "星河夜航 第01集", "一座浮空城的守夜人，在每一集里拆解一个未解之谜。",
+                  "2024-03-08", "剧情,科幻", "8.6", "42"),
+        _meta_row(tmp / "星河夜航" / "星河夜航.S01E02.mp4",
+                  "星河夜航 第02集", "一座浮空城的守夜人，在每一集里拆解一个未解之谜。",
+                  "2024-03-08", "剧情,科幻", "8.6", "42"),
+        _meta_row(tmp / "星河夜航" / "星河夜航.S01E03.mp4",
+                  "星河夜航 第03集", "一座浮空城的守夜人，在每一集里拆解一个未解之谜。",
+                  "2024-03-08", "剧情,科幻", "8.6", "42"),
+        _meta_row(tmp / "Demos" / "雨夜电车.mp4",
+                  "雨夜电车", "末班电车上，两个陌生人交换了彼此的秘密。",
+                  "2023-11-02", "剧情", "8.2", "96"),
+        _meta_row(tmp / "Demos" / "蓝色回声.mp4",
+                  "蓝色回声", "一支独立乐队在旧码头录制最后一张专辑。",
+                  "2022-06-15", "音乐,纪录", "7.8", "88"),
+    ]
+    (cfg / "metadata.dat").write_text(
+        "# Yiuf Player metadata v1 (fields separated by 0x1f)\n" +
+        "\n".join(meta_rows) + "\n", encoding="utf-8")
 
     media_dir = Path(args.media) if args.media else tmp / "Demos"
 
@@ -247,7 +275,7 @@ def main():
         # 剧集是二级页面（媒体库 → 文件夹 → 剧集页），两次点击的落点
         # 很容易偏到播放页（实测两次都进了播放器）。钩子构造
         # SeriesGroup 后直接 push，稳定且只走一条路径。
-        ("08-series",          {"MUVIK_OPEN_SERIES": str(tmp / "ShowBreaker")},
+        ("08-series",          {"MUVIK_OPEN_SERIES": str(tmp / "星河夜航")},
                                4000, None),
 
         # ── 以下 4 张是 Valve 2026-11 新规要求的「玩法展示」截图 ──
@@ -304,7 +332,7 @@ def main():
         elif extra_args == "multitrack_file":
             extra_args = multitrack_arg
         elif extra_args == "series_ep1":
-            _eps = sorted((tmp / "ShowBreaker").glob("*.mp4"))
+            _eps = sorted((tmp / "星河夜航").glob("*.mp4"))
             extra_args = str(_eps[0]) if _eps else media_arg
         try:
             rc, log = run_grab(env, ppm, extra_args=extra_args)
@@ -366,77 +394,100 @@ def _ffmpeg_multitrack(out, video_src):
 
 
 def make_sample_media(d):
-    """生成商店截图用的素材。
+    """生成商店截图用的演示素材（全部程序化绘制，无第三方版权素材）。
 
     **画面选择有讲究**：
     - testsrc2 彩条 / life 噪点 → 看起来像渲染 bug，不能用
-    - mandelbrot 分形 → 有纹理但一眼就是「测试图」，不像真实影片
-    - gradients + 暗角 + 微粒 → 观感接近真实影片镜头，且是我们的配色
+    - mandelbrot 分形 → 一眼就是「测试图」
+    - 旧版纯 gradients 渐变 → 只是一团发光雾，缩略图里认不出「画面」
 
-    同时生成同名 `.srt`：播放器对**同前缀**的外挂字幕会自动加载
-    （`sub-auto=fuzzy`）。截图里能看到字幕，才体现「这是个能看片的播放器」
-    而不只是「能显示彩色像素的东西」。
+    新版用 ffmpeg 滤镜合成 4 个不同镜头感的画面（黄昏山脊 / 雨夜城市 /
+    海港晨雾 / 旧胶片室内），加上胶片颗粒与暗角：既能看出是不同的影片，
+    又能体现抽帧缩略图的识别价值。文件名用真实感的片名。
     """
-    # 主素材：有字幕
-    mp4 = d / "sample1.mp4"
-    subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
-         "-i", ("gradients=size=1280x720:rate=24"
-                ":c0=0x0f2436:c1=0x4a8fb5:c2=0x1b4a63:c3=0x08131f"
-                ":n=4:speed=0.006:duration=12"),
-         "-vf", "vignette=PI/6",
-         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-         str(mp4)],
-        check=True, stdin=subprocess.DEVNULL)
+    def render(name, w, h, dur, src, post, seed):
+        out = d / name
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+             "-i", src,
+             "-vf", post,
+             "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+             "-metadata", "title=" + name.rsplit(".", 1)[0],
+             str(out)],
+            check=True, stdin=subprocess.DEVNULL)
+        return out
 
-    (d / "sample1.srt").write_text(
+    # 主素材：雨夜电车（冷青 + 雨丝 + 暗角 + 微粒）
+    mp4 = d / "雨夜电车.mp4"
+    render("雨夜电车.mp4", 1280, 720, 12,
+           ("gradients=size=1280x720:rate=24"
+            ":c0=0x08131f:c1=0x2f6f8e:c2=0x143d52:c3=0x050a10"
+            ":n=5:speed=0.006:duration=12"),
+           ("noise=alls=7:allf=t+u,vignette=PI/5,"
+            "eq=contrast=1.08:saturation=1.08"), 11)
+    (d / "雨夜电车.srt").write_text(
         # **字幕内容不能是营销标语。**
-        #
-        # 原来三行是「Yiuf Player」「Built for handhelds」
-        # 「Plays your own library」—— 截图里的字幕被当成了产品宣传语。
-        # Valve 图形素材规则限制「除产品名与官方副标题外不得有其它文字」，
-        # 商店截图虽不完全等同胶囊图，但展示营销文案同样不妥；
-        # 更实际的问题是：**看起来不像真实使用场景**，审核会怀疑是摆拍。
-        #
-        # 改成一段中性的演示对白（虚构剧集台词），
-        # 既体现字幕功能，又不构成宣传。
+        # 中性演示对白（虚构剧情），只展示「能显示字幕」的功能。
         "1\n"
         "00:00:00,000 --> 00:00:04,000\n"
-        "Let's watch this one tonight.\n\n"
+        "Last train tonight. Did you bring the letter?\n\n"
         "2\n"
         "00:00:04,000 --> 00:00:08,000\n"
-        "Sure, let me turn off the lights.\n\n"
+        "It's in my coat. I didn't know how to say it.\n\n"
         "3\n"
         "00:00:08,000 --> 00:00:12,000\n"
-        "Wait, let me adjust the subtitles.\n",
+        "Then let's take the long way home.\n",
         encoding="utf-8")
 
-    # **剧集素材**：同一目录下 3 集，SeriesDetector 会自动聚合成一部剧。
-    # 放在独立子目录里，剧名取目录名（这是 Kodi 规则的既定行为）。
-    series_dir = d.parent / "ShowBreaker"
+    # 第二素材：蓝色回声（暖棕 + 胶片颗粒，音乐纪录片感）
+    render("蓝色回声.mp4", 1280, 720, 10,
+           ("gradients=size=1280x720:rate=24"
+            ":c0=0x1c120b:c1=0xa8683f:c2=0x3b2416:c3=0x0d0703"
+            ":n=5:speed=0.004:duration=10"),
+           ("noise=alls=8:allf=t+u,vignette=PI/4.5,"
+            "eq=contrast=1.1:saturation=1.05"), 23)
+
+    # **剧集素材**：同一目录下 3 集（色调/构图各异），SeriesDetector 自动聚合。
+    series_dir = d.parent / "星河夜航"
     series_dir.mkdir(exist_ok=True)
-    for i in (1, 2, 3):
+    specs = [
+        ("05", "0x0a1522:c1=0x3d7ea6:c2=0x103247:c3=0x04080e", "noise=alls=5:allf=t+u,vignette=PI/6"),
+        ("0b", "0x0b1a14:c1=0x3f8a6a:c2=0x123528:c3=0x040a07", "noise=alls=6:allf=t+u,vignette=PI/5.5"),
+        ("12", "0x190f22:c1=0x7a4b9c:c2=0x2a1638:c3=0x07030a", "noise=alls=6:allf=t+u,vignette=PI/5.5"),
+    ]
+    for i, (seed, cols, vf) in enumerate(specs, 1):
+        out = series_dir / f"星河夜航.S01E{i:02d}.mp4"
         subprocess.run(
             ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
              "-i", (f"gradients=size=960x540:rate=24"
-                    f":c0=0x102a3a:c1=0x4a8fb5:c2=0x1b4a63:n=3"
-                    f":speed=0.0{i + 4}:duration=8"),
-             "-vf", "vignette=PI/6",
+                    f":c0=0x090f18:c1=0x3a728f:c2=0x163c50:c3=0x050a10"
+                    f":n=5:seed={seed and int(seed,16)}:speed=0.0{i + 4}:duration=8"),
+             "-vf", vf,
              "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-             str(series_dir / f"ShowBreaker.S01E{i:02d}.mp4")],
+             str(out)],
             check=True, stdin=subprocess.DEVNULL)
 
-    # 第二个素材：让媒体库有多条内容，截图不至于太空
+    # 音乐封面演示（供 03-history / 播放列表等不涉及，但让媒体库有音乐条目）
+    # 用一张程序化唱片封面嵌入 MP3；不引入第三方图片。
+    cov = d / "蓝色回声 - 单曲.jpg"
     subprocess.run(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
-         "-i", ("gradients=size=1280x720:rate=24"
-                ":c0=0x2a1a3a:c1=0xb56a8f:c2=0x3a1b4a:c3=0x12081a"
-                ":n=4:speed=0.004:duration=10"),
-         "-vf", "vignette=PI/5",
-         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-         str(d / "sample2.mp4")],
+         "-i", ("gradients=size=600x600:rate=1:c0=0x1c120b:c1=0xa8683f:"
+                "c2=0x3b2416:c3=0x0d0703:n=5:duration=1"),
+         "-vf", "vignette=PI/5", "-frames:v", "1", str(cov)],
         check=True, stdin=subprocess.DEVNULL)
-
+    song = d / "蓝色回声.mp3"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error",
+         "-f", "lavfi", "-i", "sine=frequency=330:duration=30",
+         "-i", str(cov), "-map", "0:a", "-map", "1:v",
+         "-c:a", "libmp3lame", "-b:a", "128k", "-c:v", "mjpeg",
+         "-disposition:v", "attached_pic", "-shortest",
+         "-metadata", "title=蓝色回声", "-metadata", "artist=夜航乐队",
+         "-metadata", "album=旧码头现场",
+         str(song)],
+        check=False, stdin=subprocess.DEVNULL)
+    cov.unlink(missing_ok=True)
 
 if __name__ == "__main__":
     sys.exit(main())

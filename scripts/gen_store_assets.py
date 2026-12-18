@@ -23,11 +23,11 @@ import sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 # ── 品牌参数（与 resources/icon/logo.svg、src/ui/design.cpp 一致）──
-BG_DARK = (9, 15, 27)          # palette.bg
-BG_PANEL = (17, 29, 45)        # palette.surface
-ICE = (139, 220, 255)          # palette.accent
-INK = (241, 246, 250)          # palette.text
-DIM = (181, 201, 216)          # palette.textDim
+BG_DARK = (11, 14, 19)         # palette.bg (#0B0E13)
+BG_PANEL = (18, 23, 31)        # palette.surface (#12171F)
+ICE = (111, 199, 255)          # palette.accent (#6FC7FF)
+INK = (244, 247, 250)          # palette.text (#F4F7FA)
+DIM = (178, 191, 205)          # palette.textDim (#B2BFCD)
 
 # logo 在 512 画布上的原始坐标（来自 logo.svg）
 LOGO_BODY = (96, 170, 320, 150, 56)      # x, y, w, h, r
@@ -137,7 +137,7 @@ def make_capsule(w, h, out, title=None, title_size=None, logo_size=None):
 def make_wide(w, h, out, title="Yiuf Player", sub=""):
     """宽幅（header / library hero / 背景图）：左文右图。"""
     img = Image.new("RGB", (w, h), BG_DARK)
-    bg_gradient(img, BG_DARK, (14, 24, 38))
+    bg_gradient(img, BG_DARK, (30, 41, 56))
 
     # 右侧放一个大 logo，左侧放文字
     draw_logo(img, w * 0.78, h * 0.5, int(h * 0.62))
@@ -168,7 +168,7 @@ def make_library_hero(out, w=3840, h=1240):
     两者都保持低对比，不喧宾夺主。
     """
     img = Image.new("RGB", (w, h), BG_DARK)
-    bg_gradient(img, BG_DARK, (14, 24, 38))
+    bg_gradient(img, BG_DARK, (30, 41, 56))
 
     # ① 径向光晕：中心亮、向外衰减
     halo = Image.new("L", (w, h), 0)
@@ -188,7 +188,7 @@ def make_library_hero(out, w=3840, h=1240):
 
     # ② 细横线纹理（等距，低对比）
     d = ImageDraw.Draw(img)
-    line_color = (26, 38, 54)
+    line_color = (30, 41, 56)
     step = max(8, h // 46)
     for y in range(step, h, step):
         d.line([(0, y), (w, y)], fill=line_color, width=1)
