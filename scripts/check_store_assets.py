@@ -83,12 +83,38 @@ def _ensure_deps():
         pass
 
     import os
+    import shutil
     import subprocess
-    cands = ["/tmp/venv_np2/bin/python", "/tmp/venv_np/bin/python"]
+    # 候选解释器必须先确认真的能 import PIL/numpy：
+    # 只判断路径存在会让一个「存在但缺依赖 / 指向当前解释器」的 venv
+    # 无限递归重跑自己（实测 /tmp/venv_np2/bin/python 就是这种情况，
+    # 会 fork 出几百个进程直到 EAGAIN）。
+    cands = [
+        shutil.which("python3.14"),
+        shutil.which("python3.13"),
+        shutil.which("python3.12"),
+        "/tmp/venv_np2/bin/python",
+        "/tmp/venv_np/bin/python",
+    ]
+    seen = {os.path.realpath(__import__("sys").executable)}
     for c in cands:
-        if os.path.exists(c):
-            r = subprocess.run([c, __file__] + __import__("sys").argv[1:])
-            __import__("sys").exit(r.returncode)
+        if not c or not os.path.exists(c):
+            continue
+        real = os.path.realpath(c)
+        if real in seen:
+            continue
+        seen.add(real)
+        try:
+            probe = subprocess.run(
+                [c, "-c", "import PIL, numpy"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if probe.returncode != 0:
+            continue
+        r = subprocess.run([c, __file__] + __import__("sys").argv[1:])
+        __import__("sys").exit(r.returncode)
     print("需要 Pillow 与 numpy：pip install pillow numpy")
     return False
 
