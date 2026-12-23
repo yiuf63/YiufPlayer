@@ -13,7 +13,7 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 | 文件 | `trailer/yiufplayer-trailer.mp4` | `.mp4`/`.mov`/`.wmv` |
 | 分辨率 | 1920×1080 | 最高 1920×1080 |
 | 帧率 | 30 fps | 30/29.97 或 60/59.94 |
-| 码率 | 6159 Kbps | 5,000+ Kbps |
+| 码率 | 5661 Kbps | 5,000+ Kbps |
 | 编码 | H.264 + AAC | 首选 |
 | 时长 | 31.6 秒 | — |
 
@@ -37,14 +37,14 @@ Valve 要求：
 
 | 文件 | 页面 | 尺寸 |
 | :--- | :--- | :--- |
-| `screenshots/01-media-library.png` | 媒体库首页（续播 + 全部媒体） | 1920×1080 |
+| `screenshots/01-media-library.png` | 媒体库首页（继续观看 + 我的媒体库 + 最近添加） | 1920×1080 |
 | `screenshots/02-files.png` | 文件浏览 | 1920×1080 |
 | `screenshots/03-history.png` | 播放历史 | 1920×1080 |
 | `screenshots/04-settings.png` | 设置 | 1920×1080 |
 | `screenshots/05-view-sheet.png` | 视图与排序浮层 | 1920×1080 |
 | `screenshots/06-video-playback.png` | **播放页（含 OSD + 字幕）** | 1920×1080 |
 | `screenshots/07-plugins.png` | 插件管理（JS 沙箱 / 视频源 / 刮削） | 1920×1080 |
-| `screenshots/08-series.png` | 剧集详情（自动聚合分集） | 1920×1080 |
+| `screenshots/08-series.png` | 剧集详情（真实集号 / 时长 / 观看状态） | 1920×1080 |
 
 ### 「玩法展示」类截图（Valve 2026-11 新规要求 ≥5 张）
 
@@ -61,7 +61,7 @@ Valve 要求：
 | `09-playback-progress.png` | 播放中的进度与时间轴 |
 | `10-audio-tracks.png` | 音轨选择（双音轨，「使用中」标记） |
 | `11-subtitle-settings.png` | 字幕延时与外挂字幕入口 |
-| `12-playlist.png` | 播放列表与剧集快捷操作（A-B 循环、睡眠定时、字幕样式） |
+| `12-playlist.png` | 右侧选集抽屉（当前集自动定位，B 关闭） |
 
 其余 7 张按 `Menu` / `UI` 归类即可。
 
@@ -94,9 +94,10 @@ python3 scripts/gen_store_screenshots.py
 **不要手工截**：之前 6 张是手工截的，UI 改版后就与程序不一致了，
 而且混批次（有的含侧栏、有的不含；旧侧栏现已隐藏）。
 
-> 2026-12 视觉改版：截图从「左侧 Sidebar + 顶栏胶囊标签」两套导航改为
-> 仅顶部标签栏；深色色板改为炭黑 `#0B0E13` + 石板卡片 `#12171F` + 天蓝
-> 强调色 `#6FC7FF`；网格卡改为整图叠印标题，目录卡/续播区加渐变 scrim。
+> 2026-12 v4「放映室」改版：仅顶部居中标签栏；深色色板改为 `#090C11` /
+> `#141B24` / `#1A2430` + 冰蓝强调色 `#78CDFB`；首页固定「继续观看 → 我的媒体库 →
+> 最近添加」；目录卡改为固定 4 列单主图；设置页改为左分类右内容双栏；
+> 播放列表改为右侧选集抽屉，A-B / 睡眠 / 字幕样式等低频项进入「更多」抽屉。
 > 重新生成时脚本会给演示素材写入 `metadata.dat`（「星河夜航」「雨夜电车」
 > 「蓝色回声」），避免截图里出现 sample1 / ShowBreaker 这类开发文件名。
 
