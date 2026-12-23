@@ -440,9 +440,17 @@ def check_basic_render(tmpdir, media):
         # 1.36**（时钟文字、焦点高亮不同）—— 阈值 0.5 是恒真的。
         # 取 3.0：比噪声高 2 倍多，低于真实差异 4.6。
         if a_en.shape == a.shape:
-            diff = float(np.abs(a_en.astype(float) - a.astype(float)).mean())
-            record("基础渲染", "英文界面与中文不同（文案已切换）", diff > 3.0,
-                   f"平均差 {diff:.2f}（噪声基线约 1.4，真切换约 4.6）")
+            # 全帧平均差会被 94% 的深色背景稀释（文案只占几%像素），
+            # 噪声里还混着时钟/动画。改为只统计「有内容的像素」
+            # （任一帧亮度 > 80）：真正切换语言后这些像素的差异极大
+            # （实测约 75~85），未切换时接近 0。
+            fa, fb = a_en.astype(float), a.astype(float)
+            active = (fa.mean(axis=2) > 80) | (fb.mean(axis=2) > 80)
+            diff = float(np.abs(fa - fb).mean(axis=2)[active].mean()) if active.any() else 0.0
+            full_diff = float(np.abs(fa - fb).mean())
+            record("基础渲染", "英文界面与中文不同（文案已切换）",
+                   active.mean() > 0.005 and diff > 20.0,
+                   f"文字像素差 {diff:.1f}（全帧 {full_diff:.2f}；仅比较有内容的像素）")
         else:
             # 尺寸不一致时不能静默通过 —— 应该报出来让人修
             record("基础渲染", "英文界面与中文不同（文案已切换）", False,
@@ -1875,11 +1883,18 @@ def check_history(tmpdir, media):
 
     g_on = a_on.mean(axis=2)
     g_off = a_off.mean(axis=2)
-    b_on = float((g_on > 120).mean() * 100)
-    b_off = float((g_off > 120).mean() * 100)
-    # 两条记录 = 两行 MediaCell（标题/副标题/徽标），亮像素应当明显更多
-    record("历史", "有记录时亮像素多于空态", b_on > b_off + 0.2,
-           f"空态 {b_off:.2f}% → 有记录 {b_on:.2f}%")
+    # v4 空态带一个实心主操作按钮（「浏览媒体库」），会把全屏亮像素占比
+    # 抬到与两行文字相当；只看列表内容区（顶栏下方到首屏中段）才公平：
+    # 有记录时这里是两行 MediaCell（标题/副标题/进度），空态只有空态插画。
+    hh = g_on.shape[0]
+    y0, y1 = int(hh * 0.12), int(hh * 0.40)
+    ink_on = int((g_on[y0:y1] > 120).sum())
+    ink_off = int((g_off[y0:y1] > 120).sum())
+    b_on = ink_on / max(1, (y1 - y0) * g_on.shape[1]) * 100
+    b_off = ink_off / max(1, (y1 - y0) * g_off.shape[1]) * 100
+    record("历史", "列表内容区出现记录行（亮像素多于空态）",
+           ink_on > ink_off * 2 and b_on > 1.0,
+           f"内容区亮像素 空态 {b_off:.2f}% → 有记录 {b_on:.2f}%")
 
 
 def check_sheet(tmpdir, media):
@@ -5442,38 +5457,67 @@ def check_player_extras(tmpdir, media):
         #   面板 200（约 3.3 万像素）
         #   按钮 240（约 1.3 千像素）
         # 面板与遮罩差了近 200 级灰度，用 >150 就能干净地切出来。
+        # v4 播放列表从居中 Dialog 改为右侧抽屉（宽约 36%）。
+        # 面板本身是深色主题表面，亮像素（>150）来自标题和高亮当前行；
+        # 因此用文字/高亮包围盒判断抽屉存在、宽度比例与靠右锚定。
         bright = a > 150
         rows = np.where(bright.sum(axis=1) > 5)[0]
         cols = np.where(bright.sum(axis=0) > 5)[0]
         if len(rows) < 10 or len(cols) < 10:
-            record("增强", f"{label} 找到对话框面板", False,
-                   "没有足够亮的区域")
+            record("增强", f"{label} 找到右侧抽屉面板", False,
+                   "没有足够的文字/高亮像素")
             continue
         pw = int(cols.max() - cols.min())
         ph = int(rows.max() - rows.min())
-        record("增强", f"{label} 对话框面板出现", True, f"{pw}x{ph}")
-        record("增强", f"{label} 对话框宽度比例正常",
-               0.40 < pw / ww < 0.70,
-               f"{pw / ww * 100:.0f}%（期望 40~70%）")
-        # **「溢出」要看用户能不能操作，不是看面板高度。**
-        #
-        # 实测：把内容高度从 420 改成 2000，面板高度仍是 52% ——
-        # `brls::Dialog` 有最大高度约束、内容多了内部滚动。
-        # 所以「面板高度 < 85% 画布」这个判据测不到真实风险
-        # （改坏它也不会红）。
-        #
-        # 真正影响用户的是**关闭按钮能不能看到/点到**：
-        # 它在面板底部，一旦被推出画面，用户就只能按 B 退出。
-        # 关闭按钮是亮青色（灰度 > 230），与面板（200）区分明显。
-        btn = a > 230
-        btn_rows = np.where(btn.sum(axis=1) > 20)[0]
-        record("增强", f"{label} 关闭按钮在画面内",
-               len(btn_rows) > 0 and btn_rows.min() > 0
-               and btn_rows.max() < hh - 1,
-               f"按钮 y={int(btn_rows.max()) if len(btn_rows) else -1} "
-               f"/ 画布高 {hh}")
+        record("增强", f"{label} 右侧抽屉面板出现", True, f"{pw}x{ph}")
+        record("增强", f"{label} 抽屉宽度比例正常（28~46%）",
+               0.28 < pw / ww < 0.46,
+               f"{pw / ww * 100:.0f}%（期望 28~46%）")
+        record("增强", f"{label} 抽屉靠右且不溢出画面",
+               cols.min() > ww * 0.55 and cols.max() <= ww - 1,
+               f"x {int(cols.min())}..{int(cols.max())} / 宽 {ww}")
+        # 关闭按钮（右上角 ×）在抽屉头部内：检查右上角区域有可见像素
+        rx0, rx1 = int(ww * 0.88), int(ww * 0.995)
+        ry0, ry1 = int(hh * 0.01), int(hh * 0.14)
+        close_region = a[ry0:ry1, rx0:rx1]
+        close_ink = int((close_region > 120).sum())
+        record("增强", f"{label} 关闭按钮在右上角画面内",
+               close_ink > 15,
+               f"右上角亮像素 {close_ink}（区域 y {ry0}..{ry1}）")
 
-
+    # ── 「更多」抽屉（低频设置从选集顶部移出） ──────────────
+    #
+    # 旧版把 A-B / 睡眠定时 / 字幕样式塞在播放列表 Dialog 顶部。
+    # v4 改成第一层 OSD 的「更多」按钮，打开同一套右侧抽屉组件。
+    fn_more = "layout_more"
+    rc_m, log_m, fl_m = grab(tmpdir, fn_more,
+                             {"MUVIK_OPEN_MORE": "1",
+                              "MUVIK_WINDOW": "1280x800",
+                              "XDG_CONFIG_HOME": str(Path(tmpdir) / f"cfg_{fn_more}"),
+                              "MUVIK_FRAMEGRAB_AT_MS": 3000},
+                             args=[layout_media], start=None)
+    if fl_m:
+        am = load_ppm(fl_m[0]).mean(axis=2)
+        hm, wm = am.shape
+        bm = am > 150
+        rm = np.where(bm.sum(axis=1) > 5)[0]
+        cm = np.where(bm.sum(axis=0) > 5)[0]
+        drawer_ok = (len(rm) >= 10 and len(cm) >= 10 and
+                     cm.min() > wm * 0.55 and
+                     0.28 < (cm.max() - cm.min()) / wm < 0.46)
+        record("增强", "Deck 1280x800 更多抽屉在右侧打开", drawer_ok,
+               f"x {int(cm.min()) if len(cm) else -1}..{int(cm.max()) if len(cm) else -1} / 宽 {wm}")
+        pl_path = Path(tmpdir) / "layout_1280x800.ppm"
+        if pl_path.exists():
+            ap = load_ppm(pl_path).mean(axis=2)
+            if ap.shape == am.shape:
+                # 只看右侧抽屉区域（全帧平均会被 64% 的压暗视频稀释到 ~3）
+                x0 = int(am.shape[1] * 0.60)
+                d_mp = float(np.abs(am[:, x0:] - ap[:, x0:]).mean())
+                record("增强", "更多抽屉与播放列表内容不同", d_mp > 3.0,
+                       f"抽屉区域平均差 {d_mp:.1f}")
+    else:
+        record("增强", "Deck 1280x800 更多抽屉在右侧打开", False, "抓帧失败")
 
     # ── A-B 循环：到 B 点必须真的跳回 A ────────────────────
     #

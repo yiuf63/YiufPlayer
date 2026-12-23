@@ -27,6 +27,7 @@ On gaming handhelds like **Steam Deck**, **ROG Ally**, **Legion Go**, or on livi
 * **Handheld & Controller First**: Built entirely for D-Pad, thumbsticks, triggers, and full touch gestures.
 * **SteamOS Native**: Integrates seamlessly with Steam Deck — auto-detects MicroSD cards, ships a built-in gamepad virtual keyboard, and provides Steam grid art assets.
 * **Pure & Free**: 100% open source under GNU GPL-3.0, zero tracking, zero mandatory cloud accounts.
+* **v4 Screening-Room UI**: Content-first home (Continue watching → My library → Recently added), two-pane Settings (categories left / content right), right-side episode & More drawers, adaptive dialogs, and empty states with primary actions.
 * **QuickJS Sandboxed Extensibility**: Write lightweight JavaScript plugins for custom online video sources and metadata scrapers without compiling C++.
 
 ---
@@ -47,7 +48,7 @@ On gaming handhelds like **Steam Deck**, **ROG Ally**, **Legion Go**, or on livi
 * **Vertical Swipe (Right Half)**: Smooth audio volume adjustment (0% – 100%).
 * **Horizontal Swipe**: Millisecond-accurate timeline scrubbing with real-time time preview bubble.
 * **Long Press**: Temporary 2.0x speed boost (ideal for skipping opening themes), returns to normal upon release.
-* **Touch Lock**: press START (or the lock icon on the OSD) to lock against palm touches while lying down; once locked, **double-press A** to unlock.
+* **Touch Lock**: press START or open the OSD "More" drawer to lock against palm touches while lying down; once locked, **double-press A** to unlock.
 
 ### 📦 Universal Codec Support (Powered by libmpv)
 * **Video Formats**: MP4, MKV, WebM, MOV, M4V, TS, M2TS, AVI, FLV, WMV, VOB, RMVB, 3GP, OGV, ISO, and more with full hardware decoding (VAAPI / VideoToolbox / MediaCodec).
@@ -81,8 +82,8 @@ On gaming handhelds like **Steam Deck**, **ROG Ally**, **Legion Go**, or on livi
 | **D-Pad Left / Right** | Quick seek (-10s / +10s) | Navigate grid |
 | **LT / RT (Triggers)** | Volume down / up (-5% / +5%) | — |
 | **LB / RB (Bumpers)** | Seek (-15s / +15s) | — |
-| **D-Pad Up** | Open episode playlist dialog | — |
-| **D-Pad Down** | Focus OSD controls bar | Scroll down |
+| **D-Pad Up** | Open right-side episode drawer (A plays, B closes) | — |
+| **D-Pad Down** | Reveal / focus OSD controls (More drawer holds A-B / sleep timer / subtitle style / audio / aspect / lock) | Scroll down |
 | **Left Stick** | Navigate OSD controls | Navigate grid |
 | **X** | Open Audio Track menu | Scrape movie metadata |
 | **Y** | Open Subtitle menu | Rescan media library |

@@ -122,7 +122,8 @@ src/
 ├── activity/                   一个 Activity ≈ 一个全屏页面
 │   ├── file_browser_activity  主界面（4 个 Tab：媒体库/文件/历史/设置）
 │   ├── file_picker_activity   目录 / 文件选择器（borealis 无文件选择器，自建）
-│   ├── player_activity        视频播放页（播放列表、自动下一集）
+│   ├── player_activity        视频播放页（自动下一集、播放增强）
+│   ├── player_drawer_activity 播放器右侧抽屉（选集 / 更多，默认焦点当前集，B 关闭）
 │   ├── plugin_browser_activity 插件视频源的目录浏览（逐层进入）
 │   └── plugin_manager_activity 插件管理页（安装/卸载/配置）
 ├── model/                      数据与状态
@@ -934,7 +935,8 @@ a_on < a_off * 0.6 and c_on > c_off   # 边缘变暗 且 中心变亮
 #### 新增测试钩子
 
 ```bash
-MUVIK_OPEN_PLAYLIST=1     # 播放器：打开播放列表
+MUVIK_OPEN_PLAYLIST=1     # 播放器：打开播放列表抽屉
+MUVIK_OPEN_MORE=1         # 播放器：打开「更多」设置抽屉
 MUVIK_OPEN_DIALOG=folder_options   # 文件浏览器：文件夹选项
 MUVIK_OPEN_DIALOG=media_info       # 文件浏览器：影片信息
 MUVIK_OPEN_DIALOG=1                # 插件管理页：插件目录
@@ -2043,6 +2045,7 @@ if (!subs.empty()) selectTrack("sub", subs.front().id);
 | `docs/UI-DESIGN.md` | UI/交互设计规格（尺寸、色板、OSD 布局） |
 | `docs/LINUX-BUILD.md` | Linux / SteamOS 构建与运行时依赖 |
 | `android/README.md` | Android 构建前置（NDK 版本、SDL2 源码） |
+| `web/ui-prototype-v4/DESIGN.md` | v4 UI 原型交接（页面层级、双语/主题要求、实现验收） |
 
 ---
 
@@ -2054,3 +2057,25 @@ if (!subs.empty()) selectTrack("sub", subs.front().id);
 4. **测试要测真实代码**，不要复刻一份实现来测（本项目踩过这个坑）
 5. **验证要能失败**：写测试后故意改坏源码确认测试会红，否则不知道测试有没有用
 6. 保持与现有代码风格一致
+
+## AI / Agent 协作与 UI 原型流程
+
+本仓库允许使用 AI agent，但 agent 的产出必须可审阅、可复现、可回滚：
+
+1. **先原型，后实现**：UI 改动先更新 `web/ui-prototype-v4/` 或 `web/ui-review/`，
+   在原型中走通触屏、手柄焦点、返回、空状态和弹层路径，再由实现 agent 修改 C++。
+2. **原型素材必须标明占位**：原型里的几何渐变、假海报、片名、评分和时长都是演示数据，
+   不得当成最终商店截图、版权素材或运行时资源复制进 `resources/`。
+3. **双语是交付条件**：面向 Steam 商店的 UI 必须同时检查 `zh-Hans` 与 `en-US`；
+   所有新文案走 i18n，不能把原型中文直接硬编码。英文长文案要实测宽度和换行。
+4. **深浅主题都要验收**：至少验证 `dark`、`oled`、`light` 的普通/焦点/选中/禁用/弹层状态；
+   不得以深色截图通过就推断浅色主题可用。
+5. **Agent 先诊断后修改**：审计 agent 默认只读并报告 `文件:行号 → 触发条件 → 证据 → 严重程度`；
+   只有明确分配实现职责时才改文件，并且不能回滚其他 agent 的改动。
+6. **实现后必须做真实验证**：至少运行相关单测、`check_docs.py`，并在可用环境执行帧抓取或
+   `verify_ui.py`。报告中明确区分“实测通过”“静态推导”和“因环境缺失而跳过”。
+7. **禁止用截图掩盖行为缺陷**：看起来像按钮的 UI 必须有独立 action；原型中每个主操作都要在
+   设计交接文档写清默认焦点、A/B 行为和触屏命中区。
+8. **品牌只保留一个来源**：Logo 原始资产以 `resources/icon/logo.svg` / `logo-mark.svg` 为准；
+   原型、商店素材和应用顶栏不得各自画一套近似图标。若优化 Logo，先更新 SVG 和对照截图，
+   再让 `TopTabBar`、原型和商店素材共同复用，并检查深色、浅色、OLED 背景下的对比度。

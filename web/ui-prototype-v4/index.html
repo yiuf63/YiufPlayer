@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="Yiuf Player v4 放映室 UI 原型" />
+  <title>Yiuf Player · v4 UI Prototype</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="prototype-shell">
+    <div class="prototype-toolbar">
+      <strong>YIUF PLAYER <span>/</span> UI PROTOTYPE <em>v4 放映室</em></strong>
+      <div class="toolbar-actions">
+        <button class="toolbar-button active" data-preview="deck">Deck 1280×800</button>
+        <button class="toolbar-button" data-preview="wide">Desktop 1440×900</button>
+        <button class="toolbar-button" data-preview="compact">Compact 1024×640</button>
+        <button class="toolbar-button meta-choice active" data-meta="metadata">有元数据</button>
+        <button class="toolbar-button meta-choice" data-meta="none">未配置刮削</button>
+        <button class="toolbar-button theme-choice active" data-theme="dark">Dark</button>
+        <button class="toolbar-button theme-choice" data-theme="light">Light</button>
+        <button class="toolbar-button theme-choice" data-theme="oled">OLED</button>
+        <button class="toolbar-button" id="lang-toggle">中文 / EN</button>
+      </div>
+    </div>
+
+    <main class="app-frame" id="app-frame" data-preview="deck">
+      <header class="app-header">
+        <button class="brand" data-route="library" aria-label="回到媒体库"><img class="brand-logo" src="../../resources/icon/logo.svg" alt="Yiuf Player" /><span>Yiuf</span></button>
+        <nav class="top-nav" aria-label="主导航">
+          <button class="nav-item active" data-route="library">媒体库</button>
+          <button class="nav-item" data-route="files">文件</button>
+          <button class="nav-item" data-route="history">历史</button>
+          <button class="nav-item" data-route="settings">设置</button>
+        </nav>
+        <div class="header-status"><span>22:40</span><span class="status-wifi">◔</span><span class="status-battery">▰</span></div>
+      </header>
+
+      <div class="screen-wrap">
+        <section class="screen" id="library-screen" data-screen="library"></section>
+        <section class="screen" id="files-screen" data-screen="files"></section>
+        <section class="screen" id="history-screen" data-screen="history"></section>
+        <section class="screen" id="settings-screen" data-screen="settings"></section>
+        <section class="screen" id="series-screen" data-screen="series"></section>
+        <section class="screen player-screen" id="player-screen" data-screen="player"></section>
+      </div>
+      <footer class="hint-bar" id="hint-bar"></footer>
+      <div class="toast" id="toast" role="status"></div>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
