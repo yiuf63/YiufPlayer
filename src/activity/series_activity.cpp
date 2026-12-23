@@ -116,12 +116,14 @@ brls::View* SeriesActivity::createContentView() {
                 std::to_string(series_.episodes.size()) +
                 i18n::tr("series.total_suffix", " 集");
     }
-    const std::string overview = series_.overview.empty()
-        ? i18n::tr("series.no_meta_overview",
-                   "尚未配置刮削器。仍可按文件名识别分集并播放；配置后可补充简介、海报与评分。")
-        : series_.overview;
+    // 没有刮削简介时不放大段「尚未配置刮削器」说明：
+    // 刮削是可选项，未配置的用户只是想按文件名看片。
+    // 本地可得信息（本地文件 / 分辨率 / 集数）已在 meta 行里给出。
+    const std::string overview = series_.overview;
 
-    const float HERO_H = has_still ? 184.0f : 146.0f;
+    // 简介为空时收一点 hero 高度，避免底部留一块解释性空白。
+    const float HERO_H = has_still ? (overview.empty() ? 132.0f : 184.0f)
+                                   : (overview.empty() ? 112.0f : 146.0f);
 
     class SeriesHero : public brls::Box {
     public:

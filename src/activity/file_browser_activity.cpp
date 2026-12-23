@@ -258,54 +258,6 @@ public:
     brls::Box* content_ = nullptr;
 };
 
-// 未配置刮削器时的低干扰提示条（v4 首页）。
-// 整条不可聚焦；右侧「去设置」是一个真实的 ToolButton（触摸 / 手柄都能到达，
-// 且被 LibraryRootBox::getDefaultFocus 跳过，不会抢走内容卡的首焦点）。
-class ScraperSetupNote : public brls::Box {
-public:
-    explicit ScraperSetupNote(ToolButton* action) : action_(action) {
-        this->setAxis(brls::Axis::ROW);
-        this->setWidthPercentage(100.0f);
-        this->setHeight(66.0f);
-        this->setAlignItems(brls::AlignItems::CENTER);
-        this->setJustifyContent(brls::JustifyContent::FLEX_END);
-        this->setPaddingLeft(54.0f);
-        this->setPaddingRight(14.0f);
-        this->setMarginBottom(4.0f);
-        this->setFocusable(false);
-        if (action_) this->addView(action_);
-    }
-    void draw(NVGcontext* vg, float x, float y, float width, float height,
-              brls::Style style, brls::FrameContext* ctx) override {
-        const auto& pal = ui::palette();
-        const float ix = x + 2.0f, iy = y + 5.0f;
-        const float iw = width - 4.0f, ih = height - 10.0f;
-        ui::fillRoundRect(vg, ix, iy, iw, ih, ui::radius::md,
-                          ui::rgba(pal.warm, 0.08f));
-        ui::strokeRoundRect(vg, ix, iy, iw, ih, ui::radius::md,
-                            ui::rgba(pal.warm, 0.32f), 1.0f);
-        const float icon_cx = x + 28.0f;
-        const float cy = y + height * 0.5f;
-        ui::drawIcon(vg, ui::Icon::Info, icon_cx, cy, 18.0f,
-                     ui::rgba(pal.warm, 0.95f), 1.9f);
-        float text_w = width - 54.0f - 18.0f - (action_ ? action_->getWidth() : 90.0f) - 30.0f;
-        text_w = std::max(80.0f, text_w);
-        ui::textClipped(vg, x + 50.0f, cy - 10.0f, ui::font::detail(), pal.text,
-                        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
-                        i18n::tr("library.no_scraper_title", "尚未配置刮削器"),
-                        text_w, ui::Weight::Strong);
-        ui::textClipped(vg, x + 50.0f, cy + 11.0f, ui::font::caption(),
-                        ui::rgba(pal.textDim, 0.9f),
-                        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
-                        i18n::tr("library.no_scraper_desc",
-                                 "仍可按文件名浏览和播放；配置后可补充海报、简介与评分。"),
-                        text_w);
-        brls::Box::draw(vg, x, y, width, height, style, ctx);
-    }
-private:
-    ToolButton* action_ = nullptr;
-};
-
 // 扫描进度浮条（v4）：底部常驻一条低干扰进度 + 取消按钮。
 // 扫描期间任何页面都能看到进度；取消只停止遍历，不丢弃已有媒体库内容。
 class ScanProgressBanner : public brls::Box {
@@ -1637,6 +1589,11 @@ brls::View* FileBrowserActivity::createLibraryView() {
     root->content_ = library_list_;   // 默认焦点指向内容区第一个卡片
     library_root_for_test_ = root;
 
+    // 刮削是可选项：未安装时首页不再显示常驻提示，只在设置页保留入口。
+    if (PluginManager::getInstance().getScraperPluginPaths().empty()) {
+        brls::Logger::info("媒体库首页：未配置刮削器，不显示常驻提示（刮削为可选项）");
+    }
+
     // 首次进入时若无缓存则触发一次扫描。
     //
     // 只判「整个库为空」不够：新加一个文件夹之后库里已经有东西，
@@ -2349,19 +2306,6 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         }
     }
 
-    // ── 未配置刮削器：低干扰提示 + 去设置入口 ──
-    if (PluginManager::getInstance().getScraperPluginPaths().empty()) {
-        auto* go = new ToolButton(i18n::tr("library.go_settings", "去设置"),
-                                  ui::Icon::Sliders, 13.0f);
-        go->setCompact(true);
-        go->registerClickAction([this](brls::View*) {
-            this->settings_category_ = 4;   // 网络与插件（刮削器设置所在）
-            this->selectTabForTest(3);
-            return true;
-        });
-        library_list_->addView(new ScraperSetupNote(go));
-    }
-
     // ── 分区标题行：我的媒体库 + 分段筛选 + 搜索 / 视图 ──
     {
         auto* head = new brls::Box();
@@ -2909,6 +2853,14 @@ void FileBrowserActivity::requestThumbnails(const std::vector<MediaItem>& items)
 // 分类固定为：播放 / 字幕 / 媒体库 / 外观 / 网络与插件 / 关于。
 // 左栏常驻，不随右栏滚动 —— 从「播放」跳到「外观」只需按一次方向键。
 brls::View* FileBrowserActivity::createSettingsView() {
+    // 测试/截图钩子：直接打开指定设置分类（0..5）。
+    if (const char* cat_env = std::getenv("MUVIK_SETTINGS_CATEGORY")) {
+        int cat = std::atoi(cat_env);
+        if (cat >= 0 && cat <= 5) {
+            settings_category_ = cat;
+            brls::Logger::info("自检：设置页打开分类 {}", cat);
+        }
+    }
     auto* root = new brls::Box();
     root->setAxis(brls::Axis::ROW);
     root->setGrow(1.0f);
@@ -3302,8 +3254,25 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
         });
         list->addView(plugins);
 
-        // 默认刮削源：目录级「跟随默认」时用的就是它。
-        {
+        // 刮削器是**可选能力**：未安装时不打扰浏览与播放，
+        // 只在设置页的「网络与插件」分组里展示一行可选状态+入口；
+        // 已安装时才显示「默认刮削源」选择。
+        const auto optional_scrapers = PluginManager::getInstance().getScraperPluginPaths();
+        list->addView(new SectionHeader(i18n::tr("settings.group_scraper", "刮削（可选）")));
+        if (optional_scrapers.empty()) {
+            auto* row = new MediaCell(
+                ui::Icon::Search,
+                i18n::tr("settings.scraper_optional_unconfigured", "刮削器（可选）：未配置"),
+                i18n::tr("settings.scraper_optional_desc",
+                         "按文件名浏览与播放不受影响；需要海报、简介与评分时可在插件管理安装刮削插件"));
+            row->setChevron(true);
+            row->registerClickAction([](brls::View*) {
+                brls::Application::pushActivity(new PluginManagerActivity());
+                return true;
+            });
+            list->addView(row);
+            brls::Logger::info("设置页：刮削器（可选）未配置，显示可选入口");
+        } else {
             const std::string cur = ScraperDefaults::getDefaultSource();
             std::string label = i18n::tr("settings.scraper_default", "默认刮削源") + "：";
             label += cur.empty()
@@ -3320,6 +3289,7 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             });
             default_scraper_row_ = row;
             list->addView(row);
+            brls::Logger::info("设置页：已安装 {} 个可选刮削器", optional_scrapers.size());
         }
     } else {
         // ── 关于与系统 ──
