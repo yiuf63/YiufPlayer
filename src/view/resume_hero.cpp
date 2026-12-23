@@ -52,7 +52,24 @@ ResumeHero::ResumeHero(ResumeHeroSpec spec) : spec_(std::move(spec)) {
     // `registerClickAction`（调用点在 file_browser_activity）只挂
     // BUTTON_A 手柄动作；没有 TapGestureRecognizer 的话，手指点上去
     // 不触发（第 189 轮核对）。
-    this->addGestureRecognizer(new brls::TapGestureRecognizer(this));
+    // 触屏分区域命中：
+    //   · 主按钮区域 → 继续播放
+    //   · 次按钮区域 → 查看详情 / 影片信息
+    //   · 其他区域视为整卡（继续播放），避免"点了没反应"
+    // 旧实现整卡只有一个点击回调，导致视觉上的「影片信息」按钮实际也触发播放。
+    this->addGestureRecognizer(new brls::TapGestureRecognizer(
+        [this](brls::TapGestureStatus status, brls::Sound* sound) {
+            if (sound) *sound = brls::SOUND_CLICK;
+            if (status.state != brls::GestureState::END) return;
+            const float lx = status.position.x - this->getX();
+            const float ly = status.position.y - this->getY();
+            if (inInfoButton(lx, ly, this->getWidth(), this->getHeight())) {
+                if (on_info_cb_) on_info_cb_();
+                else if (on_play_cb_) on_play_cb_();
+                return;
+            }
+            if (on_play_cb_) on_play_cb_();
+        }));
     setHeight(has_art_ ? HEIGHT : COMPACT_H);
 }
 
@@ -60,6 +77,32 @@ void ResumeHero::setFocused(bool focused) {
     if (focused_ == focused) return;
     focused_ = focused;
     focus_t0_ = std::chrono::steady_clock::now();
+}
+
+// 判断触屏坐标是否落在「查看详情 / 影片信息」次按钮上。
+// 几何与 draw() 的按钮绘制保持一致（同一套文字宽度实测）。
+bool ResumeHero::inInfoButton(float lx, float ly, float width, float height) const {
+    NVGcontext* vg = brls::Application::getNVGContext();
+    if (!vg) return false;
+    const std::string secondary = i18n::tr("resume.info", "查看详情");
+    if (!has_art_) {
+        // 无图紧凑行：右侧保留独立的「查看详情」按钮，命中区与绘制一致。
+        const float sw = ui::textWidth(vg, ui::font::detail(), secondary) + 36.0f;
+        const float sx = width - 16.0f - sw;
+        const float sy = height * 0.5f - 18.0f;
+        return lx >= sx && lx <= sx + sw && ly >= sy && ly <= sy + 36.0f;
+    }
+    constexpr float CONTENT_INSET = 48.0f;
+    const float left = CONTENT_INSET + ui::space::lg;
+    const float btnY = height * 0.76f;
+    const float btnH = height * 0.20f;
+    if (ly < btnY || ly > btnY + btnH) return false;
+    const std::string primary = spec_.can_resume
+        ? i18n::tr("resume.play", "继续播放") : i18n::tr("resume.play", "播放");
+    const float pw = ui::textWidth(vg, ui::font::body(), primary) + 44.0f;
+    const float sw = ui::textWidth(vg, ui::font::body(), secondary) + 40.0f;
+    const float sx = left + pw + 12.0f;
+    return lx >= sx && lx <= sx + sw;
 }
 
 void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float height,
@@ -192,38 +235,29 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                             NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, eyebrow, titleMaxW);
         }
 
-        // ── 元信息 chips ──
+        // ── 元信息（纯文字，不再用一排胶囊）──
         //
-        // 设计稿在片名下方有一排深色半透明圆角标签（[1080P] [HEVC]
-        // [还剩 15 分钟]）。它解决的是「标题与进度条之间太空」的问题 ——
-        // 没有这排标签时，大字标题下面直接跳到细进度条，层级断层。
+        // v4 设计约束：技术元数据用纯文字；首页只告诉用户「看什么、看到哪、
+        // 怎么继续看」。分辨率 / 编码移到详情页，剩余时间只在 eyebrow 出现
+        // 一次（旧实现 eyebrow 与 chip 各写一次「还剩」，信息重复）。
         {
-            float chip_x = left;
-            const float chip_y = y + height * 0.575f;
-            const float chip_h = height * 0.115f;
-
-            auto draw_chip = [&](const std::string& text) {
-                if (text.empty()) return;
-                const float cw = ui::textWidth(vg, ui::font::detail(), text) + 22.0f;
-                ui::fillRoundRect(vg, chip_x, chip_y, cw, chip_h, chip_h * 0.5f,
-                                  ui::rgba(ui::hex(0x000000), 0.38f));
-                ui::strokeRoundRect(vg, chip_x, chip_y, cw, chip_h, chip_h * 0.5f,
-                                    ui::rgba(pal.text, 0.16f), 1.0f);
-                ui::text(vg, chip_x + cw * 0.5f, chip_y + chip_h * 0.5f,
-                         ui::font::detail(), ui::rgba(pal.text, 0.94f),
-                         NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, text);
-                chip_x += cw + 8.0f;
+            std::string meta;
+            auto add = [&](const std::string& part) {
+                if (part.empty()) return;
+                if (!meta.empty()) meta += "  ·  ";
+                meta += part;
             };
-
-            draw_chip(spec_.resolution_label);
-            draw_chip(spec_.codec_label);
-            // 「还剩 N 分钟」由已有的剩余时长换算 —— 与 eyebrow 里的
-            // 精确时间互补：chip 给粗粒度判断，eyebrow 给精确值。
-            if (spec_.can_resume && spec_.duration > spec_.position) {
-                const int64_t remain_min = (spec_.duration - spec_.position) / 60;
-                if (remain_min > 0) {
-                    draw_chip(i18n::tr("resume.remaining", "还剩 ") + std::to_string(remain_min) + i18n::tr("resume.minutes", " 分钟"));
-                }
+            if (!spec_.series_title.empty()) add(spec_.series_title);
+            if (!spec_.resolution_label.empty()) add(spec_.resolution_label);
+            if (spec_.duration > 0) {
+                add(MediaScanner::formatDuration(spec_.duration));
+            }
+            if (!meta.empty()) {
+                ui::textClipped(vg, left, y + height * 0.585f,
+                                ui::font::detail(),
+                                ui::rgba(pal.textDim, 0.92f),
+                                NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta,
+                                width * 0.55f);
             }
         }
 
@@ -256,28 +290,18 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             //
             // 设计稿的意图：手柄用户看"现在能按什么"应该指向按钮。
             // 整卡套描边会让焦点含义模糊（整块区域？还是里面某个操作？）。
-            if (fa > 0.01f) {
-                // 外发光：三层递减透明度，做出柔光晕
-                const float glow = 5.0f + 3.0f * fa;
-                ui::fillRoundRect(vg, left - glow, btnY - glow,
-                                  pw + glow * 2.0f, btnH + glow * 2.0f,
-                                  btnH * 0.5f + glow,
-                                  ui::rgba(pal.accent, 0.10f * fa));
-                ui::fillRoundRect(vg, left - glow * 0.55f, btnY - glow * 0.55f,
-                                  pw + glow * 1.1f, btnH + glow * 1.1f,
-                                  btnH * 0.5f + glow * 0.55f,
-                                  ui::rgba(pal.accent, 0.16f * fa));
-            }
+            // 焦点效果收敛为单圈清晰描边（旧版三层光圈像手柄测试工具）。
             ui::fillRoundRect(vg, left, btnY, pw, btnH, btnH * 0.5f, pal.accent);
             if (fa > 0.01f) {
-                ui::strokeRoundRect(vg, left, btnY, pw, btnH, btnH * 0.5f,
-                                    ui::rgba(ui::hex(0xFFFFFF), 0.85f * fa), 2.0f);
+                ui::strokeRoundRect(vg, left - 2.0f, btnY - 2.0f, pw + 4.0f,
+                                    btnH + 4.0f, btnH * 0.5f + 2.0f,
+                                    ui::rgba(pal.text, fa), 2.2f);
             }
             ui::text(vg, left + pw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
                      pal.accentInk, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, primary,
                      ui::Weight::Strong);
 
-            const std::string secondary = i18n::tr("resume.info", "影片信息");
+            const std::string secondary = i18n::tr("resume.info", "查看详情");
             const float sw = ui::textWidth(vg, ui::font::body(), secondary) + 40.0f;
             const float sx = left + pw + 12.0f;
             ui::fillRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
@@ -307,8 +331,19 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                        ui::rgba(pal.accent, 0.14f + 0.10f * fa));
         ui::drawIcon(vg, ui::Icon::Play, cx, cy, 13.0f + fa, pal.accent, 2.1f);
 
+        const std::string secondary = i18n::tr("resume.info", "查看详情");
+        const float sw = ui::textWidth(vg, ui::font::detail(), secondary) + 36.0f;
+        const float sbx = x + width - 16.0f - sw;
+        const float sby = y + height * 0.5f - 18.0f;
+        ui::fillRoundRect(vg, sbx, sby, sw, 36.0f, 18.0f,
+                          ui::rgba(ui::hex(0x0B0E13), 0.55f));
+        ui::strokeRoundRect(vg, sbx, sby, sw, 36.0f, 18.0f,
+                            ui::rgba(pal.text, 0.38f), 1.0f);
+        ui::text(vg, sbx + sw * 0.5f, sby + 18.0f, ui::font::detail(), pal.text,
+                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
+
         const float tx = cx + iconR + ui::space::lg;
-        const float tw = width - (tx - x) - pad;
+        const float tw = width - (tx - x) - pad - sw - 12.0f;
 
         const std::string title = spec_.title.empty() ? spec_.item.name : spec_.title;
         ui::textClipped(vg, tx, y + height * 0.5f - 4.0f, ui::font::title(),

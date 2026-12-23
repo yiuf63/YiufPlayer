@@ -58,6 +58,8 @@
 #include "utils/keymap.hpp"
 #include "theme/muvik_theme.hpp"
 #include "ui/icons.hpp"
+#include "ui/design.hpp"
+#include "utils/subtitle_style.hpp"
 #include "utils/i18n.hpp"
 #include "utils/video_probe.hpp"
 #include "activity/player_activity.hpp"
@@ -192,6 +194,25 @@ private:
     Slot slot_;
 };
 
+// 设置页两栏的圆角表面底板（自绘底色 + 描边，再交给 Box 画子项）。
+class SettingsPanelBox : public brls::Box {
+public:
+    SettingsPanelBox() {
+        this->setAxis(brls::Axis::COLUMN);
+        this->setFocusable(false);
+    }
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              brls::Style style, brls::FrameContext* ctx) override {
+        const auto& pal = ui::palette();
+        if (width > 2.0f && height > 2.0f) {
+            ui::fillRoundRect(vg, x, y, width, height, ui::radius::lg, pal.surface);
+            ui::strokeRoundRect(vg, x, y, width, height, ui::radius::lg,
+                                ui::rgba(pal.outline, 0.55f), 1.0f);
+        }
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+};
+
 // 收集容器里的可聚焦控件（卡片装在行 Box 里，所以要下探两层）。
 // 列表重建后必须有人把焦点接过来：焦点一旦落在被删掉的子项上，
 // View 析构会把它置空，手柄按 A 就没有反应，ScrollingFrame 还会
@@ -237,6 +258,148 @@ public:
     brls::Box* content_ = nullptr;
 };
 
+// 未配置刮削器时的低干扰提示条（v4 首页）。
+// 整条不可聚焦；右侧「去设置」是一个真实的 ToolButton（触摸 / 手柄都能到达，
+// 且被 LibraryRootBox::getDefaultFocus 跳过，不会抢走内容卡的首焦点）。
+class ScraperSetupNote : public brls::Box {
+public:
+    explicit ScraperSetupNote(ToolButton* action) : action_(action) {
+        this->setAxis(brls::Axis::ROW);
+        this->setWidthPercentage(100.0f);
+        this->setHeight(66.0f);
+        this->setAlignItems(brls::AlignItems::CENTER);
+        this->setJustifyContent(brls::JustifyContent::FLEX_END);
+        this->setPaddingLeft(54.0f);
+        this->setPaddingRight(14.0f);
+        this->setMarginBottom(4.0f);
+        this->setFocusable(false);
+        if (action_) this->addView(action_);
+    }
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              brls::Style style, brls::FrameContext* ctx) override {
+        const auto& pal = ui::palette();
+        const float ix = x + 2.0f, iy = y + 5.0f;
+        const float iw = width - 4.0f, ih = height - 10.0f;
+        ui::fillRoundRect(vg, ix, iy, iw, ih, ui::radius::md,
+                          ui::rgba(pal.warm, 0.08f));
+        ui::strokeRoundRect(vg, ix, iy, iw, ih, ui::radius::md,
+                            ui::rgba(pal.warm, 0.32f), 1.0f);
+        const float icon_cx = x + 28.0f;
+        const float cy = y + height * 0.5f;
+        ui::drawIcon(vg, ui::Icon::Info, icon_cx, cy, 18.0f,
+                     ui::rgba(pal.warm, 0.95f), 1.9f);
+        float text_w = width - 54.0f - 18.0f - (action_ ? action_->getWidth() : 90.0f) - 30.0f;
+        text_w = std::max(80.0f, text_w);
+        ui::textClipped(vg, x + 50.0f, cy - 10.0f, ui::font::detail(), pal.text,
+                        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
+                        i18n::tr("library.no_scraper_title", "尚未配置刮削器"),
+                        text_w, ui::Weight::Strong);
+        ui::textClipped(vg, x + 50.0f, cy + 11.0f, ui::font::caption(),
+                        ui::rgba(pal.textDim, 0.9f),
+                        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
+                        i18n::tr("library.no_scraper_desc",
+                                 "仍可按文件名浏览和播放；配置后可补充海报、简介与评分。"),
+                        text_w);
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+private:
+    ToolButton* action_ = nullptr;
+};
+
+// 扫描进度浮条（v4）：底部常驻一条低干扰进度 + 取消按钮。
+// 扫描期间任何页面都能看到进度；取消只停止遍历，不丢弃已有媒体库内容。
+class ScanProgressBanner : public brls::Box {
+public:
+    ScanProgressBanner() {
+        this->setFocusable(false);
+        this->setPositionType(brls::PositionType::ABSOLUTE);
+        this->setPositionLeft(48.0f);
+        this->setPositionRight(48.0f);
+        this->setPositionBottom(14.0f);
+        this->setHeight(58.0f);
+        this->setAxis(brls::Axis::ROW);
+        this->setAlignItems(brls::AlignItems::CENTER);
+        this->setJustifyContent(brls::JustifyContent::FLEX_END);
+        this->setPaddingRight(12.0f);
+        this->setVisibility(brls::Visibility::GONE);
+
+        cancel_btn_ = new ToolButton(i18n::tr("library.cancel_scan", "取消扫描"),
+                                     ui::Icon::Close, 13.0f);
+        cancel_btn_->setCompact(true);
+        // 隐藏时不能留在焦点链里：borealis 的 Box::getNextFocus 只看
+        // isFocusable()，不看父容器 visibility，隐藏的取消按钮会抢走
+        // 列表里的 DOWN 导航（实测把文件夹内的首焦点卡在取消扫描上）。
+        cancel_btn_->setFocusable(false);
+        cancel_btn_->registerClickAction([this](brls::View*) {
+            if (on_cancel_) on_cancel_();
+            return true;
+        });
+        this->addView(cancel_btn_);
+    }
+    void setOnCancel(std::function<void()> cb) { on_cancel_ = std::move(cb); }
+    void start() {
+        active_ = true;
+        done_ = 0;
+        total_ = 0;
+        current_.clear();
+        this->setVisibility(brls::Visibility::VISIBLE);
+        if (cancel_btn_) cancel_btn_->setFocusable(true);
+    }
+    void finish() {
+        active_ = false;
+        this->setVisibility(brls::Visibility::GONE);
+        if (cancel_btn_) cancel_btn_->setFocusable(false);
+    }
+    void update(int done, int total, const std::string& current) {
+        active_ = true;
+        done_ = done;
+        total_ = total;
+        current_ = current;
+        if (this->getVisibility() != brls::Visibility::VISIBLE)
+            this->setVisibility(brls::Visibility::VISIBLE);
+        if (cancel_btn_ && !cancel_btn_->isFocusable())
+            cancel_btn_->setFocusable(true);
+    }
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              brls::Style style, brls::FrameContext* ctx) override {
+        if (!active_) {
+            brls::Box::draw(vg, x, y, width, height, style, ctx);
+            return;
+        }
+        const auto& pal = ui::palette();
+        ui::fillRoundRect(vg, x, y, width, height, ui::radius::lg,
+                          ui::rgba(pal.surfaceRaised, 0.96f));
+        ui::strokeRoundRect(vg, x, y, width, height, ui::radius::lg,
+                            ui::rgba(pal.accent, 0.45f), 1.0f);
+        const float text_w = std::max(120.0f, width - 150.0f);
+        const std::string cur_name = std::filesystem::path(current_).filename().string();
+        std::string line = i18n::tr("library.scanning_progress", "正在扫描媒体库…");
+        if (total_ > 0) line += "  " + std::to_string(done_) + " / " + std::to_string(total_);
+        if (!cur_name.empty()) line += "  ·  " + cur_name;
+        const float cy = y + height * 0.5f;
+        ui::textClipped(vg, x + 22.0f, cy - 8.0f, ui::font::detail(), pal.text,
+                        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, line, text_w);
+        const float bar_x = x + 22.0f;
+        const float bar_y = y + height - 16.0f;
+        const float bar_w = std::max(60.0f, width - 160.0f);
+        ui::fillRoundRect(vg, bar_x, bar_y, bar_w, 4.0f, 2.0f,
+                          ui::rgba(pal.outline, 0.85f));
+        const float ratio = total_ > 0
+            ? std::clamp(static_cast<float>(done_) / static_cast<float>(total_), 0.0f, 1.0f)
+            : 0.12f;
+        ui::fillRoundRect(vg, bar_x, bar_y, std::max(6.0f, bar_w * ratio), 4.0f,
+                          2.0f, pal.accent);
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+private:
+    ToolButton* cancel_btn_ = nullptr;
+    std::function<void()> on_cancel_;
+    bool active_ = false;
+    int done_ = 0;
+    int total_ = 0;
+    std::string current_;
+};
+
 // 一条视频在列表和网格里要显示的三行信息。
 // 抽出来是因为两种卡片形态必须显示同一份数据 —— 各自算一遍的结果是
 // 同一条片子在列表里标「已看 30%」、在网格里没有进度条。
@@ -259,9 +422,10 @@ constexpr int kMaxPerRow = 4;
 // 上限仍是 4 张：一张卡再宽下去，16:9 缩略图会高到挤掉文字区；
 // 下限不设（1 张就占满一整行），因为「一行一个目录」是合理的展示。
 float rowItemPercent(int count_in_row) {
-    if (count_in_row <= 0) return 100.0f;
-    const int n = std::min(count_in_row, kMaxPerRow);
-    return 100.0f / static_cast<float>(n);
+    // v4：文件夹卡固定 4 列网格，不再按数量拉伸成巨幅卡片。
+    // 数量少时留白比超大卡片更自然（原型 folder-grid 4 列）。
+    (void)count_in_row;
+    return 100.0f / static_cast<float>(kMaxPerRow);
 }
 
 // 给每个条目补上刮削标题。
@@ -396,7 +560,21 @@ brls::View* FileBrowserActivity::createContentView() {
     // 内容区因此拿到完整的 1280 宽度，卡片可以更大、更沉浸。
     tab_frame_->setSidebarHidden(true);
 
-    frame_ = new brls::AppletFrame(tab_frame_);
+    // 内容区外层包一层：TabFrame + 底部扫描进度浮条（绝对定位，
+    // 跨标签常驻；AppletFrame 内容区不含 header/footer，所以不会盖住它们）。
+    auto* content_wrap = new brls::Box();
+    content_wrap->setAxis(brls::Axis::COLUMN);
+    tab_frame_->setGrow(1.0f);
+    content_wrap->addView(tab_frame_);
+    scan_banner_ = new ScanProgressBanner();
+    scan_banner_->setOnCancel([this]() {
+        scan_cancel_requested_.store(true);
+        MediaLibrary::getInstance().requestCancel();
+        brls::Application::notify(i18n::tr("library.scan_cancelled", "已取消扫描"));
+    });
+    content_wrap->addView(scan_banner_);
+
+    frame_ = new brls::AppletFrame(content_wrap);
     // 标题由我们自己的品牌区画，清空默认标题文字
     frame_->setTitle("");
 
@@ -473,7 +651,7 @@ brls::View* FileBrowserActivity::createContentView() {
         tab_frame_->selectTab(active_tab_index_);
         if (top_tab_bar_) top_tab_bar_->setActive(active_tab_index_);
         return true;
-    });
+    }, true);
     frame_->registerAction(i18n::tr("nav.next_tab", "下一页"),
                            brls::ControllerButton::BUTTON_RB,
                            [this](brls::View*) {
@@ -483,7 +661,7 @@ brls::View* FileBrowserActivity::createContentView() {
         tab_frame_->selectTab(active_tab_index_);
         if (top_tab_bar_) top_tab_bar_->setActive(active_tab_index_);
         return true;
-    });
+    }, true);
 
     // 手柄设置/菜单键 (BUTTON_START / ☰)：直接切换到「设置」标签页，而不是闪退
     frame_->registerAction(i18n::tr("common.settings", "设置"),
@@ -494,7 +672,7 @@ brls::View* FileBrowserActivity::createContentView() {
             if (top_tab_bar_) top_tab_bar_->setActive(3);
         }
         return true;
-    });
+    }, true);
 
     // 安装「正在播放」条。状态刷新回调由 NowPlayingBar 统一挂载
     // （见 ensureCallback()），二级页面各自安装的播放条也会一起刷新。
@@ -570,7 +748,30 @@ brls::View* FileBrowserActivity::createContentView() {
                 // 不是打开播放页 —— 用同一比例 0.28 会正好压在它上面
                 //（实测命中 ResumeHero 1090x192）。往下挪到「全部媒体」
                 // 那一行的影片卡片上，才是真正的「打开这个视频」。
-                const brls::Point tap_pt(vw * 0.30f, vh * 0.38f);
+                brls::Point tap_pt(vw * 0.30f, vh * 0.38f);
+                // v4 首页目录卡固定 4 列后，0.30 宽可能落到第一张卡右侧空白。
+                // 直接从媒体库列表里找第一张 MediaFolderCard，点它的中心。
+                {
+                    std::function<MediaFolderCard*(brls::View*)> find_card =
+                        [&](brls::View* v) -> MediaFolderCard* {
+                            if (!v) return nullptr;
+                            if (auto* c = dynamic_cast<MediaFolderCard*>(v)) return c;
+                            if (auto* box = dynamic_cast<brls::Box*>(v)) {
+                                for (auto* ch : box->getChildren()) {
+                                    if (auto* found = find_card(ch)) return found;
+                                }
+                            }
+                            return nullptr;
+                        };
+                    if (library_list_) {
+                        if (auto* card = find_card(library_list_)) {
+                            if (card->getWidth() > 0.0f && card->getHeight() > 0.0f) {
+                                tap_pt = brls::Point(card->getX() + card->getWidth() * 0.5f,
+                                                     card->getY() + card->getHeight() * 0.5f);
+                            }
+                        }
+                    }
+                }
                 brls::View* target = root->hitTest(tap_pt);
                 if (!target) { brls::Logger::warning("hitTest 没有命中任何控件"); return; }
                 brls::Logger::info("自检：命中 {}（{}x{}）点击点 ({:.0f},{:.0f})",
@@ -1097,8 +1298,11 @@ void FileBrowserActivity::renderSourcesContent() {
         current_items_ = MediaScanner::getInstance().listDirectory(current_path_);
 
         if (current_items_.empty()) {
-            list->addView(new EmptyState(ui::Icon::Folder, i18n::tr("files.empty_dir", "空目录"),
-                                         i18n::tr("files.empty_dir_desc", "支持常见的视频 / 音频格式与同名字幕文件")));
+            auto* empty = new EmptyState(ui::Icon::Folder, i18n::tr("files.empty_dir", "空目录"),
+                                         i18n::tr("files.empty_dir_desc", "支持常见的视频 / 音频格式与同名字幕文件"));
+            empty->setAction(i18n::tr("history.go_library", "浏览媒体库"),
+                             [this]() { selectTabForTest(0); }, ui::Icon::Video);
+            list->addView(empty);
         } else {
             std::vector<MediaItem> playable_playlist;
             for (const auto& item : current_items_) {
@@ -1405,7 +1609,7 @@ brls::View* FileBrowserActivity::createLibraryView() {
     library_root_ = root;
     library_root_->setAxis(brls::Axis::COLUMN);
     library_root_->setGrow(1.0f);
-    library_root_->addView(makeLibraryToolbar());
+    // v4：搜索与视图/排序收进「我的媒体库」分区标题行，首屏第一视觉是内容。
 
     library_scroller_ = new brls::ScrollingFrame();
     library_scroller_->setGrow(1.0f);
@@ -1527,7 +1731,7 @@ brls::View* FileBrowserActivity::createLibraryView() {
         [this](brls::View*) {
             startLibraryScan();
             return true;
-        }, false);
+        }, true);
 
     // B 在文件夹内部是「上一级」，在总览上才交给系统（退出界面）。
     // 不接管的话，从文件夹里退出去会直接关掉整个 Activity。
@@ -1698,8 +1902,13 @@ void FileBrowserActivity::renderLibraryContent() {
         if (const std::string* id = viewIdentity(prev)) prev_identity = *id;
     }
     const bool focus_was_lost = (prev == nullptr) || brls::Application::isViewDead(prev);
+    const bool prev_was_toolbar =
+        (prev != nullptr && (prev == library_search_btn_ || prev == library_view_btn_));
 
     library_list_->clearViews();
+    // 工具按钮现在在列表内部重建，旧指针随 clearViews 一起失效。
+    library_search_btn_ = nullptr;
+    library_view_btn_ = nullptr;
 
     auto& lib = MediaLibrary::getInstance();
     if (lib.getFolders().empty()) {
@@ -1934,7 +2143,7 @@ void FileBrowserActivity::renderLibraryContent() {
                 // 原来在哪一项就还给哪一项（越界时退到最后一项）
                 const int idx = std::min(prev_idx, static_cast<int>(items.size()) - 1);
                 brls::Application::giveFocus(items[idx]);
-            } else if (focus_was_lost || ((prev == library_search_btn_ || prev == library_view_btn_) && library_query_.empty())) {
+            } else if (focus_was_lost || (prev_was_toolbar && library_query_.empty())) {
                 // 列表初次填充或失去焦点时，首个卡片获得焦点；若用户未主动搜索，默认焦点切回卡片
                 brls::Application::giveFocus(items[0]);
             }
@@ -2036,11 +2245,24 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         const auto& opt = LibraryViewOptions::get();
         const bool narrowing = opt.content != LibraryContent::All ||
                                opt.filter != LibraryFilter::All;
-        library_list_->addView(narrowing
+        EmptyState* empty = narrowing
             ? new EmptyState(ui::Icon::Filter, i18n::tr("lib.filter_empty", "当前筛选下没有条目"),
                              i18n::tr("lib.filter_empty_desc", "换一个内容类型或筛选条件试试\n按 BACK 打开视图与排序"))
             : new EmptyState(ui::Icon::Video, i18n::tr("lib.no_media", "这些文件夹里还没有媒体文件"),
-                             i18n::tr("lib.no_media_desc", "支持的视频与音频会自动进库\n按 Y 可以重新扫描")));
+                             i18n::tr("lib.no_media_desc", "支持的视频与音频会自动进库\n按 Y 可以重新扫描"));
+        if (narrowing) {
+            empty->setAction(i18n::tr("library.reset_filter", "重置筛选"), [this]() {
+                LibraryViewOptions::get().reset();
+                LibraryViewOptions::get().save();
+                refreshToolbar();
+                renderLibraryContent();
+            }, ui::Icon::Filter);
+        } else {
+            empty->setAction(i18n::tr("library.rescan_btn", "重新扫描"), [this]() {
+                startLibraryScan();
+            }, ui::Icon::Search);
+        }
+        library_list_->addView(empty);
         return;
     }
 
@@ -2059,82 +2281,109 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
 
     ResumeHeroSpec hero_spec;
     if (LibraryViewOptions::get().showsRecent() && buildResumeHero(hero_spec)) {
-        // 主视觉自己也要抽帧。
-        //
-        // 实测问题：首页只对「文件夹卡的前四个条目」排队抽帧，续播块
-        // 不在其中 —— 于是它永远走无图紧凑行，即使缓存里已经有那部片的帧。
-        // 两张卡片读的是同一个 ThumbnailCache，漏了谁就永远是占位。
         want_thumbs.push_back(hero_spec.item);
+        library_list_->addView(new SectionHeader(
+            i18n::tr("library.continue_watching", "继续观看")));
 
         auto* hero = new ResumeHero(hero_spec);
-        // 沉浸式：让剧照铺满整个屏幕宽度。
-        //
-        // 视觉评审指出设计稿的续播区是「全屏沉浸式背景」，而当前实现
-        // 被包在带圆角的封闭卡片里、四周有黑边留白，像广告 Banner。
-        //
-        // 实现上只靠负 margin 不够：实测把 marginRight 调到 -63 之后，
-        // 右边缘仍停在 x=1217（屏幕宽 1280）—— 负 margin 只影响定位，
-        // 宽度仍按父容器的 100% 算。所以宽度要额外多给一个边距的量。
-        //
-        // 左 margin 负值 + 宽度超出 100% 的这半份，合起来刚好铺满。
-        hero->setMarginLeft(-CONTENT_SAFE_MARGIN);
-        hero->setWidthPercentage(
-            100.0f + (CONTENT_SAFE_MARGIN * 2.0f / 1184.0f) * 100.0f);
         hero->setHeight(hero->isCompact() ? ResumeHero::COMPACT_H : ResumeHero::HEIGHT);
         hero->setIdentity(hero_spec.item.path);
         const MediaItem hero_item = hero_spec.item;
         const bool hero_resume = hero_spec.can_resume;
         const int64_t hero_pos = hero_spec.position;
-        hero->registerClickAction([hero_item, hero_resume, hero_pos](brls::View*) {
+
+        auto play_fn = [hero_item, hero_resume, hero_pos]() {
             auto items = MediaLibrary::getInstance().getVideos();
             size_t idx = 0;
             for (size_t i = 0; i < items.size(); ++i) {
                 if (items[i].path == hero_item.path) { idx = i; break; }
             }
-            if (items.empty()) return true;
-            // 断点由 PlayerActivity 自己按 canResume() 决定，
-            // 这里不传位置 —— 避免出现「首页说续播、播放器说从头」的第二套判断。
+            if (items.empty()) return;
             (void)hero_resume;
             (void)hero_pos;
             brls::Application::pushActivity(new PlayerActivity(items, idx));
+        };
+        auto info_fn = [this, hero_item]() {
+            // 剧集条目 → 剧集详情页；单片 → 本地媒体信息。
+            auto items = MediaLibrary::getInstance().getVideos();
+            const std::string dir = fs::path(hero_item.path).parent_path().string();
+            std::vector<MediaItem> siblings;
+            for (const auto& m : items) {
+                if (fs::path(m.path).parent_path().string() == dir) siblings.push_back(m);
+            }
+            if (siblings.size() >= 2) {
+                auto det = SeriesDetector::detect(siblings);
+                for (const auto& sg : det.series) {
+                    for (const auto& ep : sg.episodes) {
+                        if (ep.path == hero_item.path) {
+                            brls::Application::pushActivity(new SeriesActivity(sg));
+                            return;
+                        }
+                    }
+                }
+            }
+            showMediaInfo(hero_item.path, hero_item.name);
+        };
+
+        hero->setOnPlay(play_fn);
+        hero->setOnInfo(info_fn);
+        hero->registerClickAction([play_fn](brls::View*) {
+            play_fn();
             return true;
         });
+        // 手柄上的独立「查看详情」动作（A 播放 / X 详情）。
+        hero->registerAction(i18n::tr("resume.info", "查看详情"),
+                             brls::ControllerButton::BUTTON_X,
+                             [info_fn](brls::View*) {
+                                 info_fn();
+                                 return true;
+                             });
+        // 全宽：负边距 + 宽度补偿，让剧照铺满内容区（见原注释）。
+        hero->setMarginLeft(-CONTENT_SAFE_MARGIN);
+        hero->setWidthPercentage(
+            100.0f + (CONTENT_SAFE_MARGIN * 2.0f / 1184.0f) * 100.0f);
         library_list_->addView(hero);
-
         if (hero->isCompact()) {
-            // 无图时补一行说明，否则用户会以为「这里本该有封面却坏了」。
-            auto* note = new SectionHeader(
-                i18n::tr("library.no_art_note", "无缩略图：直接按 A 继续播放"));
-            library_list_->addView(note);
+            library_list_->addView(new SectionHeader(
+                i18n::tr("library.no_art_note", "无缩略图：直接按 A 继续播放")));
         }
     }
 
-    // ── 段标题行：左侧大标题，右侧筛选 chips ──
-    //
-    // 设计稿是「全部媒体」+ 右侧一排胶囊（全部/电影/剧集/音乐）。
-    // 这里复用 ToolButton 的 compact 模式（高 34、内边距小），
-    // 它自带 setActive（选中态）和点击处理，比自己画一套可交互控件省事
-    // 也更可靠 —— 焦点由框架管理，不必自己算命中。
+    // ── 未配置刮削器：低干扰提示 + 去设置入口 ──
+    if (PluginManager::getInstance().getScraperPluginPaths().empty()) {
+        auto* go = new ToolButton(i18n::tr("library.go_settings", "去设置"),
+                                  ui::Icon::Sliders, 13.0f);
+        go->setCompact(true);
+        go->registerClickAction([this](brls::View*) {
+            this->settings_category_ = 4;   // 网络与插件（刮削器设置所在）
+            this->selectTabForTest(3);
+            return true;
+        });
+        library_list_->addView(new ScraperSetupNote(go));
+    }
+
+    // ── 分区标题行：我的媒体库 + 分段筛选 + 搜索 / 视图 ──
     {
         auto* head = new brls::Box();
         head->setAxis(brls::Axis::ROW);
         head->setWidthPercentage(100.0f);
-        head->setHeight(48.0f);
+        head->setHeight(56.0f);
         head->setAlignItems(brls::AlignItems::CENTER);
         head->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
+        head->setMarginTop(6.0f);
+        head->setMarginBottom(6.0f);
 
-        // 左侧标题
         auto* title = new brls::Label();
-        title->setText(i18n::tr("library.all_media", "全部媒体"));
+        title->setText(i18n::tr("library.my_library", "我的媒体库"));
         title->setFontSize(ui::font::title());
         title->setTextColor(ui::palette().text);
         head->addView(title);
 
-        // 右侧 chips
-        auto* chips = new brls::Box();
-        chips->setAxis(brls::Axis::ROW);
-        chips->setAlignItems(brls::AlignItems::CENTER);
+        auto* right = new brls::Box();
+        right->setAxis(brls::Axis::ROW);
+        right->setAlignItems(brls::AlignItems::CENTER);
 
+        // 筛选：分段选择器（全部 / 视频 / 音乐）
         const auto cur = LibraryViewOptions::get().content;
         struct ChipDef { const char* id; LibraryContent value; std::string label; };
         const ChipDef defs[] = {
@@ -2146,26 +2395,45 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
             auto* b = new ToolButton(d.label, ui::Icon::None, 13.0f);
             b->setCompact(true);
             b->setActive(cur == d.value);
-            // 注意：chips 会出现在 DOM 序里文件夹卡之前，从而抢走首焦点。
-            // 这个问题在 LibraryRootBox::getDefaultFocus 里统一处理
-            // （跳过 ToolButton，优先给内容卡），不在每个 chip 上单独设。
-            const std::string id = d.id;
             const LibraryContent val = d.value;
             b->registerClickAction([this, val](brls::View*) {
                 LibraryViewOptions::get().content = val;
                 LibraryViewOptions::get().save();
-                // 重建内容：筛选变了要重新取列表
+                this->refreshToolbar();
                 this->renderLibraryContent();
                 return true;
             });
-            (void)id;
-            b->setMarginLeft(8.0f);
-            chips->addView(b);
+            b->setMarginLeft(6.0f);
+            right->addView(b);
         }
-        head->addView(chips);
+
+        // 搜索（紧凑图标 + 文案，仍保留原 ToolButton 路径/提示）
+        auto* search = new ToolButton(i18n::tr("common.search", "搜索"),
+                                      ui::Icon::Search, 13.0f);
+        search->setCompact(true);
+        search->setMarginLeft(10.0f);
+        search->registerClickAction([this](brls::View*) {
+            promptSearch();
+            return true;
+        });
+        right->addView(search);
+        library_search_btn_ = search;
+
+        auto* view_btn = new ToolButton(LibraryViewOptions::get().summary(),
+                                        ui::Icon::Sliders, 13.0f);
+        view_btn->setCompact(true);
+        view_btn->setChevron(true);
+        view_btn->setMarginLeft(6.0f);
+        view_btn->registerClickAction([this](brls::View*) {
+            openViewSheet();
+            return true;
+        });
+        right->addView(view_btn);
+        library_view_btn_ = view_btn;
+
+        head->addView(right);
         library_list_->addView(head);
     }
-
 
     // 一行 4 张。卡片自己左右各让 8，"缝"就有了，容器不需要管间距。
     brls::Box* row = nullptr;
@@ -2466,9 +2734,13 @@ void FileBrowserActivity::renderLibraryFolder(const std::vector<MediaLibrary::Gr
 
     // 5. 空状态
     if (subfolder_map.empty() && direct_videos.empty() && direct_audios.empty()) {
-        library_list_->addView(new EmptyState(
+        auto* empty = new EmptyState(
             ui::Icon::Folder, i18n::tr("lib.folder_empty", "这个文件夹里没有媒体文件"),
-            i18n::tr("lib.no_media_desc", "支持的视频与音频会自动进库\n按 Y 可以重新扫描")));
+            i18n::tr("lib.no_media_desc", "支持的视频与音频会自动进库\n按 Y 可以重新扫描"));
+        empty->setAction(i18n::tr("library.rescan_btn", "重新扫描"), [this]() {
+            startLibraryScan();
+        }, ui::Icon::Search);
+        library_list_->addView(empty);
     }
 }
 
@@ -2490,13 +2762,26 @@ void FileBrowserActivity::renderLibraryFlat(
 
     if (all.empty()) {
         if (!library_query_.empty()) {
-            library_list_->addView(new EmptyState(
+            auto* empty = new EmptyState(
                 ui::Icon::Search, i18n::tr("lib.search_no_match", "没有找到「") + library_query_ + "」",
-                i18n::tr("lib.search_try_other", "换个关键词，或再点一次搜索框清空")));
+                i18n::tr("lib.search_try_other", "换个关键词，或再点一次搜索框清空"));
+            empty->setAction(i18n::tr("common.clear", "清空"), [this]() {
+                library_query_.clear();
+                refreshToolbar();
+                renderLibraryContent();
+            }, ui::Icon::Close);
+            library_list_->addView(empty);
         } else {
-            library_list_->addView(new EmptyState(
+            auto* empty = new EmptyState(
                 ui::Icon::Filter, i18n::tr("lib.filter_empty", "当前筛选下没有条目"),
-                i18n::tr("lib.filter_empty_desc", "换一个内容类型或筛选条件试试\n按 BACK 打开视图与排序")));
+                i18n::tr("lib.filter_empty_desc", "换一个内容类型或筛选条件试试\n按 BACK 打开视图与排序"));
+            empty->setAction(i18n::tr("library.reset_filter", "重置筛选"), [this]() {
+                LibraryViewOptions::get().reset();
+                LibraryViewOptions::get().save();
+                refreshToolbar();
+                renderLibraryContent();
+            }, ui::Icon::Filter);
+            library_list_->addView(empty);
         }
         return;
     }
@@ -2619,310 +2904,535 @@ void FileBrowserActivity::requestThumbnails(const std::vector<MediaItem>& items)
 }
 
 // 设置页：原来散落在「存储位置」「视频库」里的配置项全部收在这里。
-// 内容页只留内容 —— 这是信息架构重排的核心，其余都是配套。
+// 设置页：左分类 + 右内容两栏（v4「放映室」）。
+//
+// 分类固定为：播放 / 字幕 / 媒体库 / 外观 / 网络与插件 / 关于。
+// 左栏常驻，不随右栏滚动 —— 从「播放」跳到「外观」只需按一次方向键。
 brls::View* FileBrowserActivity::createSettingsView() {
-    auto* scroller = new brls::ScrollingFrame();
+    auto* root = new brls::Box();
+    root->setAxis(brls::Axis::ROW);
+    root->setGrow(1.0f);
+    root->setAlignItems(brls::AlignItems::STRETCH);
+    root->setMarginLeft(CONTENT_SAFE_MARGIN);
+    root->setMarginRight(CONTENT_SAFE_MARGIN);
+    root->setPaddingTop(8.0f);
+    root->setPaddingBottom(8.0f);
+
+    auto* left = new SettingsPanelBox();
+    left->setWidth(236.0f);
+    left->setMarginRight(16.0f);
+    left->setPadding(10.0f);
+    settings_menu_slot_ = DynamicBox::makeSlot();
+    settings_menu_ = new DynamicBox(settings_menu_slot_);
+    *settings_menu_slot_ = settings_menu_;
+    settings_menu_->setAxis(brls::Axis::COLUMN);
+    left->addView(settings_menu_);
+    root->addView(left);
+
+    auto* right = new SettingsPanelBox();
+    right->setGrow(1.0f);
+    right->setPadding(8.0f);
+    brls::ScrollingFrame* scroller = new brls::ScrollingFrame();
     scroller->setGrow(1.0f);
-    scroller->setMarginRight(CONTENT_SAFE_MARGIN);
-    scroller->setMarginLeft(CONTENT_SAFE_MARGIN);
     styleScrollingFrame(scroller);
 
     settings_slot_ = DynamicBox::makeSlot();
     settings_list_ = new DynamicBox(settings_slot_);
     *settings_slot_ = settings_list_;
     settings_list_->setAxis(brls::Axis::COLUMN);
-    settings_list_->setPaddingBottom(28.0f);
+    settings_list_->setPaddingLeft(8.0f);
+    settings_list_->setPaddingRight(8.0f);
+    settings_list_->setPaddingBottom(24.0f);
     scroller->setContentView(settings_list_);
+    right->addView(scroller);
+    root->addView(right);
 
     renderSettingsContent();
-    return scroller;
+    return root;
 }
 
-void FileBrowserActivity::renderSettingsContent() {
+void FileBrowserActivity::selectSettingsCategory(int category) {
+    if (category < 0 || category > 5) return;
+    if (settings_category_ == category) return;
+    settings_category_ = category;
+    if (settings_menu_) {
+        int i = 0;
+        for (auto* child : settings_menu_->getChildren()) {
+            auto* cell = dynamic_cast<MediaCell*>(child);
+            if (!cell) continue;
+            cell->setSelected(i == category);
+            ++i;
+        }
+    }
+    // 点击回调来自左侧菜单 cell，这里只重建右侧面板，不销毁点击源。
+    renderSettingsPanel(false);
+}
+
+void FileBrowserActivity::renderSettingsMenu() {
+    if (settings_menu_slot_) settings_menu_ = *settings_menu_slot_;
+    if (!settings_menu_) return;
+    settings_menu_->clearViews();
+
+    // 菜单标题
+    auto* kicker = new brls::Label();
+    kicker->setText(i18n::tr("common.settings", "设置"));
+    kicker->setFontSize(ui::font::caption());
+    kicker->setTextColor(ui::palette().textMute);
+    kicker->setMarginLeft(14.0f);
+    kicker->setMarginTop(6.0f);
+    kicker->setMarginBottom(8.0f);
+    settings_menu_->addView(kicker);
+
+    struct CatDef { ui::Icon icon; std::string label; };
+    const CatDef cats[] = {
+        {ui::Icon::Play,       i18n::tr("settings.cat_playback",   "播放")},
+        {ui::Icon::Subtitles,  i18n::tr("settings.cat_subtitle",   "字幕")},
+        {ui::Icon::Folder,     i18n::tr("settings.cat_library",    "媒体库")},
+        {ui::Icon::Brightness, i18n::tr("settings.cat_appearance", "外观")},
+        {ui::Icon::Plugin,     i18n::tr("settings.cat_network",    "网络与插件")},
+        {ui::Icon::Info,       i18n::tr("settings.cat_about",      "关于")},
+    };
+    int idx = 0;
+    for (const auto& c : cats) {
+        auto* cell = new MediaCell(c.icon, c.label, "");
+        cell->setHeight(56.0f);
+        cell->setSelected(idx == settings_category_);
+        const int target = idx;
+        cell->registerClickAction([this, target](brls::View*) {
+            selectSettingsCategory(target);
+            return true;
+        });
+        settings_menu_->addView(cell);
+        ++idx;
+    }
+}
+
+void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
     if (settings_slot_) settings_list_ = *settings_slot_;
     if (!settings_list_) return;
 
     int prev_idx = -1;
     brls::View* prev = brls::Application::getCurrentFocus();
-    bool focus_was_lost = false;
-    if (prev) {
+    const bool prev_in_settings_list = [&]() {
+        if (!prev) return false;
         std::vector<brls::View*> old_items;
         collectFocusables(settings_list_, old_items);
         for (size_t i = 0; i < old_items.size(); ++i) {
-            if (old_items[i] == prev) { prev_idx = (int)i; break; }
+            if (old_items[i] == prev) { prev_idx = static_cast<int>(i); return true; }
         }
-        if (prev_idx < 0) focus_was_lost = true;
-    } else {
-        focus_was_lost = true;
-    }
+        return false;
+    }();
+    (void)prev_in_settings_list;
 
+    // 销毁旧内容前清掉指向旧行的指针，避免回调里悬垂。
+    default_scraper_row_ = nullptr;
     settings_list_->clearViews();
 
     auto* list = settings_list_;
     auto& lib = MediaLibrary::getInstance();
 
-    // ── 媒体库 ──
-    list->addView(new SectionHeader(i18n::tr("library.title", "媒体库")));
+    auto addPanelHeader = [list](const std::string& label) {
+        auto* title = new brls::Label();
+        title->setText(label);
+        title->setFontSize(ui::font::title());
+        title->setTextColor(ui::palette().text);
+        title->setMarginLeft(8.0f);
+        title->setMarginTop(8.0f);
+        title->setMarginBottom(8.0f);
+        list->addView(title);
+    };
 
-    auto* add_folder = new MediaCell(
-        ui::Icon::Plus, i18n::tr("library.add_folder", "添加媒体文件夹"),
-        i18n::tr("settings.add_folder_desc", "选择包含视频 / 音乐的目录，自动扫描并记住"));
-    add_folder->registerClickAction([this](brls::View*) {
-        promptAddFolder();
-        return true;
-    });
-    list->addView(add_folder);
+    if (settings_category_ == 0) {
+        // ── 播放：显示 / 帧率 / 控制 ──
+        addPanelHeader(i18n::tr("settings.cat_playback", "播放"));
+        list->addView(new SectionHeader(i18n::tr("settings.group_playback_display", "播放与显示")));
 
-    for (const auto& f : lib.getFolders()) {
-        // **路径做 ~ 缩写。**
-        //
-        // 实测（第 150 轮，从商店截图 04 发现）：这一行直接显示
-        // `f.path` 的完整路径，而 `abbreviateHome()` 只对主目录内的路径
-        // 生效 —— 所以用户看到的是 /var/folders/... 或
-        // /Users/<name>/... 这样的长串，既占宽度又暴露用户名。
-        // 插件管理页早就用了 `shortenForDisplay()`，这里漏了。
-        auto* cell = new MediaCell(ui::Icon::Folder, f.display_name,
-                                   AppPaths::shortenForDisplay(f.path));
-        cell->setChevron(true);
-        std::string path = f.path;
-        std::string name = f.display_name;
-        cell->registerClickAction([this, path, name](brls::View*) {
-            showFolderOptions(path, name);
+        {
+            const bool fs = DisplayMode::isFullscreen();
+            auto* fs_row = new MediaCell(
+                ui::Icon::Aspect,
+                i18n::tr("settings.display", "显示与视口") + "：" + (fs ? i18n::tr("settings.fullscreen", "全屏") : i18n::tr("settings.windowed", "窗口")),
+                i18n::tr("settings.display_desc", "内置 16:10 / 16:9 / 宽屏与沉浸黑边适配"));
+            fs_row->registerClickAction([fs_row](brls::View*) {
+                DisplayMode::toggleFullscreen(true);
+                const bool now_fs = DisplayMode::isFullscreen();
+                fs_row->setTitle(i18n::tr("settings.display", "显示与视口") + "：" + (now_fs ? i18n::tr("settings.fullscreen", "全屏") : i18n::tr("settings.windowed", "窗口")));
+                return true;
+            });
+            list->addView(fs_row);
+        }
+        {
+            const int cur_fps = DisplayMode::getTargetFps();
+            auto* fps_row = new MediaCell(
+                ui::Icon::Sliders,
+                i18n::tr("settings.fps_limit", "帧率上限") + "：" + DisplayMode::getFpsLimitLabel(cur_fps),
+                i18n::tr("settings.fps_limit_desc", "自动跟随屏幕刷新率（OLED 90Hz / 外接高刷 120Hz+）或自定义限帧"));
+            fps_row->registerClickAction([this, fps_row](brls::View*) {
+                showFpsLimitDialog(fps_row);
+                return true;
+            });
+            list->addView(fps_row);
+        }
+
+        list->addView(new SectionHeader(i18n::tr("settings.group_playback_control", "控制")));
+        {
+            const bool swap = InputSettings::isSwapAB();
+            auto* swap_row = new MediaCell(
+                ui::Icon::Sliders,
+                i18n::tr("settings.swap_ab", "手柄确认键") + "：" + (swap ? i18n::tr("settings.layout_switch", "Switch 布局（右键确认 / 下键返回）") : i18n::tr("settings.layout_xbox", "Xbox 布局（下键确认 / 右键返回）")),
+                i18n::tr("settings.swap_ab_desc", "Nintendo Switch 风格或 Xbox/Steam 风格按键布局，即时生效"));
+            swap_row->registerClickAction([swap_row](brls::View*) {
+                InputSettings::toggleSwapAB();
+                const bool now_swap = InputSettings::isSwapAB();
+                swap_row->setTitle(i18n::tr("settings.swap_ab", "手柄确认键") + "：" +
+                                   (now_swap ? i18n::tr("settings.layout_switch", "Switch 布局（右键确认 / 下键返回）") : i18n::tr("settings.layout_xbox", "Xbox 布局（下键确认 / 右键返回）")));
+                brls::Application::notify(i18n::tr("settings.swap_ab", "手柄确认键") + "：" +
+                                          (now_swap ? i18n::tr("set.layout_switch", "Switch (右键确认)") : i18n::tr("set.layout_xbox", "Xbox (下键确认)")));
+                return true;
+            });
+            list->addView(swap_row);
+        }
+        {
+            auto* keymap_row = new MediaCell(
+                ui::Icon::Sliders,
+                i18n::tr("settings.keymap_icon", "手柄按键提示图标") + "：" + Keymap::styleToString(Keymap::getStyle()),
+                i18n::tr("settings.keymap_icon_desc", "底栏手柄按键提示图标风格（支持 Xbox、PS 与 Switch）"));
+            keymap_row->registerClickAction([this, keymap_row](brls::View*) {
+                showKeymapDialog(keymap_row);
+                return true;
+            });
+            list->addView(keymap_row);
+        }
+    } else if (settings_category_ == 1) {
+        // ── 字幕：默认样式（播放器启动时读取同一份 UISettings） ──
+        addPanelHeader(i18n::tr("settings.cat_subtitle", "字幕"));
+        list->addView(new SectionHeader(i18n::tr("settings.group_subtitle", "字幕样式")));
+
+        {
+            SubtitleStyle st;
+            st.load();
+            char buf[16];
+            std::snprintf(buf, sizeof(buf), "%.2f", st.scale());
+            auto* row = new MediaCell(
+                ui::Icon::Subtitles,
+                i18n::tr("settings.subtitle_scale", "字幕字号") + "：" + buf + "×",
+                i18n::tr("settings.subtitle_style_desc", "播放器内也会使用这里的默认字幕样式"));
+            row->registerClickAction([row](brls::View*) {
+                SubtitleStyle s;
+                s.load();
+                s.cycleScale();
+                s.save();
+                char b[16];
+                std::snprintf(b, sizeof(b), "%.2f", s.scale());
+                row->setTitle(i18n::tr("settings.subtitle_scale", "字幕字号") + "：" + b + "×");
+                return true;
+            });
+            list->addView(row);
+        }
+        {
+            SubtitleStyle st;
+            st.load();
+            auto* row = new MediaCell(
+                ui::Icon::Info,
+                i18n::tr("settings.subtitle_color", "字幕颜色") + "：" +
+                    i18n::tr("sub_color." + st.colorName(), "白色"),
+                i18n::tr("settings.subtitle_style_desc", "播放器内也会使用这里的默认字幕样式"));
+            row->registerClickAction([row](brls::View*) {
+                SubtitleStyle s;
+                s.load();
+                s.cycleColor();
+                s.save();
+                row->setTitle(i18n::tr("settings.subtitle_color", "字幕颜色") + "：" +
+                              i18n::tr("sub_color." + s.colorName(), "白色"));
+                return true;
+            });
+            list->addView(row);
+        }
+        {
+            SubtitleStyle st;
+            st.load();
+            auto* row = new MediaCell(
+                ui::Icon::Subtitles,
+                i18n::tr("settings.subtitle_border", "描边") + "：" +
+                    (st.border() ? i18n::tr("common.on", "开") : i18n::tr("common.off", "关")),
+                i18n::tr("settings.subtitle_style_desc", "播放器内也会使用这里的默认字幕样式"));
+            row->registerClickAction([row](brls::View*) {
+                SubtitleStyle s;
+                s.load();
+                s.toggleBorder();
+                s.save();
+                row->setTitle(i18n::tr("settings.subtitle_border", "描边") + "：" +
+                              (s.border() ? i18n::tr("common.on", "开") : i18n::tr("common.off", "关")));
+                return true;
+            });
+            list->addView(row);
+        }
+        {
+            SubtitleStyle st;
+            st.load();
+            auto* row = new MediaCell(
+                ui::Icon::Info,
+                i18n::tr("settings.subtitle_shadow", "阴影") + "：" +
+                    (st.shadow() ? i18n::tr("common.on", "开") : i18n::tr("common.off", "关")),
+                i18n::tr("settings.subtitle_style_desc", "播放器内也会使用这里的默认字幕样式"));
+            row->registerClickAction([row](brls::View*) {
+                SubtitleStyle s;
+                s.load();
+                s.toggleShadow();
+                s.save();
+                row->setTitle(i18n::tr("settings.subtitle_shadow", "阴影") + "：" +
+                              (s.shadow() ? i18n::tr("common.on", "开") : i18n::tr("common.off", "关")));
+                return true;
+            });
+            list->addView(row);
+        }
+    } else if (settings_category_ == 2) {
+        // ── 媒体库 ──
+        addPanelHeader(i18n::tr("settings.cat_library", "媒体库"));
+        list->addView(new SectionHeader(i18n::tr("settings.group_library", "媒体库")));
+
+        auto* add_folder = new MediaCell(
+            ui::Icon::Plus, i18n::tr("library.add_folder", "添加媒体文件夹"),
+            i18n::tr("settings.add_folder_desc", "选择包含视频 / 音乐的目录，自动扫描并记住"));
+        add_folder->registerClickAction([this](brls::View*) {
+            promptAddFolder();
             return true;
         });
-        list->addView(cell);
-    }
+        list->addView(add_folder);
 
-    auto* rescan = new MediaCell(
-        ui::Icon::Search, i18n::tr("settings.rescan", "重新扫描媒体库"),
-        lib.isScanning() ? i18n::tr("settings.scanning", "扫描进行中…")
-                         : i18n::tr("settings.rescan_desc", "更新新增或修改的文件"));
-    rescan->registerClickAction([this](brls::View*) {
-        startLibraryScan();
-        return true;
-    });
-    list->addView(rescan);
+        for (const auto& f : lib.getFolders()) {
+            // **路径做 ~ 缩写。**
+            auto* cell = new MediaCell(ui::Icon::Folder, f.display_name,
+                                       AppPaths::shortenForDisplay(f.path));
+            cell->setChevron(true);
+            std::string path = f.path;
+            std::string name = f.display_name;
+            cell->registerClickAction([this, path, name](brls::View*) {
+                showFolderOptions(path, name);
+                return true;
+            });
+            list->addView(cell);
+        }
 
-    auto* cache = new MediaCell(
-        ui::Icon::Info, i18n::tr("settings.clear_cache", "清空扫描缓存"),
-        i18n::tr("settings.clear_cache_desc", "不清除文件夹，只丢弃已缓存的条目与文件签名"));
-    cache->registerClickAction([this](brls::View*) {
-        // 与 `MUVIK_CLEAR_CACHE` 钩子共用一个处理函数（见 `clearScanCache()`），
-        // 否则测试钩子测的与用户点的是两条代码路径。
-        clearScanCache();
-        return true;
-    });
-    list->addView(cache);
-
-    // ── 外观 ──
-    list->addView(new SectionHeader(i18n::tr("settings.appearance", "外观")));
-
-    {
-        ThemeItem cur_theme = getCurrentTheme();
-        auto* row = new MediaCell(
-            ui::Icon::Info,
-            i18n::tr("settings.theme", "主题风格") + "：" + cur_theme.name,
-            i18n::tr("settings.theme_desc", "深色 / OLED 真黑 / 浅色 / 创意工坊自定义主题"));
-        row->registerClickAction([this, row](brls::View*) {
-            showThemeDialog(row);
+        auto* rescan = new MediaCell(
+            ui::Icon::Search, i18n::tr("settings.rescan", "重新扫描媒体库"),
+            lib.isScanning() ? i18n::tr("settings.scanning", "扫描进行中…")
+                             : i18n::tr("settings.rescan_desc", "更新新增或修改的文件"));
+        rescan->registerClickAction([this](brls::View*) {
+            startLibraryScan();
             return true;
         });
-        list->addView(row);
-    }
+        list->addView(rescan);
 
-    {
-        const auto& opts = FontScale::options();
-        const size_t idx = FontScale::currentIndex();
-        auto* row = new MediaCell(
-            ui::Icon::Search,
-            i18n::tr("settings.font_scale", "界面字号") + "：" +
-                i18n::tr(opts[idx].label, opts[idx].label),
-            i18n::tr("settings.font_scale_desc",
-                     i18n::tr("set.font_scale_desc", "按观看距离选择：掌机握持、桌面、外接电视各不相同")));
-        row->registerClickAction([this, row](brls::View*) {
-            FontScale::cycle();
-            const auto& o = FontScale::options();
-            const size_t i = FontScale::currentIndex();
-            row->setTitle(i18n::tr("settings.font_scale", "界面字号") + "：" +
-                          i18n::tr(o[i].label, o[i].label));
-            // 字号变了要按顺序做三件事：
-            //   1. 主题度量重算（侧栏项、标题栏的字号来自 style）
-            //   2. 重建界面（各视图在构造时取值）
-            //   3. 提示用户
-            // 少任何一步都会出现「只有一部分变大了」的现象。
-            applyMuvikTheme();
-            refresh();
-            brls::Application::notify(i18n::tr("settings.font_scale_applied",
-                                               i18n::tr("set.font_scale_applied", "字号已切换，界面正在重排")));
+        auto* cache = new MediaCell(
+            ui::Icon::Info, i18n::tr("settings.clear_cache", "清空扫描缓存"),
+            i18n::tr("settings.clear_cache_desc", "不清除文件夹，只丢弃已缓存的条目与文件签名"));
+        cache->registerClickAction([this](brls::View*) {
+            // 与 `MUVIK_CLEAR_CACHE` 钩子共用一个处理函数（见 `clearScanCache()`），
+            // 否则测试钩子测的与用户点的是两条代码路径。
+            clearScanCache();
             return true;
         });
-        list->addView(row);
-    }
+        list->addView(cache);
+    } else if (settings_category_ == 3) {
+        // ── 外观 ──
+        addPanelHeader(i18n::tr("settings.cat_appearance", "外观"));
+        list->addView(new SectionHeader(i18n::tr("settings.group_appearance", "外观")));
 
-    {
-        const bool fs = DisplayMode::isFullscreen();
-        auto* fs_row = new MediaCell(
-            ui::Icon::Aspect,
-            i18n::tr("settings.display", "显示与视口") + "：" + (fs ? i18n::tr("settings.fullscreen", "全屏") : i18n::tr("settings.windowed", "窗口")),
-            i18n::tr("settings.display_desc", "内置 16:10 / 16:9 / 宽屏与沉浸黑边适配"));
-        fs_row->registerClickAction([fs_row](brls::View*) {
-            DisplayMode::toggleFullscreen(true);
-            const bool now_fs = DisplayMode::isFullscreen();
-            fs_row->setTitle(i18n::tr("settings.display", "显示与视口") + "：" + (now_fs ? i18n::tr("settings.fullscreen", "全屏") : i18n::tr("settings.windowed", "窗口")));
+        {
+            ThemeItem cur_theme = getCurrentTheme();
+            auto* row = new MediaCell(
+                ui::Icon::Info,
+                i18n::tr("settings.theme", "主题风格") + "：" + cur_theme.name,
+                i18n::tr("settings.theme_desc", "深色 / OLED 真黑 / 浅色 / 创意工坊自定义主题"));
+            row->registerClickAction([this, row](brls::View*) {
+                showThemeDialog(row);
+                return true;
+            });
+            list->addView(row);
+        }
+        {
+            const auto& opts = FontScale::options();
+            const size_t idx = FontScale::currentIndex();
+            auto* row = new MediaCell(
+                ui::Icon::Search,
+                i18n::tr("settings.font_scale", "界面字号") + "：" +
+                    i18n::tr(opts[idx].label, opts[idx].label),
+                i18n::tr("settings.font_scale_desc",
+                         i18n::tr("set.font_scale_desc", "按观看距离选择：掌机握持、桌面、外接电视各不相同")));
+            row->registerClickAction([this, row](brls::View*) {
+                FontScale::cycle();
+                const auto& o = FontScale::options();
+                const size_t i = FontScale::currentIndex();
+                row->setTitle(i18n::tr("settings.font_scale", "界面字号") + "：" +
+                              i18n::tr(o[i].label, o[i].label));
+                applyMuvikTheme();
+                refresh();
+                brls::Application::notify(i18n::tr("settings.font_scale_applied",
+                                                   i18n::tr("set.font_scale_applied", "字号已切换，界面正在重排")));
+                return true;
+            });
+            list->addView(row);
+        }
+        {
+            std::string cur_lang = i18n::getLanguage();
+            std::string display_lang = (cur_lang == "zh-Hans") ? i18n::tr("set.lang_zh", "简体中文") : (cur_lang == "en-US" ? "English" : i18n::tr("set.lang_auto", "跟随系统 / Auto"));
+            auto* lang_row = new MediaCell(
+                ui::Icon::Subtitles,
+                i18n::tr("settings.language", "界面语言 / Language") + "：" + display_lang,
+                i18n::tr("settings.language_desc", "选择应用程序显示语言"));
+            lang_row->registerClickAction([this, lang_row](brls::View*) {
+                showLanguageDialog(lang_row);
+                return true;
+            });
+            list->addView(lang_row);
+        }
+    } else if (settings_category_ == 4) {
+        // ── 网络与插件 ──
+        addPanelHeader(i18n::tr("settings.cat_network", "网络与插件"));
+        list->addView(new SectionHeader(i18n::tr("settings.plugins", "插件")));
+
+        auto* plugins = new MediaCell(
+            ui::Icon::Plugin, i18n::tr("settings.plugins_manage", "插件管理"),
+            i18n::tr("settings.plugins_desc", "安装 / 移除视频源与刮削源，来自 ZIP 或目录"));
+        plugins->setChevron(true);
+        plugins->registerClickAction([](brls::View*) {
+            brls::Application::pushActivity(new PluginManagerActivity());
             return true;
         });
-        list->addView(fs_row);
-    }
+        list->addView(plugins);
 
-    {
-        const int cur_fps = DisplayMode::getTargetFps();
-        auto* fps_row = new MediaCell(
-            ui::Icon::Sliders,
-            i18n::tr("settings.fps_limit", "帧率上限") + "：" + DisplayMode::getFpsLimitLabel(cur_fps),
-            i18n::tr("settings.fps_limit_desc", "自动跟随屏幕刷新率（OLED 90Hz / 外接高刷 120Hz+）或自定义限帧"));
-        fps_row->registerClickAction([this, fps_row](brls::View*) {
-            showFpsLimitDialog(fps_row);
+        // 默认刮削源：目录级「跟随默认」时用的就是它。
+        {
+            const std::string cur = ScraperDefaults::getDefaultSource();
+            std::string label = i18n::tr("settings.scraper_default", "默认刮削源") + "：";
+            label += cur.empty()
+                ? i18n::tr("settings.scraper_default_auto", "自动（第一个已装）")
+                : std::filesystem::path(cur).stem().string();
+            auto* row = new MediaCell(
+                ui::Icon::Search, label,
+                i18n::tr("settings.scraper_default_desc",
+                         i18n::tr("set.scraper_default_desc", "目录级设为「跟随默认」时使用；可在文件夹选项里按目录覆盖")));
+            row->setChevron(true);
+            row->registerClickAction([this](brls::View*) {
+                showDefaultScraperDialog();
+                return true;
+            });
+            default_scraper_row_ = row;
+            list->addView(row);
+        }
+    } else {
+        // ── 关于与系统 ──
+        addPanelHeader(i18n::tr("settings.cat_about", "关于"));
+        list->addView(new SectionHeader(i18n::tr("settings.group_about", "关于与系统")));
+
+        auto* about = new MediaCell(
+            ui::Icon::Info, i18n::tr("settings.about_app", "关于 Yiuf Player"),
+            i18n::tr("settings.about_desc", "点击查看版本信息与核心引擎详情"));
+        about->setChevron(true);
+        about->registerClickAction([this](brls::View*) {
+            showAboutDialog();
             return true;
         });
-        list->addView(fps_row);
-    }
+        list->addView(about);
 
-    {
-        std::string cur_lang = i18n::getLanguage();
-        std::string display_lang = (cur_lang == "zh-Hans") ? i18n::tr("set.lang_zh", "简体中文") : (cur_lang == "en-US" ? "English" : i18n::tr("set.lang_auto", "跟随系统 / Auto"));
-        auto* lang_row = new MediaCell(
-            ui::Icon::Subtitles,
-            i18n::tr("settings.language", "界面语言 / Language") + "：" + display_lang,
-            i18n::tr("settings.language_desc", "选择应用程序显示语言"));
-        lang_row->registerClickAction([this, lang_row](brls::View*) {
-            showLanguageDialog(lang_row);
+        auto* license_cell = new MediaCell(
+            ui::Icon::Info, i18n::tr("settings.license", "开源许可证：GNU GPL v3.0"),
+            i18n::tr("settings.license_desc", "自由开源软件，保障用户使用、修改与分发的全部权利"));
+        license_cell->registerClickAction([](brls::View*) {
+            brls::Application::notify("GPL-3.0 · LICENSE");
             return true;
         });
-        list->addView(lang_row);
-    }
+        list->addView(license_cell);
 
-    // ── 控制 ──
-    list->addView(new SectionHeader(i18n::tr("settings.controls", "控制")));
-
-    {
-        const bool swap = InputSettings::isSwapAB();
-        auto* swap_row = new MediaCell(
-            ui::Icon::Sliders,
-            i18n::tr("settings.swap_ab", "手柄确认键") + "：" + (swap ? i18n::tr("settings.layout_switch", "Switch 布局（右键确认 / 下键返回）") : i18n::tr("settings.layout_xbox", "Xbox 布局（下键确认 / 右键返回）")),
-            i18n::tr("settings.swap_ab_desc", "Nintendo Switch 风格或 Xbox/Steam 风格按键布局，即时生效"));
-        swap_row->registerClickAction([swap_row](brls::View*) {
-            InputSettings::toggleSwapAB();
-            const bool now_swap = InputSettings::isSwapAB();
-            swap_row->setTitle(i18n::tr("settings.swap_ab", "手柄确认键") + "：" +
-                               (now_swap ? i18n::tr("settings.layout_switch", "Switch 布局（右键确认 / 下键返回）") : i18n::tr("settings.layout_xbox", "Xbox 布局（下键确认 / 右键返回）")));
-            brls::Application::notify(i18n::tr("settings.swap_ab", "手柄确认键") + "：" +
-                                      (now_swap ? i18n::tr("set.layout_switch", "Switch (右键确认)") : i18n::tr("set.layout_xbox", "Xbox (下键确认)")));
+        auto* engines_cell = new MediaCell(
+            ui::Icon::Play, i18n::tr("settings.engines", "解码核心与界面引擎"),
+            i18n::tr("settings.engines_desc", "libmpv 硬件加速 + FFmpeg 全能编解码 + Borealis 原生手柄 UI"));
+        engines_cell->registerClickAction([this](brls::View*) {
+            showAboutDialog();
             return true;
         });
-        list->addView(swap_row);
-    }
+        list->addView(engines_cell);
 
-    {
-        auto* keymap_row = new MediaCell(
-            ui::Icon::Sliders,
-            i18n::tr("settings.keymap_icon", "手柄按键提示图标") + "：" + Keymap::styleToString(Keymap::getStyle()),
-            i18n::tr("settings.keymap_icon_desc", "底栏手柄按键提示图标风格（支持 Xbox、PS 与 Switch）"));
-        keymap_row->registerClickAction([this, keymap_row](brls::View*) {
-            showKeymapDialog(keymap_row);
+        list->addView(new SectionHeader(i18n::tr("settings.system", "系统")));
+        auto* exit_cell = new MediaCell(
+            ui::Icon::Close, i18n::tr("settings.exit", "退出 Yiuf Player"),
+            i18n::tr("settings.exit_desc", "保存所有状态并正常退出程序（手柄按 A 确认）"));
+        exit_cell->registerClickAction([this](brls::View*) {
+            showExitDialog();
             return true;
         });
-        list->addView(keymap_row);
+        list->addView(exit_cell);
     }
-
-    // ── 插件 ──
-    list->addView(new SectionHeader(i18n::tr("settings.plugins", "插件")));
-
-    auto* plugins = new MediaCell(
-        ui::Icon::Plugin, i18n::tr("settings.plugins_manage", "插件管理"),
-        i18n::tr("settings.plugins_desc", "安装 / 移除视频源与刮削源，来自 ZIP 或目录"));
-    plugins->setChevron(true);
-    plugins->registerClickAction([](brls::View*) {
-        brls::Application::pushActivity(new PluginManagerActivity());
-        return true;
-    });
-    list->addView(plugins);
-
-    // 默认刮削源：目录级「跟随默认」时用的就是它。
-    // 没有这一项的话，Inherit 只能退化成「第一个已装插件」——
-    // 装了多个刮削器时继承哪个是不确定的（取决于加载顺序）。
-    {
-        const std::string cur = ScraperDefaults::getDefaultSource();
-        std::string label = i18n::tr("settings.scraper_default", "默认刮削源") + "：";
-        label += cur.empty()
-            ? i18n::tr("settings.scraper_default_auto", "自动（第一个已装）")
-            : std::filesystem::path(cur).stem().string();
-        auto* row = new MediaCell(
-            ui::Icon::Search, label,
-            i18n::tr("settings.scraper_default_desc",
-                     i18n::tr("set.scraper_default_desc", "目录级设为「跟随默认」时使用；可在文件夹选项里按目录覆盖")));
-        row->setChevron(true);
-        // 具体对话框在 cpp 后半部实现（依赖 SelectionOption，
-        // 它定义在本函数之后）。
-        row->registerClickAction([this](brls::View*) {
-            showDefaultScraperDialog();
-            return true;
-        });
-        default_scraper_row_ = row;
-        list->addView(row);
-    }
-
-    // ── 关于 ──
-    list->addView(new SectionHeader(i18n::tr("settings.about", "关于")));
-
-    auto* about = new MediaCell(
-        ui::Icon::Info, i18n::tr("settings.about_app", "关于 Yiuf Player"),
-        i18n::tr("settings.about_desc", "点击查看版本信息与核心引擎详情"));
-    about->setChevron(true);
-    about->registerClickAction([this](brls::View*) {
-        showAboutDialog();
-        return true;
-    });
-    list->addView(about);
-
-    auto* license_cell = new MediaCell(
-        ui::Icon::Info, i18n::tr("settings.license", "开源许可证：GNU GPL v3.0"),
-        i18n::tr("settings.license_desc", "自由开源软件，保障用户使用、修改与分发的全部权利"));
-    license_cell->registerClickAction([](brls::View*) {
-        brls::Application::notify("GPL-3.0 · LICENSE");
-        return true;
-    });
-    list->addView(license_cell);
-
-    auto* engines_cell = new MediaCell(
-        ui::Icon::Play, i18n::tr("settings.engines", "解码核心与界面引擎"),
-        i18n::tr("settings.engines_desc", "libmpv 硬件加速 + FFmpeg 全能编解码 + Borealis 原生手柄 UI"));
-    engines_cell->registerClickAction([this](brls::View*) {
-        showAboutDialog();
-        return true;
-    });
-    list->addView(engines_cell);
-
-    // ── 系统 ──
-    list->addView(new SectionHeader(i18n::tr("settings.system", "系统")));
-
-    auto* exit_cell = new MediaCell(
-        ui::Icon::Close, i18n::tr("settings.exit", "退出 Yiuf Player"),
-        i18n::tr("settings.exit_desc", "保存所有状态并正常退出程序（手柄按 A 确认）"));
-    exit_cell->registerClickAction([this](brls::View*) {
-        showExitDialog();
-        return true;
-    });
-    list->addView(exit_cell);
 
     if (!tab_frame_ || tab_frame_->getActiveIndex() == 3) {
         std::vector<brls::View*> items;
         collectFocusables(settings_list_, items);
-        if (!items.empty()) {
+        if (restore_focus && !items.empty()) {
             if (prev_idx >= 0) {
                 const int idx = std::min(prev_idx, static_cast<int>(items.size()) - 1);
                 brls::Application::giveFocus(items[idx]);
-            } else if (focus_was_lost) {
-                brls::Application::giveFocus(items[0]);
+            }
+        }
+    }
+}
+
+void FileBrowserActivity::renderSettingsContent() {
+    if (settings_menu_slot_) settings_menu_ = *settings_menu_slot_;
+    if (settings_slot_) settings_list_ = *settings_slot_;
+    if (!settings_menu_ && !settings_list_) return;
+
+    // 记下焦点：刷新（切语言/字号/主题）会重建两栏，必须把焦点接回原处。
+    brls::View* prev = brls::Application::getCurrentFocus();
+    int prev_menu_idx = -1;
+    int prev_list_idx = -1;
+    if (prev) {
+        if (settings_menu_) {
+            std::vector<brls::View*> old_menu;
+            collectFocusables(settings_menu_, old_menu);
+            for (size_t i = 0; i < old_menu.size(); ++i)
+                if (old_menu[i] == prev) prev_menu_idx = static_cast<int>(i);
+        }
+        if (settings_list_) {
+            std::vector<brls::View*> old_list;
+            collectFocusables(settings_list_, old_list);
+            for (size_t i = 0; i < old_list.size(); ++i)
+                if (old_list[i] == prev) prev_list_idx = static_cast<int>(i);
+        }
+    }
+
+    renderSettingsMenu();
+    renderSettingsPanel(false);
+
+    if (tab_frame_ && tab_frame_->getActiveIndex() != 3) return;
+
+    if (prev_menu_idx >= 0 && settings_menu_) {
+        std::vector<brls::View*> menu_items;
+        collectFocusables(settings_menu_, menu_items);
+        if (!menu_items.empty()) {
+            const int idx = std::min(prev_menu_idx, static_cast<int>(menu_items.size()) - 1);
+            brls::Application::giveFocus(menu_items[idx]);
+        }
+        return;
+    }
+    if (prev_list_idx >= 0 && settings_list_) {
+        std::vector<brls::View*> list_items;
+        collectFocusables(settings_list_, list_items);
+        if (!list_items.empty()) {
+            const int idx = std::min(prev_list_idx, static_cast<int>(list_items.size()) - 1);
+            brls::Application::giveFocus(list_items[idx]);
+        }
+        return;
+    }
+    if (!prev || brls::Application::isViewDead(prev)) {
+        // 初次进入：焦点落在左栏当前分类，方向键右键进入内容区。
+        if (settings_menu_) {
+            std::vector<brls::View*> menu_items;
+            collectFocusables(settings_menu_, menu_items);
+            if (!menu_items.empty()) {
+                const int idx = std::min(settings_category_,
+                                         static_cast<int>(menu_items.size()) - 1);
+                brls::Application::giveFocus(menu_items[idx]);
             }
         }
     }
@@ -3341,13 +3851,15 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             });
             box->addView(name_row);
 
-            auto* url_row = new MediaCell(ui::Icon::Sliders, i18n::tr("net.server_url", "服务器地址 (URL)"), source->url);
+            auto* url_row = new MediaCell(ui::Icon::Sliders,
+                i18n::tr("net.server_url", "服务器地址 (URL)"),
+                redactUrlCredentials(source->url));
             url_row->setChevron(true);
             url_row->registerClickAction([source, url_row](brls::View*) {
                 muvik::view::openForText([source, url_row](std::string text) {
                     if (!text.empty()) {
                         source->url = text;
-                        url_row->setSubtitle(text);
+                        url_row->setSubtitle(redactUrlCredentials(source->url));
                     }
                 }, i18n::tr("net.enter_full_url", "请输入 WebDAV 完整地址"), i18n::tr("net.url_hint", "支持 http:// 或 https://，含端口与路径"), 256, source->url);
                 return true;
@@ -3500,26 +4012,41 @@ void FileBrowserActivity::startLibraryScan() {
     alive_flags_.push_back(alive);
     const CancellationToken cancel = tasks_.token();
 
+    scan_cancel_requested_.store(false);
+    if (scan_banner_) scan_banner_->start();
+
     std::thread([this, alive, cancel]() {
         try {
             if (cancel.cancelled()) return;
+            auto last_ui = std::chrono::steady_clock::now() - std::chrono::milliseconds(500);
             MediaLibrary::getInstance().rebuild(
-                [cancel](int done, int total, const std::string& cur) {
-                    if (cancel.cancelled()) {
+                [this, alive, cancel, &last_ui](int done, int total, const std::string& cur) {
+                    if (!alive->load() || cancel.cancelled() || scan_cancel_requested_.load()) {
                         // 取消：通知 MediaLibrary 停止遍历
                         MediaLibrary::getInstance().requestCancel();
                         return;
                     }
                     brls::Logger::info("扫描中 {}/{}: {}", done, total, cur);
+                    // 进度最多每 200ms 投递一次 UI 更新，避免大量目录把主线程淹没。
+                    const auto now = std::chrono::steady_clock::now();
+                    if (now - last_ui < std::chrono::milliseconds(200)) return;
+                    last_ui = now;
+                    brls::sync([this, alive, cancel, done, total, cur]() {
+                        if (cancel.cancelled() || !alive->load()) return;
+                        if (scan_banner_) scan_banner_->update(done, total, cur);
+                    });
                 });
             if (cancel.cancelled()) {
                 // 页面已销毁：不要再排队回调，也不要把部分结果当成完成
                 return;
             }
-            brls::sync([this, alive, cancel]() {
+            const bool was_cancelled = scan_cancel_requested_.load();
+            brls::sync([this, alive, cancel, was_cancelled]() {
                 // 必须最先检查：活动销毁后 this 已悬垂，任何成员访问都是未定义行为
                 if (cancel.cancelled() || !alive->load()) return;
-                brls::Application::notify(i18n::tr("library.scan_complete", "媒体库扫描完成"));
+                if (scan_banner_) scan_banner_->finish();
+                if (!was_cancelled)
+                    brls::Application::notify(i18n::tr("library.scan_complete", "媒体库扫描完成"));
                 refresh();
             });
         } catch (const std::exception& e) {
@@ -3648,9 +4175,12 @@ void FileBrowserActivity::renderRecentContent() {
 
     auto recents = PlaybackHistory::getInstance().getRecentList(30);
     if (recents.empty()) {
-        recent_list_->addView(new EmptyState(
+        auto* empty = new EmptyState(
             ui::Icon::Clock, i18n::tr("history.empty_title", "暂无播放记录"),
-            i18n::tr("history.empty_desc", "播放过的视频和音频会显示在这里")));
+            i18n::tr("history.empty_desc", "播放过的视频和音频会显示在这里"));
+        empty->setAction(i18n::tr("history.go_library", "浏览媒体库"),
+                         [this]() { selectTabForTest(0); }, ui::Icon::Video);
+        recent_list_->addView(empty);
         return;
     }
 

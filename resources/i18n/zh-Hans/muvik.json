@@ -49,7 +49,10 @@
     "recommended": "推荐",
     "not_filled": "(未填写)",
     "on": "开",
-    "off": "关"
+    "off": "关",
+    "details": "查看详情",
+    "more": "更多",
+    "clear": "清空"
   },
   "theme": {
     "dark": "深色",
@@ -177,7 +180,17 @@
     "no_art_note": "无缩略图：直接按 A 继续播放",
     "none_selected": "没有选中任何目录",
     "scraper_setting": "刮削设置",
-    "will_scan": "将扫描这些位置"
+    "will_scan": "将扫描这些位置",
+    "my_library": "我的媒体库",
+    "continue_watching": "继续观看",
+    "no_scraper_title": "尚未配置刮削器",
+    "no_scraper_desc": "仍可按文件名浏览和播放；配置后可补充海报、简介与评分。",
+    "go_settings": "去设置",
+    "view_all": "查看全部",
+    "reset_filter": "重置筛选",
+    "scanning_progress": "正在扫描媒体库…",
+    "cancel_scan": "取消扫描",
+    "scan_cancelled": "已取消扫描"
   },
   "files": {
     "title": "文件",
@@ -222,7 +235,11 @@
     "clear_all": "清空历史",
     "clear_confirm": "确定要清空所有播放记录吗？",
     "resume_play": "继续播放",
-    "last_played": "上次播放"
+    "last_played": "上次播放",
+    "go_library": "浏览媒体库",
+    "filter_all": "全部",
+    "filter_unfinished": "未看完",
+    "filter_done": "已看完"
   },
   "settings": {
     "title": "设置",
@@ -274,7 +291,25 @@
     "scraper_default_auto": "自动（第一个已装）",
     "scraper_default_auto_desc": "不指定，用加载顺序里的第一个刮削器",
     "scraper_default_desc": "目录级设为「跟随默认」时使用；可在文件夹选项里按目录覆盖",
-    "scraper_default_saved": "默认刮削源已更新"
+    "scraper_default_saved": "默认刮削源已更新",
+    "cat_playback": "播放",
+    "cat_subtitle": "字幕",
+    "cat_library": "媒体库",
+    "cat_appearance": "外观",
+    "cat_network": "网络与插件",
+    "cat_about": "关于",
+    "group_playback_display": "播放与显示",
+    "group_playback_control": "控制",
+    "group_subtitle": "字幕样式",
+    "group_library": "媒体库",
+    "group_appearance": "外观",
+    "group_network": "网络与插件",
+    "group_about": "关于与系统",
+    "subtitle_scale": "字幕字号",
+    "subtitle_color": "字幕颜色",
+    "subtitle_border": "描边",
+    "subtitle_shadow": "阴影",
+    "subtitle_style_desc": "播放器内也会使用这里的默认字幕样式"
   },
   "about": {
     "title": "关于 Yiuf Player",
@@ -366,7 +401,7 @@
     "prev_track": "上一首",
     "next_track": "下一首",
     "control_bar": "控制栏",
-    "touch_lock": "触控锁定",
+    "touch_lock": "锁定触控",
     "last_watched": "上次看到 %d:%02d",
     "play_failed": "播放失败\n\n视频文件不存在或已被移动：\n",
     "brightness": "亮度",
@@ -410,7 +445,17 @@
     "sub_style_applied": "字幕样式已更新",
     "style_size": "字号 ",
     "style_border": "描边",
-    "style_shadow": "阴影"
+    "style_shadow": "阴影",
+    "more": "更多",
+    "more_title": "播放设置",
+    "more_subtitle": "低频设置与增强功能",
+    "playlist_subtitle": "当前集已定位，A 播放，B 关闭",
+    "audio_track_short": "音轨",
+    "aspect_ratio_short": "画面比例",
+    "episode_next": "下一集",
+    "switch_audio": "切换音轨或静音",
+    "aspect_ratio_desc_short": "按当前比例循环切换",
+    "touch_lock_desc": "防止误触；双击屏幕解锁"
   },
   "plugins": {
     "title": "插件管理",
@@ -500,7 +545,7 @@
     "paused": "已暂停"
   },
   "resume": {
-    "info": "影片信息",
+    "info": "查看详情",
     "play": "继续播放",
     "season_prefix": "第 ",
     "season_mid": " 季 第 ",
@@ -524,7 +569,16 @@
     "continue_suffix": " · 续播",
     "resolving": "正在解析剧集播放直链…",
     "episodes_title": "选集",
-    "ep_prefix": "第 "
+    "ep_prefix": "第 ",
+    "unnumbered": "未编号文件",
+    "breadcrumb_back": "媒体库",
+    "breadcrumb_series": "剧集",
+    "no_scraper_hint": "尚未配置刮削器，当前按文件名整理分集",
+    "unwatched": "未播放",
+    "local_meta": "本地文件",
+    "no_meta_overview": "尚未配置刮削器。仍可按文件名识别分集并播放；配置后可补充简介、海报与评分。",
+    "from_start": "从头播放",
+    "resume_generic": "继续播放"
   },
   "nav": {
     "prev_tab": "上一页",

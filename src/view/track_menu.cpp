@@ -92,6 +92,33 @@ void TrackSelectionDialog::showSubtitleDialog(
     list->setPaddingBottom(20.0f);
 
     brls::Dialog* dialog = new brls::Dialog(container);
+
+    // v4 渐进式展示：没有任何字幕轨时不再显示「关闭字幕 / 整体提前延后」
+    // 等无意义的操作，只留空状态与「加载外部字幕文件」主操作。
+    if (sub_tracks.empty()) {
+        std::string empty_hint = i18n::tr(
+            "player.no_subtitles_desc", "该文件没有内嵌字幕，也不存在同名外挂字幕");
+        auto* empty = new EmptyState(ui::Icon::Subtitles,
+                                     i18n::tr("player.no_subtitles", "没有找到字幕轨道"),
+                                     empty_hint);
+        if (on_load_external) {
+            empty->setAction(i18n::tr("player.load_external_sub", "加载外部字幕文件"),
+                             [dialog, on_load_external]() {
+                                 dialog->close();
+                                 if (on_load_external) on_load_external();
+                             },
+                             ui::Icon::Plus);
+        }
+        list->addView(empty);
+        scroller->setContentView(list);
+        scroller->setHeight(contentHeight(list, dialogScrollMax()));
+        container->addView(scroller);
+        dialog->addButton(i18n::tr("common.back", "返回"), []() {});
+        dialog->open();
+        brls::Logger::info("字幕面板: 无可用轨道，仅显示空状态与加载外部字幕");
+        return;
+    }
+
     list->addView(new SectionHeader(i18n::tr("player.sub_track", "字幕") + " · " +
                                     std::to_string(sub_tracks.size()) + " " + i18n::tr("player.tracks_count", "条轨道")));
 
@@ -140,13 +167,8 @@ void TrackSelectionDialog::showSubtitleDialog(
         else embedded.push_back(&t);
     }
 
-    if (sub_tracks.empty()) {
-        addRow(list, ui::Icon::Info, i18n::tr("player.no_subtitles", "没有找到字幕轨道"),
-               i18n::tr("player.no_subtitles_desc", "该文件没有内嵌字幕，也不存在同名外挂字幕"), "", nullptr);
-    } else {
-        build_group(i18n::tr("player.embedded_subtitles", "内嵌字幕"), embedded);
-        build_group(i18n::tr("player.external_subtitles", "外挂字幕"), external);
-    }
+    build_group(i18n::tr("player.embedded_subtitles", "内嵌字幕"), embedded);
+    build_group(i18n::tr("player.external_subtitles", "外挂字幕"), external);
 
     // 3. 加载外部字幕文件
     if (on_load_external) {

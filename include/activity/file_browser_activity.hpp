@@ -21,6 +21,8 @@
 
 namespace muvik {
 
+class ScanProgressBanner;
+
 class MediaCell;
 class ToolButton;
 class ViewSheet;
@@ -184,8 +186,14 @@ private:
 
     // 设置视图重建入口
     void renderSettingsContent();
+    void renderSettingsPanel(bool restore_focus);
+    void renderSettingsMenu();
+    void selectSettingsCategory(int category);
     brls::Box* settings_list_ = nullptr;
     std::shared_ptr<brls::Box*> settings_slot_;
+    // 设置页两栏：左侧分类导航与右侧内容各自用 DynamicBox 管理生命周期。
+    brls::Box* settings_menu_ = nullptr;
+    std::shared_ptr<brls::Box*> settings_menu_slot_;
 
     // 媒体库整页（工具行 + 列表），createLibraryView 返回的就是它
     brls::Box* library_root_ = nullptr;
@@ -241,6 +249,11 @@ private:
     std::string pending_focus_identity_;
     // 设置页里「默认刮削源」那一行，改完后就地刷新标题用。
     class MediaCell* default_scraper_row_ = nullptr;
+    // 设置页当前分类：0 播放 / 1 字幕 / 2 媒体库 / 3 外观 / 4 网络与插件 / 5 关于
+    int settings_category_ = 0;
+    // 媒体库扫描进度条（常驻内容区底部，进度在后台线程 → 主线程更新）
+    ScanProgressBanner* scan_banner_ = nullptr;
+    std::atomic<bool> scan_cancel_requested_{false};
     // 顶部标签栏。切标签时要同步它的选中态。
     view::TopTabBar* top_tab_bar_ = nullptr;
     // 本次渲染是不是「换层」引发的（与上面配对，标记一次性的换层渲染）。

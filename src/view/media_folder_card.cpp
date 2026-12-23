@@ -25,7 +25,6 @@ namespace {
 constexpr float INSET_X = 8.0f;
 constexpr float INSET_TOP = 2.0f;
 constexpr float INSET_BOTTOM = 8.0f;
-constexpr float GAP = 2.0f;          // 四宫格的缝
 
 void fillRoundedVarying(NVGcontext* vg, float x, float y, float w, float h,
                         float tl, float tr, float br, float bl, NVGcolor color) {
@@ -78,33 +77,11 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
         const float iconSize = std::min(34.0f, thumbH * 0.34f);
         ui::drawIcon(vg, ui::Icon::Folder, cx + cw * 0.5f, cy + thumbH * 0.5f, iconSize,
                      ui::rgba(pal.textMute, 0.55f), 1.7f);
-    } else if (n == 1) {
-        // 只有一项：整张给它，不切成四格 —— 切了会读成「还有四部」
-        ui::drawScene(vg, cx, cy, cw, thumbH, r, r, 0.0f, 0.0f, sceneSpecFor(covers_[0]));
-    } else if (n < 4) {
-        // 2–3 项：等分竖条。
-        // 保留四宫格的空位会被读成「这里有东西没加载出来」—— 空格子比
-        // 少一格更像故障。宁可换成另一种排布，也不留洞。
-        const float tw = (cw - GAP * static_cast<float>(n - 1)) / static_cast<float>(n);
-        for (size_t i = 0; i < n; ++i) {
-            const float tx = cx + static_cast<float>(i) * (tw + GAP);
-            ui::drawScene(vg, tx, cy, tw, thumbH,
-                          i == 0 ? r : 0.0f, i + 1 == n ? r : 0.0f, 0.0f, 0.0f,
-                          sceneSpecFor(covers_[i]));
-        }
     } else {
-        const float hw = (cw - GAP) * 0.5f;
-        const float hh = (thumbH - GAP) * 0.5f;
-        const float xs[2] = {cx, cx + hw + GAP};
-        const float ys[2] = {cy, cy + hh + GAP};
-        // 只有贴在卡片顶角的格子需要圆角
-        const float tls[4] = {r, 0.0f, 0.0f, 0.0f};
-        const float trs[4] = {0.0f, r, 0.0f, 0.0f};
-        for (int i = 0; i < 4; ++i) {
-            const MediaItem& item = covers_[static_cast<size_t>(i)];
-            ui::drawScene(vg, xs[i % 2], ys[i / 2], hw, hh, tls[i], trs[i], 0.0f, 0.0f,
-                          sceneSpecFor(item));
-        }
+        // v4：单张主图铺满卡片（其他条目的画面不再拼成四宫格——
+        // 多部片的剧照拼在一起容易变成杂乱的壁纸，主图 + 计数角标更清晰）。
+        ui::drawScene(vg, cx, cy, cw, thumbH, r, r, r, r,
+                      sceneSpecFor(covers_[0]));
     }
 
     // 计数角标：数字是这一屏最有信息量的东西（「这个桶里有多少」）。

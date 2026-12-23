@@ -196,6 +196,8 @@ bool parseThemeJson(const std::string& json_str, ThemeItem& out_item, std::strin
                 out_item.palette.accentSoft = ui::hex(pal["accentSoft"].get<std::string>());
             if (pal.contains("danger") && pal["danger"].is_string())
                 out_item.palette.danger = ui::hex(pal["danger"].get<std::string>());
+            if (pal.contains("warm") && pal["warm"].is_string())
+                out_item.palette.warm = ui::hex(pal["warm"].get<std::string>());
             if (pal.contains("scrim") && pal["scrim"].is_string())
                 out_item.palette.scrim = ui::hex(pal["scrim"].get<std::string>());
             if (pal.contains("scrimAlpha") && pal["scrimAlpha"].is_number())
@@ -330,7 +332,8 @@ std::string resolveThemeId() {
     // 1. 环境变量优先（临时覆盖 / CI）
     if (const char* env = std::getenv("MUVIK_THEME"); env && *env) {
         std::string v = trimCopy(env);
-        std::transform(v.begin(), v.end(), v.begin(), ::tolower);
+        std::transform(v.begin(), v.end(), v.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         return v;
     }
     // 2. 内存缓存
@@ -353,7 +356,8 @@ std::string resolveThemeId() {
 ThemeKind resolveThemeKind() {
     std::string id = resolveThemeId();
     std::string lower = id;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (lower == "oled" || lower == "amoled" || lower == "trueblack") return ThemeKind::Oled;
     if (lower == "light" || lower == "lightmode") return ThemeKind::Light;
     if (lower == "dark" || lower == "default") return ThemeKind::Dark;

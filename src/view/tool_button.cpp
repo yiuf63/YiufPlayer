@@ -115,8 +115,10 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
     if (icon_ != ui::Icon::None) {
         const float is = iconSizeOf(compact_);
-        ui::drawIcon(vg, icon_, cx + is * 0.5f, cy, is, fg, 2.0f);
-        cx += is + 7.0f;
+        const bool icon_only = text_.empty();
+        const float ix = icon_only ? x + width * 0.5f : cx + is * 0.5f;
+        ui::drawIcon(vg, icon_, ix, cy, is, fg, 2.0f);
+        if (!icon_only) cx += is + 7.0f;
     }
 
     // 右侧留给箭头，中间文字按可用宽度截断 —— 摘要文字（按文件夹 · 最近添加）

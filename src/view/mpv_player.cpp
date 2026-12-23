@@ -98,7 +98,7 @@ constexpr float BAR_H          = 5.0f;   // 进度条可视高度（细条更接
 constexpr float BAR_HIT_H      = 46.0f;  // 触摸判定高度（触屏下限）
 constexpr float KNOB_R_DRAG    = 7.5f;   // 拖动时的滑块半径（静止不画滑块）
 constexpr float TRANSPORT_D    = 64.0f;  // 播放/暂停主按钮直径
-constexpr float SIDE_D         = 46.0f;  // 快退/快进按钮直径
+[[maybe_unused]] constexpr float SIDE_D = 46.0f;  // 快退/快进按钮直径
 constexpr float SKIP_D         = 40.0f;  // 上一集/下一集按钮直径
 constexpr float SETTINGS_D     = 40.0f;  // 设置行按钮直径
 
@@ -1260,10 +1260,11 @@ void MPVPlayerView::blitVideoTexture(int dst_x, int dst_y, int dst_w, int dst_h)
 
 // 触摸控件绘制。位置同时记录到 hit_rects_，供 hitTouchControls 命中测试。
 //
-// 布局（全部是矢量图标，没有一个中文标签方框）：
+// 布局（v4 第一层控件只留高频项）：
 //   顶部左上   返回（圆形玻璃按钮）
-//   主控行     上一集 / 快退10 / 播放暂停（实心强调色大圆）/ 快进10 / 下一集
-//   设置行     字幕 / 音轨 / 倍速(胶囊) / 画面 / 列表 / 锁定 —— 右对齐
+//   主控行     上一段 / 播放暂停（实心强调色大圆）/ 下一段
+//   右侧行     字幕 / 倍速(胶囊) / 选集 / 更多 —— 右对齐
+//   低频功能（A-B / 睡眠定时 / 字幕样式 / 音轨 / 画面比例 / 锁定）收进「更多」抽屉
 //
 // 为什么分成两行：主控是「看片时随时会用」的高频操作，放低、放大、
 // 居中，拇指最容易够到；设置是低频操作，放上一行、缩小、靠右，
@@ -1341,9 +1342,9 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     const float tcx = osd::transportCenterX(x, width);
     const float tcy = osd::toolCenterY(y, height) + dy;
 
-    ghost(tcx - 122.0f, tcy, osd::SKIP_D, ui::Icon::Prev, 20.0f, TouchAction::Prev, OsdFocusItem::Prev);
-    ghost(tcx - 67.0f, tcy, osd::SIDE_D, ui::Icon::SeekBack, 21.0f,
-          TouchAction::SeekBack, OsdFocusItem::SeekBack);
+    // 第一层只保留最高频的上一段 / 播放暂停 / 下一段
+    ghost(tcx - 108.0f, tcy, osd::SKIP_D, ui::Icon::Prev, 20.0f,
+          TouchAction::Prev, OsdFocusItem::Prev);
 
     // 播放/暂停：整屏唯一的实心强调色，视线自然落在它上面
     {
@@ -1353,10 +1354,9 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
                                 : nvgRGBA(111, 199, 255, (int)(255 * a));
 
         if (f) {
+            // 单圈焦点描边（旧版双圈像调试高亮）
             ui::strokeCircle(vg, tcx, tcy, osd::TRANSPORT_D * 0.5f + 4.0f,
-                             nvgRGBA(160, 223, 255, (int)(230 * a)), 3.0f);
-            ui::strokeCircle(vg, tcx, tcy, osd::TRANSPORT_D * 0.5f + 7.5f,
-                             nvgRGBA(111, 199, 255, (int)(110 * a)), 2.5f);
+                             nvgRGBA(255, 255, 255, (int)(230 * a)), 2.4f);
         }
 
         ui::fillCircle(vg, tcx, tcy, osd::TRANSPORT_D * 0.5f, fill);
@@ -1365,9 +1365,20 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         hit(tcx, tcy, osd::TRANSPORT_D, TouchAction::PlayPause);
     }
 
-    ghost(tcx + 67.0f, tcy, osd::SIDE_D, ui::Icon::SeekForward, 21.0f,
-          TouchAction::SeekForward, OsdFocusItem::SeekForward);
-    ghost(tcx + 122.0f, tcy, osd::SKIP_D, ui::Icon::Next, 20.0f, TouchAction::Next, OsdFocusItem::Next);
+    ghost(tcx + 108.0f, tcy, osd::SKIP_D, ui::Icon::Next, 20.0f,
+          TouchAction::Next, OsdFocusItem::Next);
+
+    // 左侧音量读数（信息展示，不是按钮）
+    {
+        const int vol = std::clamp(getVolume(), 0, 100);
+        char vbuf[16];
+        std::snprintf(vbuf, sizeof(vbuf), "%d%%", vol);
+        ui::drawIcon(vg, ui::Icon::Volume, x + m + 10.0f, tcy, 19.0f,
+                     nvgRGBA(255, 255, 255, (int)(220 * a)), 1.8f);
+        ui::text(vg, x + m + 26.0f, tcy + 0.5f, 14.0f,
+                 nvgRGBA(255, 255, 255, (int)(225 * a)),
+                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, vbuf);
+    }
 
     // ── 设置块：右对齐 w − m，与主控块同一条轴 ──
     const float scy = tcy;
@@ -1379,9 +1390,10 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         right = cx - osd::SETTINGS_D * 0.5f - 12.0f;
     };
 
-    place(ui::Icon::Lock, TouchAction::Lock, 18.0f, OsdFocusItem::Lock);
+    // 更多（低频设置：A-B / 睡眠 / 字幕样式 / 音轨 / 画面 / 锁定）
+    place(ui::Icon::Sliders, TouchAction::More, 19.0f, OsdFocusItem::More);
+    // 选集（播放列表抽屉）
     place(ui::Icon::Playlist, TouchAction::Playlist, 19.0f, OsdFocusItem::Playlist);
-    place(ui::Icon::Aspect, TouchAction::Aspect, 19.0f, OsdFocusItem::Aspect);
 
     // 倍速胶囊：数值本身就是信息，做成胶囊比做成图标更直观
     {
@@ -1430,7 +1442,6 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         right = px - 12.0f;
     }
 
-    place(ui::Icon::Audio, TouchAction::AudioTrack, 19.0f, OsdFocusItem::AudioTrack);
     const bool subs_on = selected_sid_ > 0;
     place(subs_on ? ui::Icon::Subtitles : ui::Icon::SubtitlesOff,
           TouchAction::SubtitleTrack, 19.0f, OsdFocusItem::SubtitleTrack);
@@ -1519,6 +1530,10 @@ void MPVPlayerView::performTouchAction(TouchAction action) {
         case TouchAction::Playlist:
             if (on_show_playlist_cb_)
                 on_show_playlist_cb_();
+            break;
+        case TouchAction::More:
+            if (on_show_more_cb_)
+                on_show_more_cb_();
             break;
         case TouchAction::Back:
             brls::Application::popActivity();
@@ -2329,16 +2344,12 @@ bool MPVPlayerView::isOsdActive() const {
 void MPVPlayerView::navigateOsdFocus(brls::FocusDirection direction) {
     static const std::vector<OsdFocusItem> kBottomRow = {
         OsdFocusItem::Prev,
-        OsdFocusItem::SeekBack,
         OsdFocusItem::PlayPause,
-        OsdFocusItem::SeekForward,
         OsdFocusItem::Next,
         OsdFocusItem::SubtitleTrack,
-        OsdFocusItem::AudioTrack,
         OsdFocusItem::Speed,
-        OsdFocusItem::Aspect,
         OsdFocusItem::Playlist,
-        OsdFocusItem::Lock
+        OsdFocusItem::More
     };
 
     switch (direction) {
@@ -2435,6 +2446,9 @@ void MPVPlayerView::activateOsdFocus() {
             break;
         case OsdFocusItem::Lock:
             performTouchAction(TouchAction::Lock);
+            break;
+        case OsdFocusItem::More:
+            performTouchAction(TouchAction::More);
             break;
         case OsdFocusItem::None:
             togglePlayPause();

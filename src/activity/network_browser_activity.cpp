@@ -132,7 +132,8 @@ void NetworkBrowserActivity::render() {
 
     // 加载提示
     list_->addView(new EmptyState(ui::Icon::Drive, i18n::tr("net.connecting", "正在连接 NAS 并读取目录…"),
-                                  source_.url + i18n::tr("net.can_rescan", "\n按 Y 键可随时重新刷新")));
+                                  redactUrlCredentials(source_.url) +
+                                  i18n::tr("net.can_rescan", "\n按 Y 键可随时重新刷新")));
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);

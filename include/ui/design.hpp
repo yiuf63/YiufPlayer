@@ -40,6 +40,7 @@ struct Palette {
     NVGcolor accentInk;     // 强调色上的文字（深色）
     NVGcolor accentSoft;    // 强调色低透明度（图标底、胶囊）
     NVGcolor danger;
+    NVGcolor warm;          // 提示/提醒色（未配置刮削器、低干扰提示）
     NVGcolor scrim;         // 浮层压暗底（浅色主题是暖白，见 kLight 注释）
     float scrimAlpha;       // 压暗底的使用浓度（深色 0.68 / 浅色 0.70）
 };
@@ -65,12 +66,12 @@ constexpr float xxl = 32.0f;
 
 // 圆角分级。
 //
-// 现代流媒体界面的克制圆角：卡片用 8、弹层/面板用 12、小徽标用 6。
+// v4「放映室」圆角：小元件 9、卡片/列表 14、主视觉/大容器 22。
 // 大圆角会让密集卡片排布里出现多余负空间；胶囊只留给标签/主按钮。
 namespace radius {
-constexpr float sm   = 6.0f;   // 小元件：角标、缩略图
-constexpr float md   = 8.0f;   // 卡片
-constexpr float lg   = 12.0f;  // 大容器 / 主视觉
+constexpr float sm   = 9.0f;   // 小元件：角标、缩略图
+constexpr float md   = 14.0f;  // 卡片
+constexpr float lg   = 22.0f;  // 大容器 / 主视觉（v4「放映室」）
 constexpr float pill = 999.0f;
 } // namespace radius
 

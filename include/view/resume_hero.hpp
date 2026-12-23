@@ -18,6 +18,7 @@
 //      按 A 就必须发生什么（fixture: resume-eligibility）。
 
 #include <chrono>
+#include <functional>
 #include <string>
 
 #include <borealis.hpp>
@@ -75,14 +76,24 @@ public:
     void setIdentity(std::string id) { spec_.item.path = std::move(id); }
     const std::string& identity() const { return spec_.item.path; }
 
+    // 两个独立动作：主按钮继续播放、次按钮查看详情。
+    // 旧实现整卡只有一个 click 回调，视觉上的「影片信息」按钮实际也触发播放 ——
+    // 第 104 轮评审指出的假按钮问题。
+    void setOnPlay(std::function<void()> cb) { on_play_cb_ = std::move(cb); }
+    void setOnInfo(std::function<void()> cb) { on_info_cb_ = std::move(cb); }
+
 private:
     ResumeHeroSpec spec_;
     ui::SceneSpec art_;
     bool has_art_ = false;
 
+    bool inInfoButton(float lx, float ly, float width, float height) const;
+
     float focus_anim_ = 0.0f;
     bool focused_ = false;
     std::chrono::steady_clock::time_point focus_t0_{};
+    std::function<void()> on_play_cb_;
+    std::function<void()> on_info_cb_;
 };
 
 } // namespace muvik

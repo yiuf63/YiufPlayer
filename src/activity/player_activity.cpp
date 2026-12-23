@@ -9,6 +9,8 @@
 #include "utils/sleep_timer.hpp"
 #include "view/track_menu.hpp"
 #include "activity/player_activity.hpp"
+#include "activity/player_drawer_activity.hpp"
+#include "model/series_detector.hpp"
 #include "playback/audio_player.hpp"
 #include "utils/playback_history.hpp"
 #include "utils/i18n.hpp"
@@ -19,6 +21,7 @@
 #include <borealis/views/cells/cell_detail.hpp>
 #include <borealis/views/scrolling_frame.hpp>
 #include <filesystem>
+#include <regex>
 #include <thread>
 #include <atomic>
 #include <memory>
@@ -89,8 +92,9 @@ void PlayerActivity::onContentAvailable() {
         }
     });
 
-    // 播放列表（按 ↑ 打开）
+    // 播放列表（按 ↑ 打开）与「更多」抽屉
     player_view_->setOnShowPlaylistCallback([this]() { showPlaylistDialog(); });
+    player_view_->setOnShowMoreCallback([this]() { showPlayerMoreDialog(); });
 
     brls::Logger::info("播放列表按键: ↑ (BUTTON_UP)");
 
@@ -104,6 +108,20 @@ void PlayerActivity::onContentAvailable() {
             brls::sync([this, alive, cancel]() {
                 if (cancel.cancelled() || !alive->load()) return;
                 showPlaylistDialog();
+            });
+        }).detach();
+    }
+
+    // 测试钩子：打开「更多」抽屉（低频设置）
+    if (std::getenv("MUVIK_OPEN_MORE")) {
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        const CancellationToken cancel = tasks_.token();
+        std::thread([this, alive, cancel]() {
+            if (cancel.waitFor(700)) return;
+            brls::sync([this, alive, cancel]() {
+                if (cancel.cancelled() || !alive->load()) return;
+                showPlayerMoreDialog();
             });
         }).detach();
     }
@@ -205,6 +223,53 @@ void PlayerActivity::onContentAvailable() {
     brls::Application::giveFocus(player_view_);
 }
 
+namespace {
+
+// 选集抽屉里的一行标题：优先使用真实集号 + 分集标题；
+// 无法识别集号时退回 prettified 名称（绝不编造序号）。
+std::string playlistRowTitle(const MediaItem& item, size_t index) {
+    int season = 1, episode = 0;
+    std::string clean;
+    if (SeriesDetector::extractEpisodeInfo(item.name, season, episode, clean) && episode > 0) {
+        const std::string ep = i18n::tr("series.ep_prefix", "第 ") +
+                               std::to_string(episode) +
+                               i18n::tr("series.total_suffix", " 集");
+        std::string stem = item.displayTitle();
+        std::string tail;
+        static const std::regex re_ep(
+            R"((?:[sS]\d{1,2}[\s._\-]*[eE]\d{1,4})|(?:[eE][pP]?\s*\d{1,4}))");
+        std::smatch m;
+        if (std::regex_search(stem, m, re_ep)) {
+            tail = m.suffix().str();
+        }
+        static const std::regex re_tag(
+            R"(\b(?:480p|720p|1080p|2160p|4k|hdr|hevc|avc|x264|x265|aac|web-dl|bluray|remux|10bit|8bit)\b)",
+            std::regex::icase);
+        tail = std::regex_replace(tail, re_tag, " ");
+        for (char& c : tail) {
+            if (c == '.' || c == '_' || c == '-') c = ' ';
+        }
+        std::string out;
+        bool prev_space = true;
+        for (char c : tail) {
+            if (c == ' ' || c == '\t') {
+                if (!prev_space && !out.empty()) out += ' ';
+                prev_space = true;
+            } else {
+                out += c;
+                prev_space = false;
+            }
+        }
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        return out.empty() ? ep : ep + " · " + out;
+    }
+    (void)index;
+    const std::string pretty = item.prettyDisplayTitle();
+    return pretty.empty() ? item.displayTitle() : pretty;
+}
+
+} // namespace
+
 void PlayerActivity::showPlaylistDialog() {
     brls::Logger::info("showPlaylistDialog: 列表 {} 个", playlist_.size());
     if (playlist_.empty()) {
@@ -212,51 +277,82 @@ void PlayerActivity::showPlaylistDialog() {
         return;
     }
 
-    brls::Box* container = new brls::Box();
-    container->setAxis(brls::Axis::COLUMN);
-    container->setWidth(680);
+    std::vector<PlayerDrawerRow> rows;
+    rows.reserve(playlist_.size());
+    for (size_t i = 0; i < playlist_.size(); ++i) {
+        const auto& item = playlist_[i];
+        const bool is_current = (i == current_index_);
+        PlayerDrawerRow row;
+        row.icon = ui::Icon::Video;
+        row.title = playlistRowTitle(item, i);
 
-    brls::ScrollingFrame* scroller = new brls::ScrollingFrame();
-    scroller->setHeight(420);
-    styleScrollingFrame(scroller);
-
-    brls::Box* list = new brls::Box();
-    list->setAxis(brls::Axis::COLUMN);
-    list->setPaddingBottom(20.0f);
-
-    brls::Dialog* dialog = new brls::Dialog(container);
-    list->addView(new SectionHeader(i18n::tr("player.playlist", "播放列表") + " · " +
-                                    std::to_string(playlist_.size())));
-
-    // A-B 循环操作行。
-    //
-    // 手柄键位已经排满（A/B/XY/方向/LT·RT/LB·RB/L3·R3/START 都有归属），
-    // 而 BUTTON_BACK 在 Android 上等同系统返回键、不能用（见
-    // mpv_player.cpp 关于全屏键的注释）。所以把它放在播放列表这个
-    // 「功能菜单」里 —— nPlayer / MX Player 也是把 A-B 放在功能菜单。
-    {
-        const bool active = player_view_ && player_view_->abActive();
-        auto* ab = new MediaCell(
-            ui::Icon::Playlist,
-            i18n::tr("player.ab_loop", "A-B 循环"),
-            active ? i18n::tr("player.ab_on", "循环中（按 A 取消或重设）")
-                   : i18n::tr("player.ab_off", "按 A 依次设 A 点、B 点；再按取消"));
-        ab->registerClickAction([this](brls::View*) {
-            if (player_view_) {
-                const std::string msg = player_view_->cycleABLoop();
-                brls::Application::notify(msg);
+        HistoryRecord rec;
+        if (is_current) row.subtitle = i18n::tr("player.playing", "正在播放");
+        if (PlaybackHistory::getInstance().getRecord(item.path, rec)) {
+            if (rec.completed) {
+                if (!row.subtitle.empty()) row.subtitle += " · ";
+                row.subtitle += i18n::tr("common.played", "已看完");
+            } else if (canResume(rec)) {
+                char buf[32];
+                const std::string fmt = i18n::tr("player.last_watched", "上次看到 %d:%02d");
+                std::snprintf(buf, sizeof(buf), fmt.c_str(),
+                              static_cast<int>(rec.position) / 60,
+                              static_cast<int>(rec.position) % 60);
+                if (!row.subtitle.empty()) row.subtitle += " · ";
+                row.subtitle += buf;
+                if (rec.duration > 0) row.progress = static_cast<float>(
+                    std::clamp(static_cast<double>(rec.position) / rec.duration, 0.0, 1.0));
             }
-            return true;
-        });
-        list->addView(ab);
+        }
+        row.badge = is_current ? i18n::tr("player.playing", "播放中") : "";
+        row.selected = is_current;
+        row.close_on_activate = true;
+        if (is_current) {
+            // 当前项：选中即关闭，不做重新加载（避免打断正在播放的内容）
+            row.on_activate = []() {};
+        } else {
+            row.on_activate = [this, i]() {
+                current_index_ = i;
+                playCurrentIndex();
+            };
+        }
+        rows.push_back(std::move(row));
     }
 
-    // 睡眠定时：按一次循环切换档位（关 → 15 → 30 → 45 → 60 → 90 → 关）。
-    //
-    // 用「循环切换」而不是弹出二级菜单：手柄上多一层菜单就多一次操作，
-    // 而档位只有 6 个、都是常见值，循环切换反而更快。
+    auto* drawer = new PlayerDrawerActivity(
+        i18n::tr("player.playlist", "播放列表") + " · " + std::to_string(playlist_.size()),
+        i18n::tr("player.playlist_subtitle", "当前集默认焦点，A 播放，B 关闭"),
+        std::move(rows), current_index_);
+    brls::Application::pushActivity(drawer);
+    brls::Logger::info("播放列表抽屉已打开（当前第 {} 项）", current_index_ + 1);
+    brls::Logger::info("播放列表对话框已打开");
+}
+
+void PlayerActivity::showPlayerMoreDialog() {
+    std::vector<PlayerDrawerRow> rows;
+    const bool has_player = (player_view_ != nullptr);
+
+    // A-B 循环（保持原来的档位说明与提示，不放进第一层 OSD）
     {
-        const bool on = player_view_ && player_view_->sleepTimerActive();
+        const bool active = has_player && player_view_->abActive();
+        PlayerDrawerRow row;
+        row.icon = ui::Icon::Playlist;
+        row.title = i18n::tr("player.ab_loop", "A-B 循环");
+        row.subtitle = active
+            ? i18n::tr("player.ab_on", "循环中（按 A 取消或重设）")
+            : i18n::tr("player.ab_off", "按 A 依次设 A 点、B 点；再按取消");
+        row.close_on_activate = false;
+        row.on_activate = [this]() {
+            if (!player_view_) return;
+            const std::string msg = player_view_->cycleABLoop();
+            brls::Application::notify(msg);
+        };
+        rows.push_back(std::move(row));
+    }
+
+    // 睡眠定时：循环切换档位（关 → 15 → 30 → 45 → 60 → 90 → 关）。
+    {
+        const bool on = has_player && player_view_->sleepTimerActive();
         std::string detail;
         if (on) {
             char buf[32];
@@ -268,135 +364,119 @@ void PlayerActivity::showPlaylistDialog() {
             detail = i18n::tr("player.sleep_off_hint",
                               "按 A 设定：15 / 30 / 45 / 60 / 90 分钟");
         }
-        auto* sl = new MediaCell(ui::Icon::Clock,
-                                 i18n::tr("player.sleep_timer", "睡眠定时"), detail);
-        sl->registerClickAction([this](brls::View*) {
-            if (!player_view_) return true;
-            // 当前档位 → 下一档
+        PlayerDrawerRow row;
+        row.icon = ui::Icon::Clock;
+        row.title = i18n::tr("player.sleep_timer", "睡眠定时");
+        row.subtitle = detail;
+        row.close_on_activate = false;
+        row.on_activate = [this]() {
+            if (!player_view_) return;
             const int64_t left = player_view_->sleepTimerRemaining();
             int next = 0;
             if (left > 0) {
-                // 找到当前所在档位（可能已被倒计时改变，取最接近的更大档）
                 for (int preset : SleepTimer::kPresets) {
                     if (preset > 0 && preset * 60 > left) { next = preset; break; }
                 }
-                if (next == 0) next = 15;   // 已在最后一档 → 回到第一档
+                if (next == 0) next = 15;
             } else {
-                next = SleepTimer::kPresets[1];   // 未激活 → 第一个档位
+                next = SleepTimer::kPresets[1];
             }
             player_view_->setSleepTimer(next);
-            return true;
-        });
-        list->addView(sl);
+        };
+        rows.push_back(std::move(row));
     }
 
-    // 字幕样式：三项都可循环切换，改完立刻 applySubtitleStyle()。
-    {
-        auto* style = player_view_ ? &player_view_->subtitleStyle() : nullptr;
-        if (style) {
-            // 用 std::string 拼接而不是 snprintf：
-            //   · 参数里有 std::string（tr 的返回值），snprintf 要逐个 .c_str()
-            //   · 颜色名是动态 key（"sub_color." + name），默认值只能是中文
-            //     字符串字面量，snprintf 里更难读
-            char scale_buf[16];
-            std::snprintf(scale_buf, sizeof(scale_buf), "%.2f", style->scale());
-            const std::string detail =
-                i18n::tr("player.style_size", "字号 ") + scale_buf + "x · " +
-                i18n::tr("sub_color." + style->colorName(), "白色") + " · " +
-                i18n::tr("player.style_border", "描边") +
-                (style->border() ? i18n::tr("common.on", "开")
-                                 : i18n::tr("common.off", "关")) + " " +
-                i18n::tr("player.style_shadow", "阴影") +
-                (style->shadow() ? i18n::tr("common.on", "开")
-                                 : i18n::tr("common.off", "关"));
-            auto* srow = new MediaCell(ui::Icon::Subtitles,
-                                       i18n::tr("player.sub_style", "字幕样式"),
-                                       detail);
-            srow->registerClickAction([this](brls::View*) {
-                if (!player_view_) return true;
-                // 一次点击循环一项，依次：字号 → 颜色 → 描边 → 阴影
-                // 用四段循环而不是二级菜单：手柄上多一层就多一次操作。
-                auto& st = player_view_->subtitleStyle();
-                static int step = 0;   // 每次打开对话框从字号开始
-                switch (step % 4) {
-                    case 0: st.cycleScale(); break;
-                    case 1: st.cycleColor(); break;
-                    case 2: st.toggleBorder(); break;
-                    default: st.toggleShadow(); break;
-                }
-                ++step;
-                player_view_->applySubtitleStyle();
-                // 立刻落盘：否则重启后样式回到默认，用户会以为没生效
-                player_view_->subtitleStyle().save();
-                brls::Application::notify(
-                    i18n::tr("player.sub_style_applied", "字幕样式已更新"));
-                return true;
-            });
-            list->addView(srow);
-        }
-    }
-
-    for (size_t i = 0; i < playlist_.size(); ++i) {
-        const auto& item = playlist_[i];
-        const bool is_current = (i == current_index_);
-
-        // 详情：当前正在播放 / 是否有断点
-        std::string detail;
-        if (is_current) {
-            detail = i18n::tr("player.playing", "正在播放");
-        }
-        HistoryRecord rec;
-        if (PlaybackHistory::getInstance().getRecord(item.path, rec)) {
-            if (rec.completed) {
-                detail += detail.empty() ? i18n::tr("common.played", "已看完") : " · " + i18n::tr("common.played", "已看完");
-            } else if (canResume(rec)) {
-                const int mins = static_cast<int>(rec.position) / 60;
-                const int secs = static_cast<int>(rec.position) % 60;
-                char buf[32];
-                // snprintf 需要 const char*，先取出再传（tr 返回 std::string）
-                const std::string fmt =
-                    i18n::tr("player.last_watched", "上次看到 %d:%02d");
-                std::snprintf(buf, sizeof(buf), fmt.c_str(), mins, secs);
-                detail += detail.empty() ? buf : std::string(" · ") + buf;
+    // 字幕样式（字号 / 颜色 / 描边 / 阴影循环）
+    if (has_player) {
+        auto* style = &player_view_->subtitleStyle();
+        char scale_buf[16];
+        std::snprintf(scale_buf, sizeof(scale_buf), "%.2f", style->scale());
+        const std::string detail =
+            i18n::tr("player.style_size", "字号 ") + scale_buf + "x · " +
+            i18n::tr("sub_color." + style->colorName(), "白色") + " · " +
+            i18n::tr("player.style_border", "描边") +
+            (style->border() ? i18n::tr("common.on", "开")
+                             : i18n::tr("common.off", "关")) + " " +
+            i18n::tr("player.style_shadow", "阴影") +
+            (style->shadow() ? i18n::tr("common.on", "开")
+                             : i18n::tr("common.off", "关"));
+        PlayerDrawerRow row;
+        row.icon = ui::Icon::Subtitles;
+        row.title = i18n::tr("player.sub_style", "字幕样式");
+        row.subtitle = detail;
+        row.close_on_activate = false;
+        row.on_activate = [this]() {
+            if (!player_view_) return;
+            auto& st = player_view_->subtitleStyle();
+            static int step = 0;
+            switch (step % 4) {
+                case 0: st.cycleScale(); break;
+                case 1: st.cycleColor(); break;
+                case 2: st.toggleBorder(); break;
+                default: st.toggleShadow(); break;
             }
-        }
-
-        // 不再拼接「序号. 」，因为文件名本身常带 01./02. 前缀，
-        // 拼出来会变成「2. 02. Blade Runner 2049.mp4」。顺序由列表位置表达，
-        // 当前项另有「播放中」badge。
-        auto* cell = new MediaCell(ui::Icon::Video, item.prettyDisplayTitle(), detail);
-        cell->setHeight(64.0f);
-        cell->setBadge(is_current ? i18n::tr("player.playing", "播放中") : "");
-
-        // 当前项：选中即关闭，不做重新加载（避免打断正在播放的内容）
-        if (is_current) {
-            cell->registerClickAction([dialog](brls::View*) {
-                dialog->close();
-                return true;
-            });
-        } else {
-            cell->registerClickAction([this, dialog, i](brls::View*) {
-                dialog->close();
-                current_index_ = i;
-                playCurrentIndex();
-                return true;
-            });
-        }
-        list->addView(cell);
+            ++step;
+            player_view_->applySubtitleStyle();
+            player_view_->subtitleStyle().save();
+            brls::Application::notify(
+                i18n::tr("player.sub_style_applied", "字幕样式已更新"));
+        };
+        rows.push_back(std::move(row));
     }
 
-    scroller->setContentView(list);
+    // 音轨选择
+    if (has_player) {
+        PlayerDrawerRow row;
+        row.icon = ui::Icon::Audio;
+        row.title = i18n::tr("player.audio_track_short", "音轨");
+        row.subtitle = i18n::tr("player.switch_audio", "切换音轨或静音");
+        row.close_on_activate = false;
+        row.on_activate = [this]() {
+            if (!player_view_) return;
+            auto tracks = player_view_->getTracks("audio");
+            if (tracks.empty()) {
+                brls::Application::notify(i18n::tr("player.no_more_audio", "没有可切换的音轨"));
+                return;
+            }
+            TrackSelectionDialog::showAudioDialog(tracks, [this](int track_id) {
+                if (player_view_) player_view_->selectTrack("audio", track_id);
+            });
+        };
+        rows.push_back(std::move(row));
+    }
 
-    // 高度贴合内容：固定 420 时 3 集的列表会拖出一个大黑框
-    float content_h = 0.0f;
-    for (auto* child : list->getChildren()) content_h += child->getHeight();
-    scroller->setHeight(std::min(420.0f, content_h + 24.0f));
+    // 画面比例
+    {
+        PlayerDrawerRow row;
+        row.icon = ui::Icon::Aspect;
+        row.title = i18n::tr("player.aspect_ratio_short", "画面比例");
+        row.subtitle = i18n::tr("player.aspect_ratio_desc_short", "按当前比例循环切换");
+        row.close_on_activate = false;
+        row.on_activate = [this]() {
+            if (player_view_) player_view_->cycleAspectRatio();
+        };
+        rows.push_back(std::move(row));
+    }
 
-    container->addView(scroller);
+    // 触控锁定（与原型一致：双击解锁）
+    {
+        PlayerDrawerRow row;
+        row.icon = ui::Icon::Lock;
+        row.title = i18n::tr("player.touch_lock", "锁定触控");
+        row.subtitle = i18n::tr("player.touch_lock_desc", "防止误触；双击屏幕解锁");
+        row.close_on_activate = true;
+        row.on_activate = [this]() {
+            if (player_view_) player_view_->toggleTouchLock();
+        };
+        rows.push_back(std::move(row));
+    }
 
-    dialog->addButton(i18n::tr("common.close", "关闭"), []() {});
-    dialog->open();
-    brls::Logger::info("播放列表对话框已打开");
+    auto* drawer = new PlayerDrawerActivity(
+        i18n::tr("player.more_title", "播放设置"),
+        i18n::tr("player.more_subtitle", "低频设置与增强功能"),
+        std::move(rows), 0);
+    brls::Application::pushActivity(drawer);
+    brls::Logger::info("更多抽屉已打开");
 }
 
 void PlayerActivity::playCurrentIndex() {

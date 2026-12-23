@@ -55,18 +55,29 @@ private:
     // 命中测试：返回点击位置对应的标签索引，-1 表示没命中。
     //
     // 不能叫 hitTest —— 那会遮蔽 View 的同名虚函数（-Woverloaded-virtual）。
-    int tabAtPoint(float lx, float ly, float width, float height) const;
+    int tabAtPoint(float lx, float ly, float width, float height);
 
     std::vector<Tab> tabs_;
     int active_ = -1;
     std::function<void(int)> on_select_;
 
-    // 品牌区宽度：logo + 字约占 18% 宽度（与右侧 200px 状态区之间
-    // 留出足够空间给四个标签居中）。
+    // 品牌区宽度：logo + 字约占 18% 宽度；标签组按屏幕几何居中，
+    // 窄屏时自动收窄内边距并隐藏肩键提示（见 computeLayout）。
     static constexpr float BRAND_W = 240.0f;
     static constexpr float TAB_H = 42.0f;
     static constexpr float TAB_GAP = 8.0f;
     static constexpr float TAB_PAD_X = 22.0f;
+
+    struct Layout {
+        std::vector<float> widths;
+        float total = 0.0f;
+        float start = 0.0f;    // 本地坐标
+        float pad_x = TAB_PAD_X;
+        float gap = TAB_GAP;
+        bool show_shoulders = true;
+        bool show_brand_text = true;
+    };
+    Layout computeLayout(NVGcontext* vg, float width, float origin_x) const;
 };
 
 } // namespace muvik::view

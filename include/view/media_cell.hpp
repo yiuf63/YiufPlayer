@@ -17,6 +17,7 @@
 //   3. 一次 draw() 画完，没有子视图，滚动长列表时开销更低。
 
 #include <chrono>
+#include <functional>
 #include <string>
 
 #include <borealis/core/box.hpp>
@@ -49,6 +50,10 @@ public:
     // 重建后按「第几项」恢复焦点是不可靠的 —— 同一序号可能已经是另一部片子。
     // 记身份才能在重建后回到同一个条目（fixture: restore-focus-by-item）。
     void setIdentity(std::string id) { identity_ = std::move(id); }
+    // 当前选中项（分类菜单 / 筛选等）：accentSoft 底 + 左侧强调条，
+    // 与「手柄焦点」（外圈焦点环）区分开。
+    void setSelected(bool selected) { selected_ = selected; }
+    bool isSelected() const { return selected_; }
     // 供诊断/测试读取身份（哪一条媒体）。
     const std::string& getIdentity() const { return identity_; }
     const std::string& identity() const { return identity_; }
@@ -82,6 +87,7 @@ private:
     std::string badge_;
     float progress_ = -1.0f;
     bool chevron_ = false;
+    bool selected_ = false;
     int check_state_ = -1;
     bool has_thumb_ = false;
     ui::SceneSpec thumb_;
@@ -126,13 +132,24 @@ class EmptyState : public brls::Box {
 public:
     EmptyState(ui::Icon icon, std::string title, std::string hint);
     void setHint(std::string hint) { hint_ = std::move(hint); }
+    // 空态的主操作按钮（添加媒体文件夹 / 去设置 / 加载外部字幕 …）。
+    // 设置了 action 后整个空态可聚焦：A 键 / 触摸按钮都触发同一个回调。
+    void setAction(std::string label, std::function<void()> on_action,
+                   ui::Icon icon = ui::Icon::Plus);
+    void setActionEnabled(bool enabled) { action_enabled_ = enabled; }
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override;
 
 private:
+    bool inActionButton(float lx, float ly, float width, float height) const;
     ui::Icon icon_;
     std::string title_;
     std::string hint_;
+    std::string action_label_;
+    std::function<void()> action_cb_;
+    ui::Icon action_icon_ = ui::Icon::Plus;
+    bool action_enabled_ = false;
+    bool action_focusable_ = false;
 };
 
 } // namespace muvik

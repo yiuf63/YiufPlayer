@@ -11,7 +11,9 @@ namespace muvik::view {
 
 TopTabBar::TopTabBar() {
     this->setFocusable(false);
-    this->setHeight(64.0f);
+    // 与 AppletFrame 的 header 高度（92）一致，品牌 / 标签 / 状态条
+    // 统一落在同一条垂直中心线上（y + 46）。
+    this->setHeight(92.0f);
 
     // **点击标签切换页面。**
     //
@@ -63,28 +65,54 @@ void TopTabBar::setActive(int index) {
     active_ = index;
 }
 
-int TopTabBar::tabAtPoint(float lx, float ly, float width, float height) const {
+TopTabBar::Layout TopTabBar::computeLayout(NVGcontext* vg, float width, float origin_x) const {
+    Layout out;
+    const bool narrow = width < 760.0f;
+    const bool compact = width < 980.0f;
+    out.pad_x = narrow ? 12.0f : (compact ? 17.0f : TAB_PAD_X);
+    out.gap = narrow ? 4.0f : (compact ? 6.0f : TAB_GAP);
+    out.show_shoulders = width >= 760.0f;
+    out.show_brand_text = !narrow;
+    if (vg) {
+        for (const auto& t : tabs_) {
+            const float font = narrow ? ui::font::detail() : ui::font::body();
+            out.widths.push_back(ui::textWidth(vg, font, t.label) + out.pad_x * 2.0f);
+            out.total += out.widths.back();
+        }
+    }
+    if (!out.widths.empty())
+        out.total += out.gap * (static_cast<float>(out.widths.size()) - 1.0f);
+
+    // 标签组相对**整个屏幕**居中，而不是在「品牌区之后、状态区之前」
+    // 的剩余空间里居中 —— 后者会让导航明显偏左（第 104 轮评审）。
+    // 逻辑宽度恒定 1280；若窗口逻辑宽度更小则退回本地宽度的一半。
+    const float screen_w = brls::Application::contentWidth > 0.0f
+                               ? brls::Application::contentWidth
+                               : (origin_x + width);
+    float center_local = screen_w * 0.5f - origin_x;
+    // 不能压到品牌区，也不能越过右侧状态区（状态区在 TopTabBar 之外，
+    // 200 宽，占据屏幕右侧）。
+    const float brand_right = out.show_brand_text ? 128.0f : 62.0f;
+    const float max_right = width - (narrow ? 4.0f : 6.0f);
+    float start = center_local - out.total * 0.5f;
+    if (start < brand_right + 8.0f) start = brand_right + 8.0f;
+    if (start + out.total > max_right) start = std::max(brand_right + 8.0f, max_right - out.total);
+    out.start = start;
+    return out;
+}
+
+int TopTabBar::tabAtPoint(float lx, float ly, float width, float height) {
     if (tabs_.empty()) return -1;
     const float cy = height * 0.5f;
     if (std::fabs(ly - cy) > TAB_H * 0.5f + 6.0f) return -1;
 
     // 用与 draw() 相同的布局公式计算每个标签的实际矩形
-    std::vector<float> widths;
-    widths.reserve(tabs_.size());
-    float total = 0.0f;
     NVGcontext* vg = brls::Application::getNVGContext();
-    for (const auto& t : tabs_) {
-        const float tw = ui::textWidth(vg, ui::font::body(), t.label) + TAB_PAD_X * 2.0f;
-        widths.push_back(tw);
-        total += tw;
-    }
-    total += TAB_GAP * (static_cast<float>(tabs_.size()) - 1.0f);
-
-    const float avail = width - BRAND_W - 220.0f;
-    float cursor = BRAND_W + std::max(0.0f, (avail - total) * 0.5f);
-    for (size_t k = 0; k < tabs_.size(); ++k) {
-        if (lx >= cursor && lx <= cursor + widths[k]) return static_cast<int>(k);
-        cursor += widths[k] + TAB_GAP;
+    const Layout lay = computeLayout(vg, width, this->getX());
+    float cursor = lay.start;
+    for (size_t k = 0; k < lay.widths.size(); ++k) {
+        if (lx >= cursor && lx <= cursor + lay.widths[k]) return static_cast<int>(k);
+        cursor += lay.widths[k] + lay.gap;
     }
     return -1;
 }
@@ -92,21 +120,12 @@ int TopTabBar::tabAtPoint(float lx, float ly, float width, float height) const {
 // 某个标签在**控件本地坐标**下的中心点，供自动化点击与命中测试用。
 bool TopTabBar::tabCenterLocal(int index, float& out_x, float& out_y) {
     if (index < 0 || index >= static_cast<int>(tabs_.size())) return false;
-    std::vector<float> widths;
-    widths.reserve(tabs_.size());
-    float total = 0.0f;
     NVGcontext* vg = brls::Application::getNVGContext();
     if (!vg) return false;
-    for (const auto& t : tabs_) {
-        const float tw = ui::textWidth(vg, ui::font::body(), t.label) + TAB_PAD_X * 2.0f;
-        widths.push_back(tw);
-        total += tw;
-    }
-    total += TAB_GAP * (static_cast<float>(tabs_.size()) - 1.0f);
-    const float avail = this->getWidth() - BRAND_W - 220.0f;
-    float cursor = BRAND_W + std::max(0.0f, (avail - total) * 0.5f);
-    for (int k = 0; k < index; ++k) cursor += widths[static_cast<size_t>(k)] + TAB_GAP;
-    out_x = cursor + widths[static_cast<size_t>(index)] * 0.5f;
+    const Layout lay = computeLayout(vg, this->getWidth(), this->getX());
+    float cursor = lay.start;
+    for (int k = 0; k < index; ++k) cursor += lay.widths[static_cast<size_t>(k)] + lay.gap;
+    out_x = cursor + lay.widths[static_cast<size_t>(index)] * 0.5f;
     out_y = this->getHeight() * 0.5f;
     return true;
 }
@@ -119,31 +138,27 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
 
     const auto& pal = ui::palette();
     const float cy = y + height * 0.5f;
+    NVGcontext* nvg = vg;
+    const float local_x = x;    // draw 坐标与 getX() 同一逻辑坐标系
+    (void)local_x;
+
+    const Layout lay = computeLayout(nvg, width, x);
 
     // ── 品牌区：掌机剪影 + ice 播放三角 + "Yiuf" ──
-    //
-    // 形状取自 resources/icon/logo-mark.svg（512 画布），这里按比例缩到 34px。
-    // nanoVG 不能渲染 SVG，但那个文件的构成只有 4 个图元，直接重绘比引
-    // 一个 SVG 解析器划算得多。
     {
-        const float mark = 44.0f;
+        const float mark = lay.show_brand_text ? 44.0f : 34.0f;
         const float mx = x + 6.0f;
         const float my = cy - mark * 0.5f;
         const float s = mark / 512.0f;
 
-        // 机身 + 两个握把（深色底，与背景融合成剪影）
         auto rect = [&](float rx, float ry, float rw, float rh, float rr, NVGcolor c) {
             ui::fillRoundRect(vg, mx + rx * s, my + ry * s, rw * s, rh * s, rr * s, c);
         };
-        // 机身用主文字色，屏幕用**真正的背景色**挖空（不写死旧深蓝，
-        // 否则浅色主题下会变成一块突兀的深色补丁）。
         const NVGcolor body = pal.text;
         rect(96.0f, 170.0f, 320.0f, 150.0f, 56.0f, body);
         rect(92.0f, 248.0f, 104.0f, 104.0f, 44.0f, body);
         rect(316.0f, 248.0f, 104.0f, 104.0f, 44.0f, body);
-        // 屏幕（用背景色挖空）
         rect(150.0f, 196.0f, 212.0f, 98.0f, 14.0f, pal.bg);
-        // ice 播放三角
         nvgBeginPath(vg);
         nvgMoveTo(vg, mx + 220.0f * s, my + 202.0f * s);
         nvgLineTo(vg, mx + 220.0f * s, my + 288.0f * s);
@@ -153,8 +168,7 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
         nvgFill(vg);
     }
 
-    // 品牌字 "Yiuf" —— 粗体、紧字距；比标签大一号但不过分抢眼
-    {
+    if (lay.show_brand_text) {
         const std::string brand = "Yiuf";
         const float brand_size = ui::font::title() + 2.0f;
         ui::text(vg, x + 6.0f + 44.0f + 14.0f, cy, brand_size, pal.text,
@@ -162,19 +176,9 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
     }
 
     // ── 标签组 ──
-    std::vector<float> widths;
-    widths.reserve(tabs_.size());
-    float total = 0.0f;
-    for (const auto& t : tabs_) {
-        const float tw = ui::textWidth(vg, ui::font::body(), t.label) + TAB_PAD_X * 2.0f;
-        widths.push_back(tw);
-        total += tw;
-    }
-    if (!tabs_.empty()) total += TAB_GAP * (static_cast<float>(tabs_.size()) - 1.0f);
-
-    // 右侧给状态区留 220px
-    const float avail = width - BRAND_W - 220.0f;
-    const float cursor_start = x + BRAND_W + std::max(0.0f, (avail - total) * 0.5f);
+    const std::vector<float>& widths = lay.widths;
+    const float total = lay.total;
+    const float cursor_start = x + lay.start;
     float cursor = cursor_start;
 
     const float tabY = cy - TAB_H * 0.5f;
@@ -197,6 +201,7 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
     const NVGcolor active_bg = is_light ? pal.accent : pal.text;
     const NVGcolor active_fg = is_light ? pal.accentInk : pal.accentInk;
 
+    const float label_font = width < 760.0f ? ui::font::detail() : ui::font::body();
     for (size_t i = 0; i < tabs_.size(); ++i) {
         const bool is_active = (static_cast<int>(i) == active_);
         const float r = TAB_H * 0.5f;
@@ -209,15 +214,15 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
         const NVGcolor fg = is_active
             ? active_fg
             : ui::rgba(pal.textDim, 0.88f);
-        ui::text(vg, cursor + widths[i] * 0.5f, cy, ui::font::body(), fg,
+        ui::text(vg, cursor + widths[i] * 0.5f, cy, label_font, fg,
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, tabs_[i].label,
                  is_active ? ui::Weight::Strong : ui::Weight::Regular);
 
-        cursor += widths[i] + TAB_GAP;
+        cursor += widths[i] + lay.gap;
     }
 
-    // L1 / R1 提示：设计稿在标签组两侧各画一个键位胶囊
-    if (!tabs_.empty()) {
+    // L1 / R1 提示：窄屏收起，避免和标签/品牌重叠。
+    if (!tabs_.empty() && lay.show_shoulders) {
         // 实体按键观感：浅灰底 + 深色字。
         //
         // 视觉评审：「设计稿的 L1/R1 是高对比度的浅灰底黑字实体按键样式，
@@ -239,8 +244,8 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
             ui::text(vg, bx + cw * 0.5f, cy, ui::font::caption(), key_fg,
                      NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, label, ui::Weight::Strong);
         };
-        shoulder(cursor_start - cw - 14.0f, "L1");
-        shoulder(cursor + 4.0f, "R1");
+        shoulder(cursor_start - cw - 10.0f, "L1");
+        shoulder(cursor_start + total + 10.0f, "R1");
     }
 }
 

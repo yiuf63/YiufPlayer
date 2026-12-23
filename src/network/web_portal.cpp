@@ -772,7 +772,7 @@ std::string WebPortal::buildIndexHtml() const {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>YiufPlayer 掌机控制台</title>
+    <title data-i18n="title">YiufPlayer 掌机控制台</title>
     <style>
         :root {
             --bg-base: #0e1117;
@@ -816,32 +816,32 @@ std::string WebPortal::buildIndexHtml() const {
 </head>
 <body>
     <header>
-        <div class="logo">🎮 YiufPlayer 掌机控制台</div>
-        <div class="badge" id="ip-badge">连接正常</div>
+        <div class="logo" data-i18n="logo">🎮 YiufPlayer 掌机控制台</div>
+        <div class="badge" id="ip-badge" data-i18n="connected">连接正常</div>
     </header>
     <div class="nav-tabs">
-        <div class="nav-tab active" onclick="switchTab('plugins')">📦 插件配置</div>
-        <div class="nav-tab" onclick="switchTab('remote')">🕹️ 手机遥控</div>
-        <div class="nav-tab" onclick="switchTab('upload')">📤 上传插件</div>
+        <div class="nav-tab active" onclick="switchTab('plugins')" data-i18n="navPlugins">📦 插件配置</div>
+        <div class="nav-tab" onclick="switchTab('remote')" data-i18n="navRemote">🕹️ 手机遥控</div>
+        <div class="nav-tab" onclick="switchTab('upload')" data-i18n="navUpload">📤 上传插件</div>
     </div>
     <div class="container">
         <!-- 插件配置 Tab -->
         <div id="tab-plugins">
-            <div id="plugin-list"><div style="text-align:center;padding:40px;color:var(--text-muted)">正在读取已加载插件...</div></div>
+            <div id="plugin-list"><div style="text-align:center;padding:40px;color:var(--text-muted)" data-i18n="loadingPlugins">正在读取已加载插件...</div></div>
         </div>
 
         <!-- 手机遥控 Tab -->
         <div id="tab-remote" style="display:none">
             <div class="card">
-                <div class="card-title" style="margin-bottom:12px">向掌机输入文字</div>
-                <div class="card-desc">方便在手机上长按粘贴复杂密码、直播源链接或搜索词</div>
+                <div class="card-title" style="margin-bottom:12px" data-i18n="remoteTitle">向掌机输入文字</div>
+                <div class="card-desc" data-i18n="remoteDesc">方便在手机上长按粘贴复杂密码、直播源链接或搜索词</div>
                 <div class="form-group">
-                    <input type="text" id="remote-text-input" class="form-control" placeholder="在此粘贴长文本或输入文字...">
+                    <input type="text" id="remote-text-input" class="form-control" placeholder="在此粘贴长文本或输入文字..." data-i18n-ph="remotePlaceholder">
                 </div>
-                <button class="btn" onclick="sendRemoteText()">发送文字到掌机屏幕</button>
+                <button class="btn" onclick="sendRemoteText()" data-i18n="sendText">发送文字到掌机屏幕</button>
             </div>
             <div class="card">
-                <div class="card-title">虚拟手柄按键</div>
+                <div class="card-title" data-i18n="padTitle">虚拟手柄按键</div>
                 <div class="dpad-grid">
                     <div></div>
                     <button class="pad-btn" onclick="sendButton('UP')">▲</button>
@@ -854,10 +854,10 @@ std::string WebPortal::buildIndexHtml() const {
                     <div></div>
                 </div>
                 <div class="action-grid">
-                    <button class="pad-btn" style="background:#da3633" onclick="sendButton('B')">B 返回</button>
-                    <button class="pad-btn" style="background:#238636" onclick="sendButton('A')">A 确认</button>
-                    <button class="pad-btn" style="background:#1f6feb" onclick="sendButton('X')">X</button>
-                    <button class="pad-btn" style="background:#d29922" onclick="sendButton('Y')">Y</button>
+                    <button class="pad-btn" style="background:#da3633" onclick="sendButton('B')" data-i18n="bBack">B 返回</button>
+                    <button class="pad-btn" style="background:#238636" onclick="sendButton('A')" data-i18n="aOk">A 确认</button>
+                    <button class="pad-btn" style="background:#1f6feb" onclick="sendButton('X')" data-i18n="xBtn">X</button>
+                    <button class="pad-btn" style="background:#d29922" onclick="sendButton('Y')" data-i18n="yBtn">Y</button>
                 </div>
             </div>
         </div>
@@ -865,18 +865,74 @@ std::string WebPortal::buildIndexHtml() const {
         <!-- 上传插件 Tab -->
         <div id="tab-upload" style="display:none">
             <div class="card">
-                <div class="card-title" style="margin-bottom:10px">上传并安装插件 (.zip)</div>
-                <div class="card-desc">选择手机内下载的第三方源 ZIP 压缩包，自动安装并加载到掌机</div>
+                <div class="card-title" style="margin-bottom:10px" data-i18n="uploadTitle">上传并安装插件 (.zip)</div>
+                <div class="card-desc" data-i18n="uploadDesc">选择手机内下载的第三方源 ZIP 压缩包，自动安装并加载到掌机</div>
                 <div class="form-group">
                     <input type="file" id="zip-file-input" class="form-control" accept=".zip">
                 </div>
-                <button class="btn" onclick="uploadPlugin()">上传并安装</button>
+                <button class="btn" onclick="uploadPlugin()" data-i18n="uploadBtn">上传并安装</button>
             </div>
         </div>
     </div>
-    <div id="toast" class="toast">配置已保存</div>
+    <div id="toast" class="toast" data-i18n="saved">配置已保存</div>
 
     <script>
+        // 门户语言跟随浏览器：中文浏览器显示中文，其余显示英文。
+        const PORTAL_LANG = (navigator.language || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+        const PORTAL_I18N = {
+            zh: {
+                title: 'YiufPlayer 掌机控制台', logo: '🎮 YiufPlayer 掌机控制台', connected: '连接正常',
+                navPlugins: '📦 插件配置', navRemote: '🕹️ 手机遥控', navUpload: '📤 上传插件',
+                loadingPlugins: '正在读取已加载插件...', remoteTitle: '向掌机输入文字',
+                remoteDesc: '方便在手机上长按粘贴复杂密码、直播源链接或搜索词',
+                remotePlaceholder: '在此粘贴长文本或输入文字...', sendText: '发送文字到掌机屏幕',
+                padTitle: '虚拟手柄按键', bBack: 'B 返回', aOk: 'A 确认', xBtn: 'X', yBtn: 'Y',
+                uploadTitle: '上传并安装插件 (.zip)',
+                uploadDesc: '选择手机内下载的第三方源 ZIP 压缩包，自动安装并加载到掌机',
+                uploadBtn: '上传并安装', saved: '配置已保存',
+                unauthorized: '未授权：请重新扫描掌机上的二维码（令牌每次启动都会更换，且只能使用一次）。',
+                noPlugins: '掌机当前尚未安装插件，可在“上传插件”标签页上传 ZIP 安装。',
+                noDesc: '暂无描述', saveBtn: '保存配置并生效', loadFail: '读取插件失败：',
+                saveOk: '已成功保存并同步到掌机！', saveFail: '保存失败: ', netErr: '网络错误: ',
+                pushed: '已推送到掌机屏幕', pushFail: '推送失败: ', chooseZip: '请先选择 ZIP 插件文件',
+                uploading: '正在上传安装...', uploadOk: '插件安装成功！', installFail: '安装失败: ',
+                uploadFail: '上传失败: ', fieldToken: '账号 Token / Cookie / 授权码',
+                fieldServer: '服务器或订阅地址'
+            },
+            en: {
+                title: 'YiufPlayer Handheld Console', logo: '🎮 YiufPlayer Console', connected: 'Connected',
+                navPlugins: '📦 Plugin config', navRemote: '🕹️ Remote', navUpload: '📤 Upload plugin',
+                loadingPlugins: 'Loading plugins...', remoteTitle: 'Send text to handheld',
+                remoteDesc: 'Paste long passwords, stream URLs or search terms from your phone',
+                remotePlaceholder: 'Paste long text or type here...', sendText: 'Send text to handheld',
+                padTitle: 'Virtual gamepad', bBack: 'B Back', aOk: 'A OK', xBtn: 'X', yBtn: 'Y',
+                uploadTitle: 'Upload & install plugin (.zip)',
+                uploadDesc: 'Choose a third-party source ZIP downloaded on your phone; it installs and loads on the handheld',
+                uploadBtn: 'Upload & install', saved: 'Configuration saved',
+                unauthorized: 'Unauthorized: scan the QR code on the handheld again (the token changes on every launch and is single-use).',
+                noPlugins: 'No plugins installed on the handheld yet. Upload a ZIP from the Upload plugin tab.',
+                noDesc: 'No description', saveBtn: 'Save & apply', loadFail: 'Failed to load plugins: ',
+                saveOk: 'Saved and synced to the handheld!', saveFail: 'Save failed: ', netErr: 'Network error: ',
+                pushed: 'Sent to the handheld screen', pushFail: 'Send failed: ', chooseZip: 'Choose a plugin ZIP file first',
+                uploading: 'Uploading & installing...', uploadOk: 'Plugin installed!', installFail: 'Install failed: ',
+                uploadFail: 'Upload failed: ', fieldToken: 'Account token / Cookie / auth code',
+                fieldServer: 'Server or subscription URL'
+            }
+        };
+        function T(key) {
+            return (PORTAL_I18N[PORTAL_LANG] && PORTAL_I18N[PORTAL_LANG][key]) ||
+                   PORTAL_I18N.zh[key] || key;
+        }
+        function applyPortalI18n() {
+            document.documentElement.lang = PORTAL_LANG === 'zh' ? 'zh-CN' : 'en';
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                el.textContent = T(el.dataset.i18n);
+            });
+            document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+                el.placeholder = T(el.dataset.i18nPh);
+            });
+        }
+        applyPortalI18n();
         function showToast(msg) {
             const t = document.getElementById('toast');
             t.innerText = msg;
@@ -917,19 +973,19 @@ std::string WebPortal::buildIndexHtml() const {
                 if (res.status === 401) {
                     document.getElementById('plugin-list').innerHTML =
                         '<div class="card"><div class="card-desc" style="text-align:center">' +
-                        '未授权：请重新扫描掌机上的二维码（令牌每次启动都会更换，且只能使用一次）。</div></div>';
+                        T('unauthorized') + '</div></div>';
                     return;
                 }
                 const list = await res.json();
                 const container = document.getElementById('plugin-list');
                 if (!list.length) {
-                    container.innerHTML = '<div class="card"><div class="card-desc" style="text-align:center">掌机当前尚未安装插件，可在“上传插件”标签页上传 ZIP 安装。</div></div>';
+                    container.innerHTML = '<div class="card"><div class="card-desc" style="text-align:center">' + T('noPlugins') + '</div></div>';
                     return;
                 }
                 container.innerHTML = list.map(p => {
                     const fields = (p.settings && p.settings.length) ? p.settings : [
-                        { key: 'token', label: '账号 Token / Cookie / 授权码', type: 'password', default_value: '' },
-                        { key: 'server_url', label: '服务器或订阅地址', type: 'string', default_value: '' }
+                        { key: 'token', label: T('fieldToken'), type: 'password', default_value: '' },
+                        { key: 'server_url', label: T('fieldServer'), type: 'string', default_value: '' }
                     ];
                     const cfg = p.config || {};
                     const inputs = fields.map(f => {
@@ -951,14 +1007,14 @@ std::string WebPortal::buildIndexHtml() const {
                                 <span class="card-title">${p.name || p.id}</span>
                                 <span style="font-size:0.8rem;color:var(--text-muted)">v${p.version || '1.0'}</span>
                             </div>
-                            <div class="card-desc">${p.description || '暂无描述'}</div>
+                            <div class="card-desc">${p.description || T('noDesc')}</div>
                             ${inputs}
-                            <button class="btn" onclick="savePluginConfig('${p.id}')">保存配置并生效</button>
+                            <button class="btn" onclick="savePluginConfig('${p.id}')">${T('saveBtn')}</button>
                         </div>
                     `;
                 }).join('');
             } catch (e) {
-                document.getElementById('plugin-list').innerHTML = '<div class="card">读取插件失败：' + e.message + '</div>';
+                document.getElementById('plugin-list').innerHTML = '<div class="card">' + T('loadFail') + e.message + '</div>';
             }
         }
         async function savePluginConfig(pluginId) {
@@ -974,10 +1030,10 @@ std::string WebPortal::buildIndexHtml() const {
                     body: JSON.stringify({ id: pluginId, config })
                 });
                 const ret = await res.json();
-                if (ret.ok) showToast('已成功保存并同步到掌机！');
-                else showToast('保存失败: ' + ret.error);
+                if (ret.ok) showToast(T('saveOk'));
+                else showToast(T('saveFail') + ret.error);
             } catch (e) {
-                showToast('网络错误: ' + e.message);
+                showToast(T('netErr') + e.message);
             }
         }
         async function sendRemoteText() {
@@ -990,9 +1046,9 @@ std::string WebPortal::buildIndexHtml() const {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ text })
                 });
-                showToast('已推送到掌机屏幕');
+                showToast(T('pushed'));
                 inp.value = '';
-            } catch (e) { showToast('推送失败: ' + e.message); }
+            } catch (e) { showToast(T('pushFail') + e.message); }
         }
         async function sendButton(action) {
             try {
@@ -1006,27 +1062,27 @@ std::string WebPortal::buildIndexHtml() const {
         async function uploadPlugin() {
             const fileInp = document.getElementById('zip-file-input');
             if (!fileInp.files || !fileInp.files[0]) {
-                showToast('请先选择 ZIP 插件文件');
+                showToast(T('chooseZip'));
                 return;
             }
             const file = fileInp.files[0];
             try {
-                showToast('正在上传安装...');
+                showToast(T('uploading'));
                 const res = await portalFetch('/api/plugins/upload', {
                     method: 'POST',
                     body: file
                 });
                 const ret = await res.json();
                 if (ret.ok) {
-                    showToast('插件安装成功！');
+                    showToast(T('uploadOk'));
                     fileInp.value = '';
                     switchTab('plugins');
                     loadPlugins();
                 } else {
-                    showToast('安装失败: ' + ret.message);
+                    showToast(T('installFail') + ret.message);
                 }
             } catch (e) {
-                showToast('上传失败: ' + e.message);
+                showToast(T('uploadFail') + e.message);
             }
         }
         loadPlugins();

@@ -2,6 +2,7 @@
 #include "view/media_cell.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <chrono>
 #include <utility>
 
@@ -78,7 +79,8 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     // 偏蓝发灰，选中行像一块「被染色的塑料」；新视觉靠表面明度 + 描边 +
     // 左侧短条表达焦点，强调色只做点到为止的着色。
     const ui::Palette& p = pal;
-    const NVGcolor idle_fill = ui::mix(p.surface, p.bg, 0.22f);
+    const NVGcolor idle_fill = selected_ ? ui::rgba(p.accent, 0.14f)
+                                         : ui::mix(p.surface, p.bg, 0.22f);
     const NVGcolor focus_fill = ui::mix(p.surfaceRaised, p.accent, 0.045f);
     ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
                       ui::mix(idle_fill, focus_fill, fa));
@@ -87,13 +89,19 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
                         ui::rgba(p.outline, 0.55f * (1.0f - fa)), 1.0f);
 
+    if (selected_ && fa <= 0.01f) {
+        ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
+                            ui::rgba(p.accent, 0.32f), 1.0f);
+    }
+    if (selected_ || fa > 0.01f) {
+        const float bar_a = selected_ ? std::max(0.65f, fa) : fa;
+        const float bar_h = 26.0f * bar_a;
+        ui::fillRoundRect(vg, card_x + 4.0f, y + height * 0.5f - bar_h * 0.5f,
+                          3.0f, bar_h, 1.5f, ui::rgba(p.accent, bar_a));
+    }
     if (fa > 0.01f) {
         ui::drawFocusGlow(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
                           ui::rgba(p.accent, fa * 0.9f));
-        // 选中态左侧短竖条：锚定视觉焦点。
-        const float bar_h = 26.0f * fa;
-        ui::fillRoundRect(vg, card_x + 4.0f, y + height * 0.5f - bar_h * 0.5f,
-                          3.0f, bar_h, 1.5f, ui::rgba(p.accent, fa));
     }
 
     // 左侧：16:9 缩略图或类型图标块。
@@ -254,27 +262,69 @@ EmptyState::EmptyState(ui::Icon icon, std::string title, std::string hint)
     this->setWidthPercentage(100.0f);
     this->setHeight(260.0f);
     this->setFocusable(false);
+    this->setHideHighlight(true);
+}
+
+void EmptyState::setAction(std::string label, std::function<void()> on_action, ui::Icon icon) {
+    action_label_ = std::move(label);
+    action_cb_ = std::move(on_action);
+    action_icon_ = icon;
+    action_enabled_ = true;
+    if (!action_focusable_) {
+        action_focusable_ = true;
+        this->setFocusable(true);
+        this->addGestureRecognizer(new brls::TapGestureRecognizer(
+            [this](brls::TapGestureStatus status, brls::Sound* sound) {
+                if (sound) *sound = brls::SOUND_CLICK;
+                if (status.state != brls::GestureState::END) return;
+                const float lx = status.position.x - this->getX();
+                const float ly = status.position.y - this->getY();
+                if (!inActionButton(lx, ly, this->getWidth(), this->getHeight())) return;
+                if (action_cb_) action_cb_();
+            }));
+        this->registerClickAction([this](brls::View*) {
+            if (action_cb_) action_cb_();
+            return true;
+        });
+    }
+}
+
+bool EmptyState::inActionButton(float lx, float ly, float width, float height) const {
+    if (!action_enabled_ || !action_cb_ || action_label_.empty()) return false;
+    NVGcontext* vg = brls::Application::getNVGContext();
+    if (!vg) return false;
+    const float tw = ui::textWidth(vg, ui::font::detail(), action_label_);
+    const float bw = std::clamp(tw + 64.0f, 180.0f, std::max(180.0f, width - 80.0f));
+    const float bx = width * 0.5f - bw * 0.5f;
+    const float by = height - 64.0f;
+    return lx >= bx && lx <= bx + bw && ly >= by && ly <= by + 44.0f;
 }
 
 void EmptyState::draw(NVGcontext* vg, float x, float y, float width, float height,
                       brls::Style style, brls::FrameContext* ctx) {
-    (void)style;
-    (void)ctx;
     const auto& pal = ui::palette();
     const float cx = x + width * 0.5f;
-    const float cy = y + height * 0.5f - 24.0f;
+    const bool has_btn = action_enabled_ && action_cb_ && !action_label_.empty();
+    const float cy = y + height * 0.5f - (has_btn ? 42.0f : 24.0f);
 
-    ui::fillCircle(vg, cx, cy - 34.0f, 38.0f, ui::rgba(pal.surface, 0.9f));
+    // 空态容器：低对比虚线框 + 微弱表面（与列表卡片区分，读起来是「这里还没有内容」）
+    if (width > 120.0f && height > 120.0f) {
+        ui::fillRoundRect(vg, x + 16.0f, y + 10.0f, width - 32.0f, height - 20.0f,
+                          ui::radius::lg, ui::rgba(pal.surface, 0.38f));
+        ui::strokeRoundRect(vg, x + 16.0f, y + 10.0f, width - 32.0f, height - 20.0f,
+                            ui::radius::lg, ui::rgba(pal.outline, 0.55f), 1.0f);
+    }
+    ui::fillCircle(vg, cx, cy - 34.0f, 38.0f, ui::rgba(pal.surfaceRaised, 0.95f));
     ui::strokeCircle(vg, cx, cy - 34.0f, 38.0f, ui::rgba(pal.outline, 0.9f), 1.0f);
     ui::drawIcon(vg, icon_, cx, cy - 34.0f, 32.0f, ui::rgba(pal.accent, 0.9f), 1.8f);
 
-    ui::textClipped(vg, cx, cy + 22.0f, ui::font::body(), pal.text,
+    ui::textClipped(vg, cx, cy + 22.0f, ui::font::title(), pal.text,
                     NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, title_,
                     std::max(60.0f, width - 40.0f));
 
     // 说明文字允许用 \n 手动断行：中文没有空格，自动折行容易断在
     // 半个词上；这里由调用方控制断点更可靠。
-    float line_y = cy + 48.0f;
+    float line_y = cy + 52.0f;
     size_t start = 0;
     while (start <= hint_.size()) {
         const size_t nl = hint_.find('\n', start);
@@ -283,12 +333,39 @@ void EmptyState::draw(NVGcontext* vg, float x, float y, float width, float heigh
                                                         : nl - start);
         if (!line.empty())
             ui::text(vg, cx, line_y, ui::font::caption(),
-                     ui::rgba(pal.textDim, 0.78f),
+                     ui::rgba(pal.textDim, 0.85f),
                      NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, line);
         line_y += 20.0f;
         if (nl == std::string::npos) break;
         start = nl + 1;
     }
+
+    if (has_btn) {
+        const float tw = ui::textWidth(vg, ui::font::detail(), action_label_);
+        const float bw = std::clamp(tw + 64.0f, 180.0f, std::max(180.0f, width - 80.0f));
+        const float bh = 44.0f;
+        const float bx = cx - bw * 0.5f;
+        const float by = y + height - 58.0f;
+        const bool focused = this->isFocused();
+        ui::fillRoundRect(vg, bx, by, bw, bh, bh * 0.5f, pal.accent);
+        if (focused) {
+            ui::drawFocusGlow(vg, bx, by, bw, bh, bh * 0.5f, ui::rgba(pal.accent, 0.9f));
+            ui::strokeRoundRect(vg, bx - 2.0f, by - 2.0f, bw + 4.0f, bh + 4.0f,
+                                bh * 0.5f + 2.0f, pal.text, 2.0f);
+        }
+        const float is = 15.0f;
+        const float text_w = tw;
+        const float total_w = is + 7.0f + text_w;
+        float tx = cx - total_w * 0.5f;
+        if (action_icon_ != ui::Icon::None) {
+            ui::drawIcon(vg, action_icon_, tx + is * 0.5f, by + bh * 0.5f, is,
+                         pal.accentInk, 2.0f);
+            tx += is + 7.0f;
+        }
+        ui::text(vg, tx, by + bh * 0.5f, ui::font::detail(), pal.accentInk,
+                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, action_label_, ui::Weight::Strong);
+    }
+    brls::Box::draw(vg, x, y, width, height, style, ctx);
 }
 
 } // namespace muvik

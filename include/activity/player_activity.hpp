@@ -31,6 +31,7 @@ public:
 private:
     void playCurrentIndex();
     void showPlaylistDialog();
+    void showPlayerMoreDialog();
 
     std::vector<MediaItem> playlist_;
     size_t current_index_ = 0;

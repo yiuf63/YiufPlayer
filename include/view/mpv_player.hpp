@@ -144,6 +144,8 @@ public:
     // 打开播放列表（由 PlayerActivity 提供内容与跳转能力）。
     // 若未设置，则按「播放列表」键不会有反应——单文件播放时也没有列表可显示。
     void setOnShowPlaylistCallback(std::function<void()> cb) { on_show_playlist_cb_ = cb; }
+    // 打开「更多」抽屉（A-B 循环 / 睡眠定时 / 字幕样式 / 音轨 / 画面比例 / 锁定）。
+    void setOnShowMoreCallback(std::function<void()> cb) { on_show_more_cb_ = cb; }
 
     // Borealis 绘制与事件
     void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style, brls::FrameContext* ctx) override;
@@ -171,6 +173,7 @@ private:
         Aspect,
         Playlist,
         Lock,
+        More,
         Back
     };
     OsdFocusItem osd_focus_ = OsdFocusItem::PlayPause;
@@ -186,7 +189,8 @@ private:
         Aspect,                // 画面比例
         Speed,                 // 倍速
         Lock,                  // 防误触锁
-        Playlist,              // 播放列表
+        Playlist,              // 播放列表 / 选集
+        More,                  // 更多设置
         Back                   // 退出播放页
     };
     struct HitRect { float x, y, w, h; TouchAction action; };
@@ -377,6 +381,7 @@ private:
     std::chrono::steady_clock::time_point last_eof_time_{};  // 连播防抖
     std::function<void(bool)> on_prev_next_cb_;
     std::function<void()> on_show_playlist_cb_;
+    std::function<void()> on_show_more_cb_;
     std::map<std::string, std::string> stream_headers_;
 };
 
