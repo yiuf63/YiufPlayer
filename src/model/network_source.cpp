@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include "model/network_source.hpp"
+#include "utils/atomic_file.hpp"
 #include "utils/app_paths.hpp"
 
 #include <borealis/extern/nlohmann/json.hpp>
@@ -96,13 +97,15 @@ void NetworkSourceStore::save() {
     }
 
     try {
-        std::ofstream file(path, std::ios::trunc);
-        if (file.is_open()) {
-            file << j.dump(2);
-            file.close();
+        // 原子写入（临时文件 + fsync + rename），且仅属主可读写。
+        //
+        // **含 WebDAV 密码**，默认 umask 下是 0644，同机其他用户能读到
+        // NAS 账号密码（第 199 轮实测）；写入中断还会留下半截 JSON。
+        if (!atomicWriteFile(path, j.dump(2), true)) {
+            brls::Logger::warning("NetworkSourceStore: 原子写入失败: {}", path);
         }
-        // **含 WebDAV 密码，收紧为仅属主可读写**（默认 umask 下是 0644，
-        // 同机其他用户能读到 NAS 账号密码 —— 第 199 轮实测）。
+        // 保留显式收紧调用（兼容已有更严格检查 / 某些网络文件系统上
+        // rename 后权限位与预期不一致的情况）。
         AppPaths::restrictToOwner(path);
     } catch (const std::exception& e) {
         brls::Logger::error("NetworkSourceStore 保存失败: {}", e.what());

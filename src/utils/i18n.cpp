@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 #include "utils/resource_locator.hpp"
 
 namespace muvik::i18n {
@@ -272,11 +273,9 @@ void setLanguage(const std::string& lang) {
     reloadCatalogsLocked();
     g_initialized = true;
 
-    // 持久化保存
-    std::ofstream file(getLocaleFilePath());
-    if (file.is_open()) {
-        file << g_configured_lang << "\n";
-    }
+    // 持久化保存（原子写入，写入中断不会留下空文件把语言重置）
+    AppPaths::ensureDir(AppPaths::configDir());
+    atomicWriteFile(getLocaleFilePath(), g_configured_lang + "\n");
 }
 
 const std::vector<LanguageOption>& getAvailableLanguages() {

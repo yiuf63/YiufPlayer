@@ -146,7 +146,7 @@ FMT_LIB="$(_find_lib 'borealis/lib/extern/fmt/libfmt.a')"
 QUICKJS_LIB="$(_find_lib 'quickjs/libquickjs.a')"
 [ -z "$QUICKJS_LIB" ] && QUICKJS_LIB="$(_find_lib 'libquickjs.a')"
 
-PLUGIN_SRCS="src/plugin/plugin_manager.cpp src/plugin/plugin_config_store.cpp src/plugin/js_plugin.cpp src/plugin/js_runtime.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp src/utils/media_name_parser.cpp src/utils/network_utils.cpp src/utils/url_redact.cpp"
+PLUGIN_SRCS="src/utils/atomic_file.cpp src/plugin/plugin_manager.cpp src/plugin/plugin_config_store.cpp src/plugin/js_plugin.cpp src/plugin/js_runtime.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp src/utils/media_name_parser.cpp src/utils/network_utils.cpp src/utils/url_redact.cpp"
 # curl 链接参数：优先 pkg-config，失败时退回 -lcurl。
 #
 # 为什么需要兜底：`$(pkg-config --libs libcurl)` 失败时**静默返回空串**，
@@ -156,6 +156,12 @@ PLUGIN_SRCS="src/plugin/plugin_manager.cpp src/plugin/plugin_config_store.cpp sr
 # 「主程序构建成功、单元测试编译失败」这种割裂现象。
 #
 # 实测：GitHub 的 ubuntu-24.04 runner 上就这样红过一次。
+# tinyxml2：webdav_client.cpp 用 tinyxml2 解析 PROPFIND 响应。
+# 主程序随 borealis 链接（external/borealis/library/CMakeLists.txt），
+# 单元测试单独编译该源文件时需要显式把 tinyxml2 的源码与头文件加进来。
+TINYXML2_INC="-I$ROOT/external/borealis/library/include/borealis/extern/tinyxml2"
+TINYXML2_SRC="$ROOT/external/borealis/library/lib/extern/tinyxml2/tinyxml2.cpp"
+
 CURL_LIBS="$(pkg-config --libs libcurl 2>/dev/null)"
 if [ -z "$CURL_LIBS" ]; then
     # pkg-config 没给出来（缺 .pc 或没装 pkg-config），退回裸库名。
@@ -166,34 +172,36 @@ PLUGIN_FLAGS="$BOREALIS_INC $QUICKJS_INC $FMT_LIB $QUICKJS_LIB $CURL_LIBS -ldl -
 TESTS=(
     "app_paths|tests/unit/test_app_paths.cpp|src/utils/app_paths.cpp|"
     "ab_loop|tests/unit/test_ab_loop.cpp|src/utils/ab_loop.cpp|"
-    "resume_hero|tests/unit/test_resume_hero.cpp|src/utils/resume_labels.cpp src/utils/i18n.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
+    "resume_hero|tests/unit/test_resume_hero.cpp|src/utils/resume_labels.cpp src/utils/i18n.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
     "pixel_format|tests/unit/test_pixel_format.cpp|src/utils/pixel_format.cpp|"
     "sleep_timer|tests/unit/test_sleep_timer.cpp|src/utils/sleep_timer.cpp|"
-    "subtitle_style|tests/unit/test_subtitle_style.cpp|src/utils/subtitle_style.cpp|src/utils/ui_settings.cpp src/utils/app_paths.cpp|"
-    "ui_settings|tests/unit/test_ui_settings.cpp|src/utils/ui_settings.cpp|src/utils/app_paths.cpp|"
-    "series_detector|tests/unit/test_series_detector.cpp|src/model/series_detector.cpp src/model/metadata_store.cpp src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/app_paths.cpp|"
+    "subtitle_style|tests/unit/test_subtitle_style.cpp|src/utils/subtitle_style.cpp src/utils/ui_settings.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|"
+    "ui_settings|tests/unit/test_ui_settings.cpp|src/utils/ui_settings.cpp src/utils/atomic_file.cpp|src/utils/app_paths.cpp|"
+    "atomic_file|tests/unit/test_atomic_file.cpp|src/utils/atomic_file.cpp|"
+    "task_cancel|tests/unit/test_task_cancel.cpp||"
+    "series_detector|tests/unit/test_series_detector.cpp|src/model/series_detector.cpp src/model/metadata_store.cpp src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|"
     "media_name_parser|tests/unit/test_media_name_parser.cpp|src/utils/media_name_parser.cpp|"
     "scene_tile|tests/unit/test_scene_tile.cpp||$BOREALIS_INC"
     "setup_selection|tests/unit/test_setup_selection.cpp||"
-    "scraper_binding|tests/unit/test_scraper_binding.cpp|src/model/scraper_binding.cpp src/utils/app_paths.cpp|"
+    "scraper_binding|tests/unit/test_scraper_binding.cpp|src/model/scraper_binding.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|"
     "nfo_parser|tests/unit/test_nfo_parser.cpp|src/model/nfo_parser.cpp|"
-    "font_scale|tests/unit/test_font_scale.cpp|src/utils/font_scale.cpp src/utils/ui_settings.cpp src/ui/design.cpp src/theme/muvik_theme.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/i18n.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
-    "library_view_options|tests/unit/test_library_view_options.cpp|src/model/library_view_options.cpp src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-DTESTING_WITHOUT_BOREALIS"
-    "metadata_store|tests/unit/test_metadata_store.cpp|src/model/metadata_store.cpp src/utils/app_paths.cpp|"
-    "media_library|tests/unit/test_media_library.cpp|src/model/media_library.cpp src/utils/scanner.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-DTESTING_WITHOUT_BOREALIS"
-    "concurrency|tests/unit/test_concurrency.cpp|src/model/media_library.cpp src/model/metadata_store.cpp src/utils/scanner.cpp src/utils/app_paths.cpp src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-lpthread -DTESTING_WITHOUT_BOREALIS"
+    "font_scale|tests/unit/test_font_scale.cpp|src/utils/font_scale.cpp src/utils/ui_settings.cpp src/ui/design.cpp src/theme/muvik_theme.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/i18n.cpp src/utils/atomic_file.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
+    "library_view_options|tests/unit/test_library_view_options.cpp|src/model/library_view_options.cpp src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|-DTESTING_WITHOUT_BOREALIS"
+    "metadata_store|tests/unit/test_metadata_store.cpp|src/model/metadata_store.cpp src/utils/atomic_file.cpp src/utils/app_paths.cpp|"
+    "media_library|tests/unit/test_media_library.cpp|src/model/media_library.cpp src/utils/scanner.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|-DTESTING_WITHOUT_BOREALIS"
+    "concurrency|tests/unit/test_concurrency.cpp|src/model/media_library.cpp src/model/metadata_store.cpp src/utils/scanner.cpp src/utils/app_paths.cpp src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|-lpthread -DTESTING_WITHOUT_BOREALIS"
     "crash_log|tests/unit/test_crash_log.cpp|src/utils/crash_log.cpp src/utils/app_paths.cpp|-DTESTING_WITHOUT_BOREALIS"
-    "plugin_config|tests/unit/test_plugin_config.cpp|src/plugin/plugin_config_store.cpp src/utils/app_paths.cpp|"
-    "playback_history|tests/unit/test_playback_history.cpp|src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/app_paths.cpp|"
-    "display_mode|tests/unit/test_display_mode.cpp|src/utils/display_mode.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|-DTESTING_WITHOUT_BOREALIS"
-    "input_settings|tests/unit/test_input_settings.cpp|src/utils/input_settings.cpp src/utils/app_paths.cpp|-DTESTING_WITHOUT_BOREALIS"
-    "keymap|tests/unit/test_keymap.cpp|src/utils/keymap.cpp src/utils/input_settings.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/i18n.cpp|-DTESTING_WITHOUT_BOREALIS"
-    "i18n|tests/unit/test_i18n.cpp|src/utils/i18n.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
-    "theme|tests/unit/test_theme.cpp|src/theme/muvik_theme.cpp src/ui/design.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
+    "plugin_config|tests/unit/test_plugin_config.cpp|src/plugin/plugin_config_store.cpp src/utils/atomic_file.cpp src/utils/app_paths.cpp|"
+    "playback_history|tests/unit/test_playback_history.cpp|src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|"
+    "display_mode|tests/unit/test_display_mode.cpp|src/utils/display_mode.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|-DTESTING_WITHOUT_BOREALIS"
+    "input_settings|tests/unit/test_input_settings.cpp|src/utils/input_settings.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|-DTESTING_WITHOUT_BOREALIS"
+    "keymap|tests/unit/test_keymap.cpp|src/utils/keymap.cpp src/utils/input_settings.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/i18n.cpp src/utils/atomic_file.cpp|-DTESTING_WITHOUT_BOREALIS"
+    "i18n|tests/unit/test_i18n.cpp|src/utils/i18n.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
+    "theme|tests/unit/test_theme.cpp|src/theme/muvik_theme.cpp src/ui/design.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
     "workshop_dlc|tests/unit/test_workshop_dlc.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
     "scraper|tests/unit/test_scraper.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
     "js_plugin|tests/unit/test_js_plugin.cpp|$PLUGIN_SRCS|$PLUGIN_FLAGS"
-    "network_source|tests/unit/test_network_source.cpp|src/model/network_source.cpp src/utils/webdav_client.cpp src/utils/url_redact.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp|$BOREALIS_INC $CURL_LIBS -DTESTING_WITHOUT_BOREALIS"
+    "network_source|tests/unit/test_network_source.cpp|src/model/network_source.cpp src/utils/webdav_client.cpp src/utils/url_redact.cpp src/utils/crypto_utils.cpp src/utils/app_paths.cpp $TINYXML2_SRC src/utils/atomic_file.cpp|$BOREALIS_INC $TINYXML2_INC $CURL_LIBS -DTESTING_WITHOUT_BOREALIS"
 )
 
 PASS=0

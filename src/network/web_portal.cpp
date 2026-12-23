@@ -9,6 +9,8 @@
 #include <borealis/core/thread.hpp>
 #include <borealis/core/logger.hpp>
 #include <nlohmann/json.hpp>
+#include <cctype>
+#include <cstdlib>
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -128,6 +130,14 @@ bool WebPortal::start(int port) {
     if (access_token_.empty()) {
         access_token_ = generateToken();
     }
+    // 一次性 bootstrap 令牌：二维码里带的是它，不是长期 API 令牌。
+    // 手机打开门户首页时用它换取一个 HttpOnly 会话 Cookie，随后立即失效；
+    // 之后页面只通过 Cookie / X-Auth-Token 访问 /api/*。
+    // 这样即使二维码 URL 进了浏览器历史、代理日志或截图，重放也无法调用 API。
+    if (bootstrap_token_.empty()) {
+        bootstrap_token_ = generateToken();
+    }
+    bootstrap_used_.store(false);
 
     port_ = port;
     server_fd_ = socket(AF_INET, SOCK_STREAM, 0);
@@ -161,7 +171,7 @@ bool WebPortal::start(int port) {
     running_.store(true);
     thread_ = std::make_unique<std::thread>(&WebPortal::serverLoop, this);
     brls::Logger::info("WebPortal 局域网配置服务已启动: {}", getPortalUrl());
-    brls::Logger::info("访问令牌: {}（扫码时自动携带）", access_token_);
+    brls::Logger::info("访问令牌: {}（仅日志/调试可见，二维码只携带一次性令牌）", access_token_);
     return true;
 }
 
@@ -186,8 +196,8 @@ std::string WebPortal::getPortalUrl() const {
 }
 
 std::string WebPortal::getPortalUrlWithToken() const {
-    if (access_token_.empty()) return getPortalUrl();
-    return getPortalUrl() + "/?token=" + access_token_;
+    if (bootstrap_token_.empty()) return getPortalUrl();
+    return getPortalUrl() + "/?token=" + bootstrap_token_;
 }
 
 std::string WebPortal::generateToken() {
@@ -204,6 +214,88 @@ std::string WebPortal::generateToken() {
     return std::string(buf);
 }
 
+namespace {
+
+std::string portalUrlDecode(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (in[i] == '%' && i + 2 < in.size() &&
+            std::isxdigit(static_cast<unsigned char>(in[i + 1])) &&
+            std::isxdigit(static_cast<unsigned char>(in[i + 2]))) {
+            char hex[3] = {in[i + 1], in[i + 2], 0};
+            out += static_cast<char>(std::strtol(hex, nullptr, 16));
+            i += 2;
+        } else if (in[i] == '+') {
+            out += ' ';
+        } else {
+            out += in[i];
+        }
+    }
+    return out;
+}
+
+std::string headerValue(const std::string& raw, const std::string& name_lower) {
+    // 逐行解析，大小写不敏感匹配 "name:"，避免在正文里误命中
+    size_t pos = 0;
+    while (pos < raw.size()) {
+        size_t end = raw.find("\r\n", pos);
+        if (end == std::string::npos) end = raw.size();
+        const std::string line = raw.substr(pos, end - pos);
+        const size_t colon = line.find(':');
+        if (colon != std::string::npos && colon > 0) {
+            std::string key = line.substr(0, colon);
+            for (char& c : key) {
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            }
+            if (key == name_lower) {
+                size_t v = colon + 1;
+                while (v < line.size() && (line[v] == ' ' || line[v] == '\t')) ++v;
+                std::string value = line.substr(v);
+                while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) value.pop_back();
+                return value;
+            }
+        }
+        if (end == raw.size()) break;
+        pos = end + 2;
+    }
+    return "";
+}
+
+std::string queryParam(const std::string& path, const std::string& key) {
+    const size_t q = path.find('?');
+    if (q == std::string::npos) return "";
+    std::string query = path.substr(q + 1);
+    const size_t hash = query.find('#');
+    if (hash != std::string::npos) query = query.substr(0, hash);
+    std::istringstream qs(query);
+    std::string pair;
+    while (std::getline(qs, pair, '&')) {
+        const size_t eq = pair.find('=');
+        if (eq == std::string::npos) continue;
+        if (pair.substr(0, eq) != key) continue;
+        return portalUrlDecode(pair.substr(eq + 1));
+    }
+    return "";
+}
+
+std::string cookieValue(const std::string& raw, const std::string& key) {
+    const std::string cookies = headerValue(raw, "cookie");
+    const std::string needle = key + "=";
+    size_t pos = 0;
+    while (pos <= cookies.size()) {
+        size_t semi = cookies.find(';', pos);
+        std::string part = cookies.substr(pos, semi == std::string::npos ? std::string::npos : semi - pos);
+        while (!part.empty() && part.front() == ' ') part.erase(0, 1);
+        if (part.rfind(needle, 0) == 0) return part.substr(needle.size());
+        if (semi == std::string::npos) break;
+        pos = semi + 1;
+    }
+    return "";
+}
+
+} // namespace
+
 bool WebPortal::tokenMatches(const std::string& candidate) const {
     if (access_token_.empty() || candidate.size() != access_token_.size()) return false;
     // 常量时间比较：避免按字节提前返回，让攻击者能逐位猜出令牌。
@@ -217,61 +309,36 @@ bool WebPortal::tokenMatches(const std::string& candidate) const {
 bool WebPortal::checkAuth(const std::string& method, const std::string& path,
                           const std::string& raw_request) const {
     (void)method;
-    if (access_token_.empty()) return false;
-
-    // 1) 头部 X-Auth-Token: xxx
+    // 1) 头部 X-Auth-Token: 长期 API 令牌（脚本/自动化与登录后的页面）
     {
-        const std::string key = "X-Auth-Token:";
-        size_t pos = raw_request.find(key);
-        if (pos != std::string::npos) {
-            size_t start = pos + key.size();
-            size_t end = raw_request.find("\r\n", start);
-            std::string v = raw_request.substr(start,
-                (end == std::string::npos ? raw_request.size() : end) - start);
-            // 去掉前后空白
-            while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.erase(0, 1);
-            while (!v.empty() && (v.back() == ' ' || v.back() == '\t')) v.pop_back();
-            if (tokenMatches(v)) return true;
-        }
+        const std::string v = headerValue(raw_request, "x-auth-token");
+        if (!v.empty() && tokenMatches(v)) return true;
     }
-
-    // 2) 查询串 ?token=xxx（扫码打开时走这条）
+    // 2) 查询串 ?token=：只接受**一次性 bootstrap 令牌**（二维码链接）。
+    //    长期 API 令牌不再接受放进 URL，避免进入历史/日志/Referer。
     {
-        size_t q = path.find('?');
-        if (q != std::string::npos) {
-            std::string query = path.substr(q + 1);
-            std::istringstream qs(query);
-            std::string pair;
-            while (std::getline(qs, pair, '&')) {
-                size_t eq = pair.find('=');
-                if (eq == std::string::npos) continue;
-                if (pair.substr(0, eq) != "token") continue;
-                if (tokenMatches(urlDecode(pair.substr(eq + 1)))) return true;
-            }
-        }
+        const std::string v = queryParam(path, "token");
+        if (!v.empty() && bootstrapMatches(v)) return true;
     }
-
-    // 3) Cookie: portal_token=xxx（页面把令牌写进 Cookie 后，后续 fetch 无需再带参数）
+    // 3) Cookie portal_session=<长期 API 令牌>：首页 bootstrap 换取后由浏览器
+    //    自动携带（fetch 同源默认带 Cookie，页面只需加 X-Auth-Token 兜底）。
     {
-        size_t pos = raw_request.find("Cookie:");
-        if (pos != std::string::npos) {
-            size_t end = raw_request.find("\r\n", pos);
-            std::string cookie = raw_request.substr(pos,
-                (end == std::string::npos ? raw_request.size() : end) - pos);
-            const std::string key = "portal_token=";
-            size_t k = cookie.find(key);
-            if (k != std::string::npos) {
-                size_t start = k + key.size();
-                size_t semi = cookie.find(';', start);
-                std::string v = cookie.substr(start,
-                    (semi == std::string::npos ? cookie.size() : semi) - start);
-                if (tokenMatches(v)) return true;
-            }
-        }
+        const std::string v = cookieValue(raw_request, "portal_session");
+        if (!v.empty() && tokenMatches(v)) return true;
     }
-
     return false;
 }
+
+bool WebPortal::bootstrapMatches(const std::string& candidate) const {
+    if (bootstrap_token_.empty()) return false;
+    if (candidate.size() != bootstrap_token_.size()) return false;
+    unsigned char diff = 0;
+    for (size_t i = 0; i < candidate.size(); ++i) {
+        diff |= static_cast<unsigned char>(bootstrap_token_[i] ^ candidate[i]);
+    }
+    return diff == 0;
+}
+
 
 bool WebPortal::sendAll(int fd, const std::string& data) {
     size_t sent = 0;
@@ -435,12 +502,14 @@ void WebPortal::handleClient(int client_fd) {
 
     // ── 鉴权 ────────────────────────────────────────────────
     //
-    // 白名单：首页（要能先加载页面）、静态入口。其余一律要求令牌。
-    // 令牌三种传法都接受，方便不同客户端：
-    //   · 头部 X-Auth-Token: <token>
-    //   · 查询串 ?token=<token>
-    //   · Cookie portal_token=<token>（页面首次用 ?token= 打开后由前端写 Cookie）
-    const bool auth_exempt = (path == "/" || path == "/index.html" || path == "/favicon.ico");
+    // 白名单：首页本身可免鉴权打开（但未带有效令牌时页面拿不到任何数据），
+    // 其余一律要求凭据。凭据两种传法：
+    //   · 头部 X-Auth-Token: <长期 API 令牌>（脚本 / 自动化 / 页面兜底）
+    //   · Cookie portal_session=<长期 API 令牌>（扫码 bootstrap 后由浏览器携带）
+    // 查询串只接受一次性 bootstrap 令牌，且仅在 GET 首页时消费一次。
+    const std::string path_only = path.substr(0, path.find('?'));
+    const bool is_index = (path_only == "/" || path_only == "/index.html");
+    const bool auth_exempt = is_index || path_only == "/favicon.ico";
     if (!auth_exempt) {
         const bool ok = checkAuth(method, path, req_data);
         if (!ok) {
@@ -451,8 +520,31 @@ void WebPortal::handleClient(int client_fd) {
     }
 
     // 路由分发
-    if (method == "GET" && (path == "/" || path == "/index.html")) {
-        sendResponse(200, "text/html; charset=utf-8", buildIndexHtml());
+    if (method == "GET" && is_index) {
+        // 扫码打开：?token=<一次性 bootstrap> 换会话 Cookie，随即消费掉。
+        const std::string boot = queryParam(path, "token");
+        bool set_cookie = false;
+        if (!boot.empty() && bootstrapMatches(boot) && !bootstrap_used_.exchange(true)) {
+            set_cookie = true;
+            brls::Logger::info("WebPortal: 一次性扫码令牌已使用，已换取会话 Cookie");
+        }
+        const std::string html = buildIndexHtml();
+        if (set_cookie) {
+            // 会话 Cookie 是长期 API 令牌；HttpOnly 让 JS 读不到，SameSite=Strict
+            // 防跨站携带。页面不再把令牌存进 cookie 明文或 URL。
+            std::ostringstream resp;
+            resp << "HTTP/1.1 200 OK\r\n"
+                 << "Content-Type: text/html; charset=utf-8\r\n"
+                 << "Content-Length: " << html.size() << "\r\n"
+                 << "Set-Cookie: portal_session=" << access_token_
+                 << "; Path=/; HttpOnly; SameSite=Strict\r\n"
+                 << "X-Content-Type-Options: nosniff\r\n"
+                 << "Cache-Control: no-store\r\n"
+                 << "Connection: close\r\n\r\n" << html;
+            sendAll(client_fd, resp.str());
+        } else {
+            sendResponse(200, "text/html; charset=utf-8", html);
+        }
         return;
     }
 
@@ -801,26 +893,23 @@ std::string WebPortal::buildIndexHtml() const {
         }
 
         // ── 访问令牌 ───────────────────────────────────────────
-        // 门户面向局域网提供插件配置读写、按键注入与插件安装，因此所有
-        // /api/* 都要求令牌。用户扫码时地址里带 ?token=xxx，这里把它取出
-        // 写进 Cookie，之后的 fetch 自动携带；同时包一层 portalFetch 兜底。
-        function readToken() {
-            const m = location.search.match(/[?&]token=([^&]+)/);
-            if (m) {
-                const t = decodeURIComponent(m[1]);
-                document.cookie = 'portal_token=' + encodeURIComponent(t) + '; path=/; SameSite=Strict';
-                return t;
-            }
-            const c = document.cookie.match(/(?:^|;\s*)portal_token=([^;]+)/);
-            return c ? decodeURIComponent(c[1]) : '';
+        // 扫码时 URL 里带的是**一次性 bootstrap 令牌**：服务端在返回首页时
+        // 已把它换成 HttpOnly 会话 Cookie 并立即作废。页面本身拿不到长期
+        // 令牌，fetch 同源自动带 Cookie；这里把地址栏里的 token 清掉，
+        // 避免停留在历史记录 / 分享链接里。
+        function stripBootstrapToken() {
+            if (!/[?&]token=/.test(location.search)) return;
+            const url = new URL(location.href);
+            url.searchParams.delete('token');
+            history.replaceState(null, '', url.pathname + (url.searchParams.toString() ? '?' + url.searchParams.toString() : '') + url.hash);
         }
-        const PORTAL_TOKEN = readToken();
         function portalFetch(url, opts) {
             const o = Object.assign({}, opts || {});
             o.headers = Object.assign({}, o.headers || {});
-            if (PORTAL_TOKEN) o.headers['X-Auth-Token'] = PORTAL_TOKEN;
+            o.credentials = 'same-origin';
             return fetch(url, o);
         }
+        stripBootstrapToken();
 
         async function loadPlugins() {
             try {
@@ -828,7 +917,7 @@ std::string WebPortal::buildIndexHtml() const {
                 if (res.status === 401) {
                     document.getElementById('plugin-list').innerHTML =
                         '<div class="card"><div class="card-desc" style="text-align:center">' +
-                        '未授权：请重新扫描掌机上的二维码（地址里需带 token 参数）。</div></div>';
+                        '未授权：请重新扫描掌机上的二维码（令牌每次启动都会更换，且只能使用一次）。</div></div>';
                     return;
                 }
                 const list = await res.json();

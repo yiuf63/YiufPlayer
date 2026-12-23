@@ -3,6 +3,7 @@
 #include "utils/display_mode.hpp"
 #include "utils/app_paths.hpp"
 #include "utils/i18n.hpp"
+#include "utils/atomic_file.hpp"
 
 #include <cstdlib>
 #include <fstream>
@@ -90,8 +91,9 @@ void DisplayMode::setFullscreen(bool fullscreen, bool persist) {
 #if !defined(TESTING_WITHOUT_BOREALIS)
     if (isFullscreen() == fullscreen) {
         if (persist) {
-            std::ofstream f(AppPaths::configFile("fullscreen"), std::ios::trunc);
-            if (f) f << (fullscreen ? "fullscreen\n" : "window\n");
+            AppPaths::ensureDir(AppPaths::configDir());
+            atomicWriteFile(AppPaths::configFile("fullscreen"),
+                            fullscreen ? "fullscreen\n" : "window\n");
         }
         return;
     }
@@ -106,10 +108,8 @@ void DisplayMode::setFullscreen(bool fullscreen, bool persist) {
 
     if (persist) {
         AppPaths::ensureDir(AppPaths::configDir());
-        std::ofstream f(AppPaths::configFile("fullscreen"), std::ios::trunc);
-        if (f) {
-            f << (fullscreen ? "fullscreen\n" : "window\n");
-        }
+        atomicWriteFile(AppPaths::configFile("fullscreen"),
+                        fullscreen ? "fullscreen\n" : "window\n");
     }
 }
 

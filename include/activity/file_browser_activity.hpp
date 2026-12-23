@@ -1,5 +1,7 @@
 #pragma once
 
+#include "utils/task_cancel.hpp"
+
 #include <atomic>
 #include <memory>
 #include <map>
@@ -253,6 +255,8 @@ private:
     // 导致先前任务的标志永远为 true，其回调在 Activity 销毁后仍会执行，
     // 访问已释放对象（ASan 实测 heap-use-after-free）。
     std::vector<std::shared_ptr<std::atomic<bool>>> alive_flags_;
+    // 页面持有的后台任务取消组：析构时自动取消所有长任务
+    TaskGroup tasks_;
 };
 
 } // namespace muvik

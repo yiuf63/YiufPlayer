@@ -98,10 +98,11 @@ void PlayerActivity::onContentAvailable() {
     if (std::getenv("MUVIK_OPEN_PLAYLIST")) {
         auto alive = std::make_shared<std::atomic<bool>>(true);
         alive_flags_.push_back(alive);
-        std::thread([this, alive]() {
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-            brls::sync([this, alive]() {
-                if (!alive->load()) return;
+        const CancellationToken cancel = tasks_.token();
+        std::thread([this, alive, cancel]() {
+            if (cancel.waitFor(150)) return;
+            brls::sync([this, alive, cancel]() {
+                if (cancel.cancelled() || !alive->load()) return;
                 showPlaylistDialog();
             });
         }).detach();
@@ -121,10 +122,11 @@ void PlayerActivity::onContentAvailable() {
         if (delay > 0) {
             auto alive = std::make_shared<std::atomic<bool>>(true);
             alive_flags_.push_back(alive);
-            std::thread([this, alive, delay]() {
-                std::this_thread::sleep_for(std::chrono::milliseconds(delay));
-                brls::sync([this, alive]() {
-                    if (!alive->load()) return;
+            const CancellationToken cancel = tasks_.token();
+            std::thread([this, alive, cancel, delay]() {
+                if (cancel.waitFor(delay)) return;
+                brls::sync([this, alive, cancel]() {
+                    if (cancel.cancelled() || !alive->load()) return;
                     if (current_index_ + 1 < playlist_.size()) {
                         current_index_++;
                         brls::Logger::info("[TEST] 切到下一集: {}/{}",
@@ -142,11 +144,12 @@ void PlayerActivity::onContentAvailable() {
         auto alive = std::make_shared<std::atomic<bool>>(true);
         alive_flags_.push_back(alive);
         const std::string kind = hook.second;
-        std::thread([this, alive, kind]() {
+        const CancellationToken cancel = tasks_.token();
+        std::thread([this, alive, cancel, kind]() {
             // 等文件加载完成，否则 getTracks() 是空的
-            std::this_thread::sleep_for(std::chrono::milliseconds(1200));
-            brls::sync([this, alive, kind]() {
-                if (!alive->load()) return;
+            if (cancel.waitFor(1200)) return;
+            brls::sync([this, alive, cancel, kind]() {
+                if (cancel.cancelled() || !alive->load()) return;
                 if (kind == "audio") {
                     auto tracks = player_view_->getTracks("audio");
                     TrackSelectionDialog::showAudioDialog(
@@ -173,10 +176,11 @@ void PlayerActivity::onContentAvailable() {
     if (std::getenv("MUVIK_OPEN_EXT_SUB_PICKER")) {
         auto alive = std::make_shared<std::atomic<bool>>(true);
         alive_flags_.push_back(alive);
-        std::thread([this, alive]() {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-            brls::sync([this, alive]() {
-                if (!alive->load() || !player_view_) return;
+        const CancellationToken cancel = tasks_.token();
+        std::thread([this, alive, cancel]() {
+            if (cancel.waitFor(1500)) return;
+            brls::sync([this, alive, cancel]() {
+                if (cancel.cancelled() || !alive->load() || !player_view_) return;
                 brls::Logger::info("自检：打开外部字幕文件选择器");
                 player_view_->openExternalSubtitlePicker();
             });

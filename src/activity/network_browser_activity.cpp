@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include "utils/i18n.hpp"
+#include "utils/url_redact.hpp"
 #include "activity/network_browser_activity.hpp"
 #include "view/status_strip_view.hpp"
 #include "view/virtual_keyboard.hpp"
@@ -135,16 +136,20 @@ void NetworkBrowserActivity::render() {
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
+    const CancellationToken cancel = tasks_.token();
 
     NetworkSource src_copy = source_;
     std::string path_copy = current_path_;
 
-    std::thread([this, alive, src_copy, path_copy]() {
+    std::thread([this, alive, cancel, src_copy, path_copy]() {
+        if (cancel.cancelled()) return;
         std::vector<MediaItem> items;
         std::string err_msg;
         bool ok = WebDAVClient::listDirectory(src_copy, path_copy, items, err_msg);
+        if (cancel.cancelled()) return;
 
-        brls::sync([this, alive, ok, items, err_msg, path_copy]() {
+        brls::sync([this, alive, cancel, ok, items, err_msg, path_copy]() {
+            if (cancel.cancelled()) return;
             if (!alive->load()) return;
             if (!list_ || !frame_) return;
 

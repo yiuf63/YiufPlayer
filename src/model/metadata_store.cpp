@@ -7,6 +7,7 @@
 #include <vector>
 #include "model/metadata_store.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -172,15 +173,12 @@ void MetadataStore::load() {
 void MetadataStore::save() const {
     AppPaths::ensureDir(AppPaths::configDir());
 
-    // 先写临时文件再原子替换，避免写入中断损坏元数据
+    // 原子写入（临时文件 + fsync + rename），避免写入中断损坏元数据。
     std::string target = filePath();
-    std::string tmp = target + ".tmp";
-
+    std::ostringstream out;
+    out << "# Yiuf Player metadata v1 (fields separated by 0x1f)\n";
     {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
-        std::ofstream out(tmp, std::ios::trunc);
-        if (!out.is_open()) return;
-        out << "# Yiuf Player metadata v1 (fields separated by 0x1f)\n";
         for (const auto& kv : records_) {
             const MediaMetadata& m = kv.second;
             std::ostringstream rating;
@@ -193,17 +191,8 @@ void MetadataStore::save() const {
             }) << '\n';
         }
     }
-
-    std::error_code ec;
-    fs::rename(tmp, target, ec);
-    if (ec) {
-        // 跨设备等情况下 rename 失败，退化为覆盖写
-        std::error_code ec2;
-        fs::copy_file(tmp, target, fs::copy_options::overwrite_existing, ec2);
-        fs::remove(tmp, ec2);
-    }
+    atomicWriteFile(target, out.str());
     // 元数据含本地文件路径与刮削信息，与其他配置一样收紧为 0600。
     AppPaths::restrictToOwner(target);
 }
-
 } // namespace muvik

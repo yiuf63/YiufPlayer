@@ -1,6 +1,7 @@
 #include <string>
 #include "utils/input_settings.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 
 #include <cstdlib>
 #include <fstream>
@@ -93,9 +94,8 @@ void InputSettings::setSwapAB(bool swap, bool persist) {
 
     if (persist) {
         AppPaths::ensureDir(AppPaths::configDir());
-        std::ofstream f(AppPaths::configFile("swap_ab"), std::ios::trunc);
-        if (f) {
-            f << (swap ? "1" : "0") << "\n";
+        if (atomicWriteFile(AppPaths::configFile("swap_ab"),
+                            swap ? "1\n" : "0\n")) {
             logInfo(std::string("InputSettings: 已保存手柄键位偏好: ") + (swap ? "Switch (1)" : "Xbox (0)"));
         }
     }

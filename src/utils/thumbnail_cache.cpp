@@ -250,7 +250,8 @@ void ThumbnailCache::invalidateMemo() {
 }
 
 void ThumbnailCache::requestBatch(const std::vector<std::string>& media_paths,
-                                  std::function<void()> on_done) {
+                                  std::function<void()> on_done,
+                                  CancellationToken cancel) {
     std::vector<std::string> todo;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -278,14 +279,21 @@ void ThumbnailCache::requestBatch(const std::vector<std::string>& media_paths,
         return;
     }
 
-    std::thread([todo = std::move(todo), on_done]() {
+    std::thread([todo = std::move(todo), on_done, cancel]() {
         std::vector<std::string> failed;
         for (const auto& media : todo) {
+            if (cancel.cancelled()) {
+                // 页面已销毁：把未处理的路径放回可重试状态，尽快退出
+                std::lock_guard<std::mutex> lock(g_mutex);
+                g_in_flight.erase(media);
+                continue;
+            }
             const std::string out = thumbDir() + "/" + hashName(media);
             if (!extractFrame(media, out)) failed.push_back(media);
             std::lock_guard<std::mutex> lock(g_mutex);
             g_in_flight.erase(media);
         }
+        if (cancel.cancelled()) return;
         if (!failed.empty()) {
             std::lock_guard<std::mutex> lock(g_mutex);
             g_failed.insert(failed.begin(), failed.end());

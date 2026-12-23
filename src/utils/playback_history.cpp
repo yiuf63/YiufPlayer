@@ -6,6 +6,7 @@
 #include <vector>
 #include "utils/playback_history.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 #include "utils/url_redact.hpp"
 
 namespace {
@@ -197,21 +198,20 @@ void PlaybackHistory::save() {
         fs::create_directories(fs::path(filepath).parent_path());
     } catch (...) {}
 
-    std::ofstream outfile(filepath, std::ios::trunc);
-    if (!outfile.is_open()) return;
-
-    outfile << "# Yiuf Player Playback History\n";
+    std::ostringstream out;
+    out << "# Yiuf Player Playback History\n";
     for (const auto& [path, rec] : records_) {
-        outfile << escapeField(rec.path) << "|"
-                << rec.position << "|"
-                << rec.duration << "|"
-                << rec.timestamp << "|"
-                << rec.sid << "|"
-                << rec.aid << "|"
-                << (rec.completed ? 1 : 0) << "\n";
+        out << escapeField(rec.path) << "|"
+            << rec.position << "|"
+            << rec.duration << "|"
+            << rec.timestamp << "|"
+            << rec.sid << "|"
+            << rec.aid << "|"
+            << (rec.completed ? 1 : 0) << "\n";
     }
-    outfile.close();
-    // 播放历史含本地路径与（已脱敏的）网络源地址 —— 也收紧为仅属主可读。
+    // 原子写入，且播放历史含本地路径与（已脱敏的）网络源地址 ——
+    // 收紧为仅属主可读写。
+    atomicWriteFile(filepath, out.str(), true);
     AppPaths::restrictToOwner(filepath);
 }
 

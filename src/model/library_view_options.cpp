@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 #include "utils/i18n.hpp"
 #include "utils/playback_history.hpp"
 
@@ -161,15 +162,14 @@ void LibraryViewOptions::load() {
 
 void LibraryViewOptions::save() const {
     AppPaths::ensureDir(AppPaths::configDir());
-    std::ofstream out(AppPaths::configFile("library_view.conf"), std::ios::trunc);
-    if (!out.is_open()) return;
-    out << "# Yiuf Player library view v1\n";
-    out << "# key=value\n";
-    out << "group=" << groupKey(group) << "\n";
-    out << "content=" << contentKey(content) << "\n";
-    out << "sort=" << sortKey(sort) << "\n";
-    out << "descending=" << (descending ? "1" : "0") << "\n";
-    out << "filter=" << filterKey(filter) << "\n";
+    std::string out = "# Yiuf Player library view v1\n";
+    out += "# key=value\n";
+    out += std::string("group=") + groupKey(group) + "\n";
+    out += std::string("content=") + contentKey(content) + "\n";
+    out += std::string("sort=") + sortKey(sort) + "\n";
+    out += std::string("descending=") + (descending ? "1" : "0") + "\n";
+    out += std::string("filter=") + filterKey(filter) + "\n";
+    atomicWriteFile(AppPaths::configFile("library_view.conf"), out);
 }
 
 void LibraryViewOptions::reset() {

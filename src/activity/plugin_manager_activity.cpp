@@ -78,10 +78,11 @@ void PluginManagerActivity::onContentAvailable() {
     if (std::getenv("MUVIK_OPEN_DIALOG")) {
         auto alive = std::make_shared<std::atomic<bool>>(true);
         alive_flags_.push_back(alive);
-        std::thread([this, alive]() {
-            std::this_thread::sleep_for(std::chrono::milliseconds(80));
-            brls::sync([this, alive]() {
-                if (!alive->load()) return;
+        const CancellationToken cancel = tasks_.token();
+        std::thread([this, alive, cancel]() {
+            if (cancel.waitFor(80)) return;
+            brls::sync([this, alive, cancel]() {
+                if (cancel.cancelled() || !alive->load()) return;
                 this->revealPluginFolder();
             });
         }).detach();

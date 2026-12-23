@@ -164,15 +164,19 @@ void PluginBrowserActivity::render() {
     // 网络请求放到后台，避免阻塞 UI
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
+    const CancellationToken cancel = tasks_.token();
 
     std::string path = current_path_;
     std::string plugin = plugin_path_;
 
-    std::thread([this, alive, path, plugin]() {
+    std::thread([this, alive, cancel, path, plugin]() {
+        if (cancel.cancelled()) return;
         std::vector<MediaItem> items;
         bool ok = PluginManager::getInstance().listVideoSourceItems(plugin, path, items);
+        if (cancel.cancelled()) return;
 
-        brls::sync([this, alive, ok, items, path, plugin]() {
+        brls::sync([this, alive, cancel, ok, items, path, plugin]() {
+            if (cancel.cancelled()) return;
             if (!alive->load()) return;   // 活动已销毁
             if (!list_ || !frame_) return;
 
@@ -394,11 +398,13 @@ void PluginBrowserActivity::performSearch(const std::string& query) {
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
+    const CancellationToken cancel = tasks_.token();
 
     std::string plugin = plugin_path_;
     std::string current_p = current_path_;
 
-    std::thread([this, alive, plugin, query, current_p]() {
+    std::thread([this, alive, cancel, plugin, query, current_p]() {
+        if (cancel.cancelled()) return;
         std::vector<MediaItem> results;
         bool ok = false;
         bool has_more = false;
@@ -411,10 +417,12 @@ void PluginBrowserActivity::performSearch(const std::string& query) {
             std::vector<MediaItem> all_items;
             if (PluginManager::getInstance().listVideoSourceItems(plugin, current_p, all_items)) {
                 std::string lq = query;
-                std::transform(lq.begin(), lq.end(), lq.begin(), ::tolower);
+                std::transform(lq.begin(), lq.end(), lq.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 for (const auto& it : all_items) {
                     std::string ln = it.name;
-                    std::transform(ln.begin(), ln.end(), ln.begin(), ::tolower);
+                    std::transform(ln.begin(), ln.end(), ln.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                     if (ln.find(lq) != std::string::npos) {
                         results.push_back(it);
                     }
@@ -431,7 +439,9 @@ void PluginBrowserActivity::performSearch(const std::string& query) {
             query, plugin_side ? "plugin" : "local",
             ok ? "是" : "否", results.size());
 
-        brls::sync([this, alive, ok, results, query]() {
+        if (cancel.cancelled()) return;
+        brls::sync([this, alive, cancel, ok, results, query]() {
+            if (cancel.cancelled()) return;
             if (!alive->load()) return;
             if (!list_ || !frame_) return;
             loading_ = false;

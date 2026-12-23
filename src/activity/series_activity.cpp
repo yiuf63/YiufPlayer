@@ -319,10 +319,11 @@ brls::View* SeriesActivity::createContentView() {
     if (std::getenv("MUVIK_SERIES_PLAY")) {
         auto alive = std::make_shared<std::atomic<bool>>(true);
         alive_flags_.push_back(alive);
-        std::thread([alive]() {
-            std::this_thread::sleep_for(std::chrono::milliseconds(600));
-            brls::sync([alive]() {
-                if (!alive->load()) return;
+        const CancellationToken cancel = tasks_.token();
+        std::thread([alive, cancel]() {
+            if (cancel.waitFor(600)) return;
+            brls::sync([alive, cancel]() {
+                if (cancel.cancelled() || !alive->load()) return;
                 brls::Logger::info("自检：剧集页按 X 播放");
                 brls::Application::injectButton(brls::BUTTON_X);
             });
@@ -420,10 +421,16 @@ void SeriesActivity::playEpisode(size_t index) {
         std::string folder_path = series_.folder_path;
         auto episodes = series_.episodes;
         std::string ep_path = ep.path;
-        std::thread([folder_path, episodes, index, ep_path]() {
+        auto alive = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive);
+        const CancellationToken cancel = tasks_.token();
+        std::thread([alive, cancel, folder_path, episodes, index, ep_path]() {
+            if (cancel.cancelled()) return;
             PlayLinksResult links;
             bool ok = PluginManager::getInstance().loadStreamLinks(folder_path, ep_path, links);
-            brls::sync([episodes, index, ok, links]() {
+            if (cancel.cancelled()) return;
+            brls::sync([alive, cancel, episodes, index, ok, links]() {
+                if (cancel.cancelled() || !alive->load()) return;
                 if (ok && !links.streams.empty()) {
                     std::vector<MediaItem> resolved_episodes = episodes;
                     resolved_episodes[index].path = links.streams[0].url;

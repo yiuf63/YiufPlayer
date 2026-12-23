@@ -1,6 +1,7 @@
 #include <string>
 #include "utils/keymap.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 #include "utils/resource_locator.hpp"
 #include "utils/input_settings.hpp"
 #include "utils/i18n.hpp"
@@ -89,17 +90,22 @@ void Keymap::setStyle(KeymapStyle style, bool persist) {
 
     if (persist) {
         AppPaths::ensureDir(AppPaths::configDir());
-        std::ofstream f(AppPaths::configFile("keymap"), std::ios::trunc);
-        if (f) {
-            switch (style) {
-                case KeymapStyle::Xbox:        f << "xbox\n"; break;
-                case KeymapStyle::PlayStation: f << "ps\n"; break;
-                case KeymapStyle::Switch:      f << "switch\n"; break;
-                case KeymapStyle::Auto:
-                default:                       f << "auto\n"; break;
-            }
-            logInfo(std::string("Keymap: 已保存按键提示偏好: ") + styleToString(style));
+        switch (style) {
+            case KeymapStyle::Xbox:
+                atomicWriteFile(AppPaths::configFile("keymap"), "xbox\n");
+                break;
+            case KeymapStyle::PlayStation:
+                atomicWriteFile(AppPaths::configFile("keymap"), "ps\n");
+                break;
+            case KeymapStyle::Switch:
+                atomicWriteFile(AppPaths::configFile("keymap"), "switch\n");
+                break;
+            case KeymapStyle::Auto:
+            default:
+                atomicWriteFile(AppPaths::configFile("keymap"), "auto\n");
+                break;
         }
+        logInfo(std::string("Keymap: 已保存按键提示偏好: ") + styleToString(style));
     }
 }
 

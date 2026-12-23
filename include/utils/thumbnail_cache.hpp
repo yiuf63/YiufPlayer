@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <string>
+#include "utils/task_cancel.hpp"
 #include <unordered_map>
 #include <vector>
 
@@ -43,7 +44,8 @@ public:
     // 后台批量生成。回调在主线程执行（用于让列表重绘一次）。
     // 已在队列里的路径不会重复排队。
     void requestBatch(const std::vector<std::string>& media_paths,
-                      std::function<void()> on_done = nullptr);
+                      std::function<void()> on_done = nullptr,
+                      CancellationToken cancel = CancellationToken());
 
     // 清空所有缩略图（设置页「清空缓存」连带调用）
     void clear();

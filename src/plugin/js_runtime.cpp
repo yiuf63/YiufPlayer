@@ -247,7 +247,8 @@ static JSValue jsHostHttp(JSContext* ctx, JSValueConst /*this_val*/, int argc, J
             std::string k = h.substr(0, colon);
             std::string v = h.substr(colon + 1);
             while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.erase(0, 1);
-            std::transform(k.begin(), k.end(), k.begin(), ::tolower);
+            std::transform(k.begin(), k.end(), k.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             JS_SetPropertyStr(ctx, resp_headers, k.c_str(), JS_NewString(ctx, v.c_str()));
         }
     }

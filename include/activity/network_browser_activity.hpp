@@ -1,5 +1,7 @@
 #pragma once
 
+#include "utils/task_cancel.hpp"
+
 #include "model/network_source.hpp"
 #include "model/media_item.hpp"
 
@@ -36,6 +38,8 @@ private:
     bool loading_ = false;
 
     std::vector<std::shared_ptr<std::atomic<bool>>> alive_flags_;
+    // 页面持有的后台任务取消组：析构时自动取消所有长任务
+    TaskGroup tasks_;
 };
 
 } // namespace muvik

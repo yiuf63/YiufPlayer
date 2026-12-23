@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 
 namespace muvik {
 
@@ -62,12 +63,14 @@ std::string UISettings::get(const std::string& key,
 
 void UISettings::flushLocked() {
     AppPaths::ensureDir(AppPaths::configDir());
-    std::ofstream out(filePath(), std::ios::trunc);
-    if (!out.is_open()) return;
-    out << "# Yiuf Player UI 设置\n";
+    std::string out = "# Yiuf Player UI 设置\n";
     for (const auto& kv : g_cache) {
-        out << kv.first << '=' << kv.second << '\n';
+        out += kv.first;
+        out += '=';
+        out += kv.second;
+        out += '\n';
     }
+    atomicWriteFile(filePath(), out);
 }
 
 void UISettings::set(const std::string& key, const std::string& value) {

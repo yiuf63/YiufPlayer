@@ -1,5 +1,7 @@
 #pragma once
 
+#include "utils/task_cancel.hpp"
+
 #include <atomic>
 #include <memory>
 #include <string>
@@ -61,6 +63,8 @@ private:
     // 每个后台任务各有一个存活标志（同 FileBrowserActivity 的教训：
     // 单标志会被后续任务覆盖，导致先前的回调在 Activity 销毁后仍执行）。
     std::vector<std::shared_ptr<std::atomic<bool>>> alive_flags_;
+    // 页面持有的后台任务取消组：析构时自动取消所有长任务
+    TaskGroup tasks_;
     bool loading_ = false;
 };
 

@@ -6,6 +6,7 @@
 #include <vector>
 #include "plugin/plugin_config_store.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -181,13 +182,10 @@ void PluginConfigStore::save() const {
     AppPaths::ensureDir(AppPaths::configDir());
 
     std::string target = filePath();
-    std::string tmp = target + ".tmp";
-
+    std::ostringstream out;
+    out << "# Yiuf Player plugin config v1 (fields separated by 0x1f)\n";
     {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
-        std::ofstream out(tmp, std::ios::trunc);
-        if (!out.is_open()) return;
-        out << "# Yiuf Player plugin config v1 (fields separated by 0x1f)\n";
         for (const auto& pit : data_) {
             for (const auto& kv : pit.second) {
                 out << escape(pit.first) << kSep
@@ -196,18 +194,9 @@ void PluginConfigStore::save() const {
             }
         }
     }
-
-    // 原子替换，避免写入中断损坏配置
-    std::error_code ec;
-    fs::rename(tmp, target, ec);
-    if (ec) {
-        std::error_code ec2;
-        fs::copy_file(tmp, target, fs::copy_options::overwrite_existing, ec2);
-        fs::remove(tmp, ec2);
-    }
+    // 原子写入：临时文件 + fsync + rename，写入中断不会损坏配置。
+    atomicWriteFile(target, out.str(), true);
     // **含插件凭据（API key / 网盘 token），收紧为仅属主可读写。**
-    // 写在 rename 之后（rename 保留 tmp 的权限，而 tmp 是新建的 0644）。
     AppPaths::restrictToOwner(target);
 }
-
 } // namespace muvik

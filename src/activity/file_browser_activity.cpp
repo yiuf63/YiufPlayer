@@ -50,6 +50,7 @@
 #include "model/network_source.hpp"
 #include "activity/network_browser_activity.hpp"
 #include "utils/webdav_client.hpp"
+#include "utils/url_redact.hpp"
 #include "utils/thumbnail_cache.hpp"
 #include "utils/display_mode.hpp"
 #include "utils/font_scale.hpp"
@@ -978,7 +979,9 @@ void FileBrowserActivity::renderSourcesContent() {
 
         auto net_sources = NetworkSourceStore::getInstance().getSources();
         for (const auto& nsrc : net_sources) {
-            std::string sub = nsrc.url;
+            // 地址里可能内嵌了 user:pass@（或 query token），列表行
+            // 与后续错误提示统一脱敏，避免截图/日志泄露 NAS 凭据。
+            std::string sub = redactUrlCredentials(nsrc.url);
             if (!nsrc.username.empty()) sub += " (" + nsrc.username + ")";
             auto* cell = new MediaCell(ui::Icon::Drive, nsrc.name, sub);
             cell->setChevron(true);
@@ -2606,12 +2609,13 @@ void FileBrowserActivity::requestThumbnails(const std::vector<MediaItem>& items)
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
-    ThumbnailCache::getInstance().requestBatch(paths, [this, alive]() {
-        if (!alive->load()) return;   // Activity 已销毁
+    const CancellationToken cancel = tasks_.token();
+    ThumbnailCache::getInstance().requestBatch(paths, [this, alive, cancel]() {
+        if (cancel.cancelled() || !alive->load()) return;   // Activity 已销毁
         // 重建一次列表让新生成的帧显示出来。用重建而不是只标脏：
         // 缩略图路径是在构造卡片时算好的，不重建就还是旧值。
         renderLibraryContent();
-    });
+    }, cancel);
 }
 
 // 设置页：原来散落在「存储位置」「视频库」里的配置项全部收在这里。
@@ -3395,10 +3399,14 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
             dialog->addButton(i18n::tr("common.cancel", "取消"), []() {});
             dialog->addButton(i18n::tr("net.test_and_save", "测试并保存"), [this, source, dialog]() {
                 brls::Application::notify(i18n::tr("net.testing", "正在测试连接…"));
-                std::thread([this, source, dialog]() {
+                const CancellationToken cancel_net = tasks_.token();
+                std::thread([this, source, dialog, cancel_net]() {
+                    if (cancel_net.cancelled()) return;
                     std::string err;
                     bool ok = WebDAVClient::testConnection(*source, err);
-                    brls::sync([this, source, dialog, ok, err]() {
+                    if (cancel_net.cancelled()) return;
+                    brls::sync([this, source, dialog, cancel_net, ok, err]() {
+                        if (cancel_net.cancelled()) return;
                         if (ok) {
                             NetworkSourceStore::getInstance().addSource(*source);
                             brls::Application::notify(i18n::tr("net.added", "网络存储添加成功：") + source->name);
@@ -3437,7 +3445,7 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
 }
 
 void FileBrowserActivity::showDeleteNetworkSourceDialog(const NetworkSource& source) {
-    auto* dlg = new brls::Dialog(i18n::tr("net.manage_title", "网络存储操作\n\n名称：") + source.name + i18n::tr("net.address_prefix", "\n地址：") + source.url);
+    auto* dlg = new brls::Dialog(i18n::tr("net.manage_title", "网络存储操作\n\n名称：") + source.name + i18n::tr("net.address_prefix", "\n地址：") + redactUrlCredentials(source.url));
     dlg->addButton(i18n::tr("common.cancel", "取消"), []() {});
     dlg->addButton(i18n::tr("net.remove", "删除该源"), [this, source]() {
         NetworkSourceStore::getInstance().removeSource(source.id);
@@ -3485,19 +3493,32 @@ void FileBrowserActivity::startLibraryScan() {
         return;
     }
 
-    // 后台线程持有活标志，避免活动销毁后回调访问悬垂 this
+    // 后台线程持有活标志，避免活动销毁后回调访问悬垂 this。
+    // 取消令牌让扫描在页面销毁时**真的停下来**（每层目录检查一次），
+    // 而不是把整个大目录扫完再丢弃结果。
     auto alive = std::make_shared<std::atomic<bool>>(true);
     alive_flags_.push_back(alive);
+    const CancellationToken cancel = tasks_.token();
 
-    std::thread([this, alive]() {
+    std::thread([this, alive, cancel]() {
         try {
+            if (cancel.cancelled()) return;
             MediaLibrary::getInstance().rebuild(
-                [](int done, int total, const std::string& cur) {
+                [cancel](int done, int total, const std::string& cur) {
+                    if (cancel.cancelled()) {
+                        // 取消：通知 MediaLibrary 停止遍历
+                        MediaLibrary::getInstance().requestCancel();
+                        return;
+                    }
                     brls::Logger::info("扫描中 {}/{}: {}", done, total, cur);
                 });
-            brls::sync([this, alive]() {
+            if (cancel.cancelled()) {
+                // 页面已销毁：不要再排队回调，也不要把部分结果当成完成
+                return;
+            }
+            brls::sync([this, alive, cancel]() {
                 // 必须最先检查：活动销毁后 this 已悬垂，任何成员访问都是未定义行为
-                if (!alive->load()) return;
+                if (cancel.cancelled() || !alive->load()) return;
                 brls::Application::notify(i18n::tr("library.scan_complete", "媒体库扫描完成"));
                 refresh();
             });
@@ -3640,7 +3661,8 @@ void FileBrowserActivity::renderRecentContent() {
         item.path = rec.path;
         item.name = p.filename().string();
         std::string ext = p.extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (MediaScanner::isSupportedAudioFormat(ext)) {
             item.type = MediaType::Audio;
         } else {
@@ -3695,10 +3717,11 @@ void FileBrowserActivity::renderRecentContent() {
     if (!thumb_paths_to_request.empty() && ThumbnailCache::getInstance().enabled()) {
         auto alive = std::make_shared<std::atomic<bool>>(true);
         alive_flags_.push_back(alive);
-        ThumbnailCache::getInstance().requestBatch(thumb_paths_to_request, [this, alive]() {
-            if (!alive->load()) return;
+        const CancellationToken cancel = tasks_.token();
+        ThumbnailCache::getInstance().requestBatch(thumb_paths_to_request, [this, alive, cancel]() {
+            if (cancel.cancelled() || !alive->load()) return;
             renderRecentContent();
-        });
+        }, cancel);
     }
 }
 
@@ -3962,12 +3985,15 @@ void FileBrowserActivity::scrapeItem(const std::string& path, const std::string&
                     // 用户确认某个候选后，才拉详情、才预览、才写入
                     auto alive2 = std::make_shared<std::atomic<bool>>(true);
                     alive_flags_.push_back(alive2);
-                    std::thread([this, alive2, first_scraper, cid, file_path, display_name]() {
+                    const CancellationToken cancel2 = tasks_.token();
+                    std::thread([this, alive2, cancel2, first_scraper, cid, file_path, display_name]() {
+                        if (cancel2.cancelled()) return;
                         ScrapeDetail detail;
                         const bool ok2 = PluginManager::getInstance().scrapeFetchDetail(
                             first_scraper, cid, detail);
-                        brls::sync([this, alive2, ok2, detail, file_path, display_name]() {
-                            if (!alive2->load()) return;
+                        if (cancel2.cancelled()) return;
+                        brls::sync([this, alive2, cancel2, ok2, detail, file_path, display_name]() {
+                            if (cancel2.cancelled() || !alive2->load()) return;
                             if (!ok2) {
                                 brls::Dialog* d = new brls::Dialog(
                                     i18n::tr("scraper.detail_failed", "拉取详情失败，请稍后重试。"));

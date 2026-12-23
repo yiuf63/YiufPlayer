@@ -6,6 +6,7 @@
 #include <fstream>
 
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 
 namespace muvik {
 
@@ -90,10 +91,12 @@ void ScraperDefaults::setDefaultSource(const std::string& id) {
     }
     if (!id.empty()) keep.push_back("default_source=" + id);
 
-    std::ofstream out(confPath(), std::ios::trunc);
-    if (!out.is_open()) return;
-    out << "# Yiuf Player 刮削设置\n";
-    for (const auto& l : keep) out << l << '\n';
+    std::string content = "# Yiuf Player 刮削设置\n";
+    for (const auto& l : keep) {
+        content += l;
+        content += '\n';
+    }
+    atomicWriteFile(confPath(), content);
 }
 
 bool shouldScrape(const ScraperBinding& b, bool global_enabled) {

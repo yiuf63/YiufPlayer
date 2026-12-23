@@ -1,5 +1,7 @@
 #pragma once
 
+#include "utils/task_cancel.hpp"
+
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -39,6 +41,8 @@ private:
     std::string paused_audio_path_;
     bool paused_audio_by_video_ = false;
     std::vector<std::shared_ptr<std::atomic<bool>>> alive_flags_;
+    // 页面持有的后台任务取消组：析构时自动取消所有长任务
+    TaskGroup tasks_;
 };
 
 } // namespace muvik
