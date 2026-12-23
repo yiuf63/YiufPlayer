@@ -708,7 +708,11 @@ FilePickerActivity(PickMode mode,
 > `highlightAlpha`（0→1 动画值）覆盖颜色自身 alpha（`view.cpp:590`）。
 > 旧主题写 `ui::rgba(accent, 0.19)` 实际以 alpha=1 画出——聚焦的对话框按钮 / 列表项
 > 整块变成刺眼纯强调色。2026-12 起 `brls/highlight/background` 在深色主题设为
-> `pal.text`（近白胶囊 + `accentInk` 字），浅色主题设为 `pal.accent`。
+> `pal.text`（近白胶囊 + `accentInk` 字），浅色主题设为 `pal.accent`（强调蓝胶囊 + 白字）。
+> **所有自绘焦点控件也必须遵守这对主题色**：屏幕键盘按键、`ToolButton` 等自定义 `Box`
+> 不能把聚焦文字写死为白色；深色主题近白底必须换 `brls/highlight/text`（深字），浅色主题
+> 蓝底换白字。屏幕键盘的「完成」主键未聚焦时用 `brls/button/primary_enabled_text`，避免
+> 深色主题下白字压在浅蓝强调底上。
 
 #### 7.1.1 剧集详情页
 
@@ -716,7 +720,7 @@ FilePickerActivity(PickMode mode,
 顶栏不再重复剧名；主视觉高 184（有图）/146（无图），16:9 首屏至少露出 3 行分集。
 分集行高 70：真实集号 + 分集标题（无法识别时显示「未编号文件」，不用目录下标充当集号）+
 时长 + 分辨率 + 状态（未播放 / 看到 MM:SS · 续播 / 已看完），不再显示文件大小。
-没有刮削元数据时只显示本地信息 + 低干扰提示，不填假评分/假简介。
+没有刮削元数据时只显示本地信息，不显示大段刮削提示，不填假评分/假简介。
 
 #### 7.1.2 扫描进度
 
@@ -761,6 +765,10 @@ FilePickerActivity(PickMode mode,
 - 底部按钮：default 按钮是 raised 表面 + 文字；聚焦态是浅色实心胶囊 +
   深色粗体字（由主题 `brls/highlight/background` / `text` 控制），
   不再是整条亮蓝。
+- **屏幕软键盘**：按键统一使用主题普通文字色，聚焦/悬停时用
+  `brls/highlight/text`；「完成」主键用 `brls/button/primary_enabled_text`。
+  键盘对话框标题与输入文字必须用主题文字色（不能写死白色），否则浅色主题
+  白底白字；输入计数用副标题色。
 
 ### 7.4 插件管理
 

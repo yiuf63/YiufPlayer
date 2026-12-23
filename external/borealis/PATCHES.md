@@ -714,3 +714,31 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 
 **兼容性**：手柄路径仍走 `injectButton` / `handleAction`，未改变手柄动作语义；
 触摸仍按原手势路径处理；键盘/鼠标仅在桌面平台被识别为独立输入源。
+
+
+---
+
+## 27. 屏幕软键盘焦点键对比度与对话框主题文字色
+
+**文件**：`library/include/borealis/views/edit_text_dialog.hpp`、
+`library/lib/views/edit_text_dialog.cpp`
+
+**问题**：屏幕键盘按键由裸 `Box + Label` 构成，Label 固定用 `brls/text`。
+主题的焦点高亮底色 `brls/highlight/background` 在深色主题是近白色，
+于是选中键变成「白底白字」，字母完全看不见；浅色主题焦点底是强调蓝，
+固定深色文字对比也不足。「完成」主键未聚焦时也是浅蓝底 + 白字，深色主题难读。
+另外键盘对话框标题固定 `#FFFFFF`、面板用页面背景色，浅色主题会白底白字。
+
+**修改**：
+- 新增内部 `KeyboardKey : public Box`，每帧按状态取文字色：
+  聚焦 → `brls/highlight/text`；未聚焦主键（完成）→
+  `brls/button/primary_enabled_text`；其他 → `brls/text`。主题切换后下一帧
+  自动更新，不依赖一次性的焦点回调；同时保留点击动作与鼠标/触摸 TapGesture。
+- `KeyboardKey::draw` 支持 `MUVIK_KEYBOARD_DEBUG` 输出焦点键矩形（自检用）。
+- 键盘对话框标题改用 `@theme/brls/text`，面板改用
+  `@theme/brls/dialog/background`，输入计数改用 `@theme/brls/header/subtitle`。
+- 新增 `EditTextDialog::setKeyboardMode(int)` / `setDebugKeyFocus(bool)`
+  （供打开前的布局切换与自检日志使用，不改变正常输入流程）。
+
+**兼容性**：默认字母布局/焦点流程不变；仅在绘制阶段按主题计算 Label 文字色，
+不影响手柄 A/B/X/Y、物理键盘输入、Shift/符号切换与提交/取消路径。

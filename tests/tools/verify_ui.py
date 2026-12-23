@@ -4413,6 +4413,108 @@ def check_functional(tmpdir, media):
     record("功能", "功能冒烟整体通过（退出码 0）", rc == 0, f"rc={rc}")
 
 
+def check_softkeyboard_focus(tmpdir, media):
+    """屏幕软键盘焦点键的文字对比度（深/浅主题、字母/大写/符号、鼠标悬停）。
+
+    用户反馈：焦点键是纯白底 + 白字，字母完全看不见。
+    根因是 borealis `EditTextDialog::makeKey` 用裸 Box + 固定 `brls/text`
+    的 Label，而主题焦点高亮底在深色下是近白。这里用真实的键盘截图 +
+    程序打印的焦点键矩形，对键帽内部做亮度聚类/极值对比度检查：
+
+      · 深色/OLED：焦点底近白，字必须够深；浅色：焦点底为强调蓝，字必须够白
+      · 同时验证大写 / 符号布局重建后焦点键字符与对比度仍然正确
+      · 额外用 MUVIK_MOUSE_POS 悬停到 h 键，验证鼠标 hover 焦点也能正确着色
+    """
+    section("软键盘焦点")
+    import numpy as np
+    import re as _re
+
+    def load_ppm_local(path):
+        with open(path, "rb") as f:
+            magic = f.readline().strip()
+            if magic != b"P6":
+                raise ValueError(f"不是 P6 PPM: {magic}")
+            w, h = map(int, f.readline().split())
+            f.readline()
+            return np.frombuffer(f.read(w * h * 3), dtype=np.uint8).reshape(h, w, 3)
+
+    def lin(v):
+        v = v / 255.0
+        return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+    # (case, theme, mode, expected focused label, hover pos or None)
+    cases = [
+        ("dark_pad", "dark", 0, "g", None),
+        ("light_pad", "light", 0, "g", None),
+        ("dark_caps", "dark", 1, "G", None),
+        ("light_symbols", "light", 2, "5", None),
+        ("dark_hover", "dark", 0, "h", "612,242"),
+    ]
+    for name, theme, mode, expect, hover in cases:
+        cfg = Path(tmpdir) / f"cfg_kbfocus_{name}"
+        cfg.mkdir(parents=True, exist_ok=True)
+        env = {
+            "XDG_CONFIG_HOME": str(cfg),
+            "MUVIK_OPEN_KEYBOARD": "1",
+            "MUVIK_KEYBOARD_DEBUG": "1",
+            "MUVIK_KEYBOARD_MODE": str(mode),
+            "MUVIK_THEME": theme,
+            "MUVIK_WINDOW": "1280x720",
+            "MUVIK_FRAMEGRAB_AT_MS": "2500",
+        }
+        if hover:
+            env["MUVIK_MOUSE_POS"] = hover
+            env["MUVIK_MOUSE_POS_DELAY"] = "1300"
+        rc, log, files = grab(tmpdir, f"kbfocus_{name}", env)
+        hits = _re.findall(
+            r"软键盘焦点键:\s*(\S+)\s+x=(\d+)\s+y=(\d+)\s+w=(\d+)\s+h=(\d+)",
+            log)
+        label, detail = name, ""
+        if not hits:
+            record("软键盘焦点", f"{name}：焦点键信息", False,
+                   "日志里没有「软键盘焦点键」")
+            continue
+        lab, fx, fy, fw, fh = hits[-1]
+        fx, fy, fw, fh = int(fx), int(fy), int(fw), int(fh)
+        record("软键盘焦点", f"{name}：焦点键字符正确（{expect}）",
+               lab == expect, f"实际焦点键 {lab}")
+        if not files:
+            record("软键盘焦点", f"{name}：抓帧", False, f"rc={rc}")
+            continue
+        img = load_ppm_local(str(files[0]))
+        ih, iw = img.shape[:2]
+        # 屏幕逻辑 1280x720 -> 帧像素可能按 windowScale 缩放，按比例换算
+        sx, sy = iw / 1280.0, ih / 720.0
+        x0 = int(round(fx * sx)) + 8
+        y0 = int(round(fy * sy)) + 5
+        x1 = int(round((fx + fw) * sx)) - 8
+        y1 = int(round((fy + fh) * sy)) - 5
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            record("软键盘焦点", f"{name}：焦点键裁切", False,
+                   f"焦点矩形 {fx},{fy},{fw},{fh}")
+            continue
+        crop = img[y0:y1, x0:x1].astype(float)
+        lum = (0.2126 * lin(crop[:, :, 0]) +
+               0.7152 * lin(crop[:, :, 1]) +
+               0.0722 * lin(crop[:, :, 2])).ravel()
+        bg = float(np.median(lum))
+        if bg < 0.5:
+            text_frac = float((lum > bg + 0.15).mean())
+        else:
+            text_frac = float((lum < bg - 0.15).mean())
+        lo, hi = float(lum.min()), float(lum.max())
+        ratio = (max(lo, hi) + 0.05) / (min(lo, hi) + 0.05)
+        ok = ratio >= 4.0 and text_frac >= 0.01
+        record("软键盘焦点", f"{name}：焦点键文字对比度达标",
+               ok, f"对比度 {ratio:.2f}，字符像素占比 {text_frac * 100:.1f}%")
+        # 额外确认模式切换真的重建了布局（大写 G / 符号 5）
+        if lab == expect:
+            detail = f"焦点键={lab}，对比度 {ratio:.2f}"
+        else:
+            detail = f"焦点键={lab}（期望 {expect}）"
+        record("软键盘焦点", f"{name}：布局/悬停焦点", lab == expect, detail)
+
+
 def check_input_and_font(tmpdir, media):
     """用户实际反馈的三类问题：中文字体、点击闪退、键盘手柄区隔。
 
@@ -6219,6 +6321,7 @@ CHECKS = {
     "subdialog": check_sub_dialog,
     "subpicker": check_sub_picker,
     "keyboard": check_keyboard,
+    "softkeyboard": check_softkeyboard_focus,
     "scrape": check_scrape_display,
     "steam": check_steam_paths,
 }

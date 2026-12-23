@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <string>
@@ -223,6 +224,14 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
             state->charSubscribed = true;
         }
     }
+
+    // 自检/截图钩子：在打开前切换屏幕键盘布局（0=字母 / 1=大写 / 2=符号）
+    // 并选择性输出焦点按键矩形，供 verify_ui 做高亮文字对比度检查。
+    if (const char* mode = std::getenv("MUVIK_KEYBOARD_MODE")) {
+        int m = std::atoi(mode);
+        if (m >= 0 && m <= 2) dialog->setKeyboardMode(m);
+    }
+    if (std::getenv("MUVIK_KEYBOARD_DEBUG")) dialog->setDebugKeyFocus(true);
 
     refresh();
     dialog->open();

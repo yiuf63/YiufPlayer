@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include <borealis.hpp>
+#include <borealis/core/theme.hpp>
 
 #include "ui/design.hpp"
 
@@ -99,7 +100,20 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
     const float r = height * 0.5f;
 
     NVGcolor bg = active_ ? ui::rgba(pal.accent, 0.16f) : ui::rgba(pal.surfaceRaised, 0.9f);
-    if (focused) bg = ui::mix(bg, pal.accent, 0.28f);
+    NVGcolor fg = active_ ? pal.accent : pal.textDim;
+    if (focused) {
+        // 与框架 Button / 屏幕键盘使用同一对主题高亮色：
+        // 深色主题＝近白胶囊 + 深色字；浅色主题＝强调蓝胶囊 + 白字。
+        // 旧实现固定白字，在浅色主题下白字压浅蓝底对比不足。
+        try {
+            brls::Theme theme = brls::Application::getTheme();
+            bg = theme["brls/highlight/background"];
+            fg = theme["brls/highlight/text"];
+        } catch (...) {
+            bg = ui::mix(bg, pal.accent, 0.28f);
+            fg = ui::hex(0xFFFFFF);
+        }
+    }
     ui::fillRoundRect(vg, x, y, width, height, r, bg);
 
     if (focused) {
@@ -109,7 +123,6 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
         ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.outline, 0.8f), 1.0f);
     }
 
-    const NVGcolor fg = focused ? ui::hex(0xFFFFFF) : (active_ ? pal.accent : pal.textDim);
     const float cy = y + height * 0.5f;
     float cx = x + padXOf(compact_);
 

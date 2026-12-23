@@ -179,12 +179,21 @@ brls::View* SeriesActivity::createContentView() {
             const float max_w = iw - 52.0f;
 
             // 信息阅读顺序：唯一剧名 → 元信息 → 简介（主操作由下方真实按钮承载）
+            // 有剧照时文字压在黑色渐变上，固定用浅色；无剧照时文字在
+            // 主题表面上，必须用主题文字色，否则浅色主题会白底白字。
+            const NVGcolor title_color = has_still_ ? ui::hex(0xFFFFFF) : pal.text;
+            const NVGcolor meta_color = has_still_
+                ? ui::rgba(ui::hex(0xE6ECF2), 0.95f)
+                : ui::rgba(pal.textDim, 0.95f);
+            const NVGcolor overview_color = has_still_
+                ? ui::rgba(ui::hex(0xF2F5F7), 0.86f)
+                : ui::rgba(pal.text, 0.84f);
             const float title_size = ui::font::display() * 1.18f;
-            ui::textClipped(vg, left, iy + 32.0f, title_size, ui::hex(0xFFFFFF),
+            ui::textClipped(vg, left, iy + 32.0f, title_size, title_color,
                             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, max_w,
                             ui::Weight::Strong);
             ui::textClipped(vg, left, iy + 66.0f, ui::font::detail(),
-                            ui::rgba(pal.textDim, 0.95f),
+                            meta_color,
                             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta_, max_w);
 
             // 简介：最多两行（nanoVG 无自动折行，按宽度显式截断）
@@ -214,7 +223,7 @@ brls::View* SeriesActivity::createContentView() {
                 }
                 if (chunk.empty()) break;
                 ui::text(vg, left, iy + 92.0f + line * line_h, ui::font::caption(),
-                         ui::rgba(pal.text, 0.84f),
+                         overview_color,
                          NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, chunk);
                 rest = rest.substr(std::min(cut, rest.size()));
                 if (cut == 0) break;

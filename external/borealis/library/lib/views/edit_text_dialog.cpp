@@ -2,6 +2,8 @@
 #include <borealis/core/i18n.hpp>
 #include <borealis/core/touch/tap_gesture.hpp>
 #include <borealis/core/application.hpp>
+#include <borealis/core/logger.hpp>
+#include <borealis/core/theme.hpp>
 
 #ifdef __PSV__
 #define EDIT_TEXT_DIALOG_POP_ANIMATION TransitionAnimation::NONE
@@ -15,6 +17,82 @@
 
 namespace brls
 {
+
+namespace
+{
+// 读取主题键；旧主题缺少 `brls/highlight/text` 时给出安全兜底，
+// 不能因为一个颜色键让整个键盘绘制中断。
+NVGcolor themeColorOr(const char* key, NVGcolor fallback)
+{
+    try
+    {
+        return Application::getTheme()[key];
+    }
+    catch (...)
+    {
+        return fallback;
+    }
+}
+
+// Muvik 补丁：屏幕键盘按键。
+//
+// 原实现是裸 Box + 固定 `brls/text` 的 Label。焦点高亮由 borealis 画
+// `brls/highlight/background`，在深色主题是近白底 —— 白底白字完全不可见；
+// 浅色主题是强调蓝底，深色字对比也不足。
+// 这里每帧按「是否聚焦 + 是否主按钮（完成）」从主题取文字颜色：
+//   · 聚焦：brls/highlight/text（与高亮底成对）
+//   · 未聚焦且主按钮：brls/button/primary_enabled_text（强调底上的字）
+//   · 其他：brls/text
+// 主题切换时下一帧自动更新，不依赖 onFocusGained 的一次性赋值。
+class KeyboardKey : public Box
+{
+  public:
+    KeyboardKey(std::string text, bool primary, bool debugFocus)
+        : text_(std::move(text)), primary_(primary), debugFocus_(debugFocus)
+    {
+    }
+
+    void setKeyLabel(Label* label)
+    {
+        label_ = label;
+    }
+
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              Style style, FrameContext* ctx) override
+    {
+        if (label_)
+        {
+            if (isFocused())
+                label_->setTextColor(themeColorOr("brls/highlight/text", nvgRGB(255, 255, 255)));
+            else if (primary_)
+                label_->setTextColor(themeColorOr("brls/button/primary_enabled_text", nvgRGB(255, 255, 255)));
+            else
+                label_->setTextColor(themeColorOr("brls/text", nvgRGB(255, 255, 255)));
+        }
+
+        if (debugFocus_ && isFocused() && !focusLogged_)
+        {
+            focusLogged_ = true;
+            Logger::info("软键盘焦点键: {} x={:.0f} y={:.0f} w={:.0f} h={:.0f}",
+                         text_, x, y, width, height);
+        }
+        else if (!isFocused())
+        {
+            focusLogged_ = false;
+        }
+
+        Box::draw(vg, x, y, width, height, style, ctx);
+    }
+
+  private:
+    std::string text_;
+    bool primary_ = false;
+    bool debugFocus_ = false;
+    bool focusLogged_ = false;
+    Label* label_ = nullptr;
+};
+
+} // namespace
 
     const std::string editTextDialogXML = R"xml(
     <brls:Box
@@ -33,7 +111,7 @@ namespace brls
             fontSize="24"
             marginTop="24"
             marginBottom="16"
-            textColor="#FFFFFF"/>
+            textColor="@theme/brls/text"/>
 
         <brls:Box
             id="brls/dialog/applet"
@@ -41,7 +119,7 @@ namespace brls
             cornerRadius="8"
             alignItems="center"
             axis="column"
-            backgroundColor="@theme/brls/background">
+            backgroundColor="@theme/brls/dialog/background">
 
             <brls:Label
                 id="brls/dialog/label"
@@ -58,7 +136,7 @@ namespace brls
                 width="680"
                 horizontalAlign="right"
                 fontSize="16"
-                textColor="@theme/brls/text_disabled"
+                textColor="@theme/brls/header/subtitle"
                 marginRight="20"
                 marginBottom="4"/>
 
@@ -256,8 +334,9 @@ namespace brls
         if (!this->keyboardBox) return;
         this->keyboardBox->clearViews();
 
-        auto makeKey = [](const std::string& text, float width, std::function<void()> cb) -> Box* {
-            auto* key = new Box();
+        auto makeKey = [this](const std::string& text, float width, bool primary,
+                              std::function<void()> cb) -> KeyboardKey* {
+            auto* key = new KeyboardKey(text, primary, debugKeyFocus);
             key->setFocusable(true);
             key->setWidth(width);
             key->setHeight(36.0f);
@@ -274,6 +353,7 @@ namespace brls
             lbl->setTextColor(Application::getTheme().getColor("brls/text"));
             lbl->setHorizontalAlign(HorizontalAlign::CENTER);
             lbl->setVerticalAlign(VerticalAlign::CENTER);
+            key->setKeyLabel(lbl);
             key->addView(lbl);
 
             key->registerClickAction([cb](View*) {
@@ -389,8 +469,9 @@ namespace brls
                     };
                 }
 
-                Box* k = makeKey(keyStr, w, onClick);
-                if (keyStr == "完成") {
+                const bool primary = (keyStr == "完成");
+                KeyboardKey* k = makeKey(keyStr, w, primary, onClick);
+                if (primary) {
                     k->setBackgroundColor(Application::getTheme().getColor("brls/button/primary_enabled_background"));
                 }
 
@@ -404,6 +485,23 @@ namespace brls
         }
 
         this->keyboardBox->setDefaultFocusedIndex(2);
+    }
+
+    void EditTextDialog::setKeyboardMode(int mode)
+    {
+        if (mode < 0 || mode > 2) return;
+        if (keyboardMode == mode) return;
+        keyboardMode = mode;
+        this->buildKeyboard();
+    }
+
+    void EditTextDialog::setDebugKeyFocus(bool enabled)
+    {
+        if (debugKeyFocus == enabled) return;
+        debugKeyFocus = enabled;
+        // 构造函数已按默认开关建过键盘；这里按新开关重建，让按键实例
+        // 带着调试标记绘制焦点矩形。
+        if (init) this->buildKeyboard();
     }
 
     void EditTextDialog::open()

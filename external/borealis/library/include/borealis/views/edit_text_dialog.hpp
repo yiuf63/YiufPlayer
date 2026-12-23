@@ -26,6 +26,11 @@ class EditTextDialog : public Box
     // 软键盘「完成」按钮都走这里），保证文本输入态及时释放。
     void requestSubmit();
     void requestCancel();
+    // Muvik 补丁：切换屏幕键盘布局（0=字母 / 1=大写 / 2=符号）。
+    // 供测试与截图钩子使用；切换后重建按键并回到该布局的默认焦点行。
+    void setKeyboardMode(int mode);
+    // Muvik 补丁：测试/自检时在日志里输出当前焦点按键的屏幕矩形。
+    void setDebugKeyFocus(bool enabled);
     bool isTranslucent() override;
     void onLayout() override;
     Event<Point>* getLayoutEvent();
@@ -45,6 +50,7 @@ class EditTextDialog : public Box
     Event<std::string> clipboardEvent, insertTextEvent;
     Event<int> cursorMoveEvent;
     int keyboardMode = 0;
+    bool debugKeyFocus = false;
     bool init = false;
 
     void buildKeyboard();

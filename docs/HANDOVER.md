@@ -149,7 +149,9 @@ ffmpeg -y -i /tmp/x.ppm /tmp/x.png
 `MUVIK_PC_SMOKE=1`（运行 PC 键鼠行为冒烟：悬停 / 点击 / 右键 / 滚轮 / 播放器鼠标 / 快捷键 / 文本输入）、
 `MUVIK_MOUSE_POS=X,Y`（在逻辑坐标注入一次鼠标移动，用于截图悬停高亮与鼠标键帽）、
 `MUVIK_MOUSE_POS_DELAY=<毫秒>`（默认 700）、
-`MUVIK_SETTINGS_CATEGORY=0..5`（打开设置页后直接定位到指定分类，4 = 网络与插件）。
+`MUVIK_SETTINGS_CATEGORY=0..5`（打开设置页后直接定位到指定分类，4 = 网络与插件）、
+`MUVIK_KEYBOARD_MODE=0..2`（打开软键盘时切换布局：0 字母 / 1 大写 / 2 符号）、
+`MUVIK_KEYBOARD_DEBUG=1`（在日志里打印当前焦点按键的屏幕矩形，供对比度检查用）。
 
 **验证纪律**（AGENTS.md 陷阱 10 的展开）：「功能正常」不能只看退出码和像素统计，
 要抓帧目检 + 走真实输入路径（手柄按键/触摸手势），构造出来的捷径测不到真问题。

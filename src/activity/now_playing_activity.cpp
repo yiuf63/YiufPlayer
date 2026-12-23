@@ -229,7 +229,7 @@ public:
         // 5. 曲目信息（标题与副标题）
         const float title_y = cover_y + cover_size + 36.0f;
         const std::string title_text = state.title.empty() ? i18n::tr("audio.unknown_track", "未知音频曲目") : state.title;
-        ui::textClipped(vg, x + width * 0.5f, title_y, 22.0f, ui::hex(0xFFFFFF),
+        ui::textClipped(vg, x + width * 0.5f, title_y, 22.0f, pal.text,
                         NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, title_text, width - 160.0f);
 
         std::string sub_text = state.artist.empty() ? "Yiuf Audio Engine" : state.artist;
@@ -265,7 +265,7 @@ public:
                           ui::rgba(pal.text, 0.12f));
         ui::fillRoundRect(vg, bar_x, bar_y - 2.5f, bar_w * prog, 5.0f, 2.5f,
                           pal.accent);
-        ui::fillCircle(vg, bar_x + bar_w * prog, bar_y, 6.0f, ui::hex(0xFFFFFF));
+        ui::fillCircle(vg, bar_x + bar_w * prog, bar_y, 6.0f, pal.text);
 
         // 7. 播控按钮组（居中对称排布）
         trans_cy_ = bar_y + 58.0f;
@@ -286,7 +286,7 @@ public:
         ui::fillCircle(vg, play_cx_, trans_cy_, 32.0f, pal.accent);
         ui::strokeCircle(vg, play_cx_, trans_cy_, 32.0f, ui::rgba(pal.accent, 0.5f), 2.0f);
         ui::drawIcon(vg, state.playing ? ui::Icon::Pause : ui::Icon::Play,
-                     play_cx_, trans_cy_, 24.0f, ui::hex(0xFFFFFF), 2.6f);
+                     play_cx_, trans_cy_, 24.0f, pal.accentInk, 2.6f);
 
         // 快进 10s（与手柄 ←/→、触控统一）
         ui::drawIconButton(vg, ui::Icon::SeekForward, seek_f_cx_, trans_cy_, 44.0f, 18.0f,

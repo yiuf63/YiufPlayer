@@ -224,14 +224,16 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         const float titleMaxW = width * 0.55f;
         float baseline = y + height * 0.50f;
 
-        ui::textClipped(vg, left, baseline, title_size, pal.text,
+        // 有剧照时文字压在深色渐变上，固定使用浅色；
+        // 否则浅色主题的深色文字会压在深色压暗层上，难以辨认。
+        ui::textClipped(vg, left, baseline, title_size, ui::hex(0xFFFFFF),
                         NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, title, titleMaxW,
                         ui::Weight::Strong);
 
         // eyebrow 在片名上方
         if (!eyebrow.empty()) {
             ui::textClipped(vg, left, y + height * 0.24f, ui::font::body(),
-                            ui::rgba(pal.textDim, 0.95f),
+                            ui::rgba(ui::hex(0xE6ECF2), 0.95f),
                             NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, eyebrow, titleMaxW);
         }
 
@@ -255,7 +257,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             if (!meta.empty()) {
                 ui::textClipped(vg, left, y + height * 0.585f,
                                 ui::font::detail(),
-                                ui::rgba(pal.textDim, 0.92f),
+                                ui::rgba(ui::hex(0xE6ECF2), 0.92f),
                                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta,
                                 width * 0.55f);
             }
@@ -265,7 +267,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         const float barW = width * 0.30f;
         const float barY = y + height * 0.68f;
         ui::fillRoundRect(vg, left, barY, barW, 5.0f, 2.5f,
-                          ui::rgba(pal.text, 0.22f));
+                          ui::rgba(ui::hex(0xFFFFFF), 0.22f));
         if (ratio > 0.0f) {
             ui::fillRoundRect(vg, left, barY, barW * ratio, 5.0f, 2.5f, pal.accent);
         }
@@ -273,7 +275,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             char pct[8];
             std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(ratio * 100.0f));
             ui::text(vg, left + barW + 12.0f, barY + 2.5f, ui::font::detail(),
-                     ui::rgba(pal.textDim, 0.95f),
+                     ui::rgba(ui::hex(0xF2F5F7), 0.95f),
                      NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pct);
         }
 
@@ -295,7 +297,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             if (fa > 0.01f) {
                 ui::strokeRoundRect(vg, left - 2.0f, btnY - 2.0f, pw + 4.0f,
                                     btnH + 4.0f, btnH * 0.5f + 2.0f,
-                                    ui::rgba(pal.text, fa), 2.2f);
+                                    ui::rgba(ui::hex(0xFFFFFF), fa), 2.2f);
             }
             ui::text(vg, left + pw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
                      pal.accentInk, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, primary,
@@ -309,7 +311,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             ui::strokeRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
                                 ui::rgba(pal.text, 0.42f), 1.2f);
             ui::text(vg, sx + sw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
-                     pal.text, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
+                     ui::hex(0xFFFFFF), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
         }
         // 焦点不画在整卡上 —— 见下面主按钮的处理。
     } else {
@@ -339,7 +341,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                           ui::rgba(ui::hex(0x0B0E13), 0.55f));
         ui::strokeRoundRect(vg, sbx, sby, sw, 36.0f, 18.0f,
                             ui::rgba(pal.text, 0.38f), 1.0f);
-        ui::text(vg, sbx + sw * 0.5f, sby + 18.0f, ui::font::detail(), pal.text,
+        ui::text(vg, sbx + sw * 0.5f, sby + 18.0f, ui::font::detail(), ui::hex(0xFFFFFF),
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
 
         const float tx = cx + iconR + ui::space::lg;

@@ -92,6 +92,39 @@ int main() {
         CHECK_TRUE(c_fill_on_bg <= 5.0f, msg2.c_str());
     }
 
+    TEST_BEGIN("焦点高亮配色对比度（三套主题）");
+    // brls/highlight/background 与 brls/highlight/text 必须成对可读。
+    // 深色 / OLED：近白胶囊 + accentInk 深色字；浅色：accent 蓝底 + 白字。
+    // 这里直接按 applyPaletteTo 的规则复算对比度，守住主题契约。
+    {
+        auto rel_lum = [](NVGcolor c) {
+            auto lin = [](float v) {
+                return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+            };
+            return 0.2126f * lin(c.r) + 0.7152f * lin(c.g) + 0.0722f * lin(c.b);
+        };
+        auto contrast = [&](NVGcolor a, NVGcolor b) {
+            const float la = rel_lum(a), lb = rel_lum(b);
+            const float hi = std::max(la, lb), lo = std::min(la, lb);
+            return (hi + 0.05f) / (lo + 0.05f);
+        };
+        for (const auto& item : getAvailableThemes()) {
+            if (!item.is_builtin) continue;
+            const auto& p = item.palette;
+            const bool dark = p.bg.r < 0.5f;
+            const NVGcolor hl_bg = dark ? p.text : p.accent;
+            const NVGcolor hl_text = p.accentInk;
+            const float c = contrast(hl_bg, hl_text);
+            const std::string msg = item.id + " 焦点高亮字/底对比度 >= 4.5（实测 " +
+                                    std::to_string(c).substr(0, 4) + "）";
+            CHECK_TRUE(c >= 4.5f, msg.c_str());
+            const float cp = contrast(p.accent, p.accentInk);
+            const std::string pmsg = item.id + " 主按钮（完成键）字/底对比度 >= 4.5（实测 " +
+                                     std::to_string(cp).substr(0, 4) + "）";
+            CHECK_TRUE(cp >= 4.5f, pmsg.c_str());
+        }
+    }
+
     TEST_BEGIN("动效缓动工具 easeOut");
     // 端点：必须精确落在 0 / 1，否则动画会残留半截不透明度
     CHECK_TRUE(std::abs(ui::easeOut(0.0f) - 0.0f) < 1e-6f, "t=0 → 0");
