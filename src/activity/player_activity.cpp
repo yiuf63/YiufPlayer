@@ -15,6 +15,7 @@
 #include "utils/playback_history.hpp"
 #include "utils/i18n.hpp"
 #include "view/media_cell.hpp"
+#include "view/media_thumb.hpp"
 #include "ui/icons.hpp"
 #include <borealis/views/dialog.hpp>
 #include <borealis/views/header.hpp>
@@ -285,6 +286,8 @@ void PlayerActivity::showPlaylistDialog() {
         PlayerDrawerRow row;
         row.icon = ui::Icon::Video;
         row.title = playlistRowTitle(item, i);
+        row.thumb = sceneSpecFor(item);
+        row.has_thumb = true;
 
         // 当前项的「正在播放」由右侧徽标表达一次即可；副标题留给
         // 上次观看进度/已看完等额外信息，避免同一行出现两次「正在播放」。
@@ -322,8 +325,7 @@ void PlayerActivity::showPlaylistDialog() {
 
     auto* drawer = new PlayerDrawerActivity(
         i18n::tr("player.playlist", "播放列表") + " · " + std::to_string(playlist_.size()),
-        i18n::tr("player.playlist_subtitle", "当前集默认焦点，A 播放，B 关闭"),
-        std::move(rows), current_index_);
+        std::string(), std::move(rows), current_index_);
     brls::Application::pushActivity(drawer);
     brls::Logger::info("播放列表抽屉已打开（当前第 {} 项）", current_index_ + 1);
     brls::Logger::info("播放列表对话框已打开");

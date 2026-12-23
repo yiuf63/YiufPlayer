@@ -92,13 +92,13 @@ bool ResumeHero::inInfoButton(float lx, float ly, float width, float height) con
         const float sy = height * 0.5f - 18.0f;
         return lx >= sx && lx <= sx + sw && ly >= sy && ly <= sy + 36.0f;
     }
-    const float left = ui::space::lg;
+    const float left = 24.0f;
     const float btnY = height * 0.72f;
     const float btnH = height * 0.19f;
     if (ly < btnY || ly > btnY + btnH) return false;
     const std::string primary = spec_.can_resume
         ? i18n::tr("resume.play", "继续播放") : i18n::tr("resume.play", "播放");
-    const float pw = ui::textWidth(vg, ui::font::body(), primary) + 44.0f;
+    const float pw = ui::textWidth(vg, ui::font::body(), primary) + 44.0f + 20.0f;
     const float sw = ui::textWidth(vg, ui::font::body(), secondary) + 40.0f;
     const float sx = left + pw + 12.0f;
     return lx >= sx && lx <= sx + sw;
@@ -192,8 +192,8 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         ui::strokeRoundRect(vg, x, y, width, height, r,
                             ui::rgba(pal.outline, 0.55f), 1.0f);
 
-        const float pad = ui::space::lg;
-        // 续播卡现在与内容区同宽，文案直接按卡内 16px 内边距定位。
+        const float pad = 24.0f;
+        // 续播卡与内容区同宽，文案按卡内 24 内边距定位。
         const float left = x + pad;
 
         // eyebrow 只保留季集号；剩余时间合并进下方元信息行，避免独占一行。
@@ -210,7 +210,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         const std::string title = spec_.title.empty() ? spec_.item.name : spec_.title;
         const float title_size = ui::font::display() * 1.35f;
         const float titleMaxW = width * 0.55f;
-        float baseline = y + height * 0.47f;
+        float baseline = y + height * 0.43f;
 
         // 有剧照时文字压在深色渐变上，固定使用浅色；
         // 否则浅色主题的深色文字会压在深色压暗层上，难以辨认。
@@ -220,7 +220,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         // eyebrow 在片名上方
         if (!eyebrow.empty()) {
-            ui::textClipped(vg, left, y + height * 0.19f, ui::font::body(),
+            ui::textClipped(vg, left, y + height * 0.17f, ui::font::body(),
                             ui::rgba(ui::hex(0xE6ECF2), 0.95f),
                             NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, eyebrow, titleMaxW);
         }
@@ -247,7 +247,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                 add(i18n::tr("resume.remaining", "还剩 ") + resumeTimeLabel(remain > 0 ? remain : 0));
             }
             if (!meta.empty()) {
-                ui::textClipped(vg, left, y + height * 0.59f,
+                ui::textClipped(vg, left, y + height * 0.57f,
                                 ui::font::detail(),
                                 ui::rgba(ui::hex(0xE6ECF2), 0.92f),
                                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta,
@@ -257,7 +257,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         // 进度条 + 百分比：设计稿是「细条 + 右端百分比」，在片名下方
         const float barW = width * 0.30f;
-        const float barY = y + height * 0.66f;
+        const float barY = y + height * 0.655f;
         ui::fillRoundRect(vg, left, barY, barW, 5.0f, 2.5f,
                           ui::rgba(ui::hex(0xFFFFFF), 0.22f));
         if (ratio > 0.0f) {
@@ -291,8 +291,10 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                                     btnH + 4.0f, btnH * 0.5f + 2.0f,
                                     ui::rgba(ui::hex(0xFFFFFF), fa), 2.2f);
             }
-            ui::text(vg, left + pw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
-                     pal.accentInk, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, primary,
+            ui::drawIcon(vg, ui::Icon::Play, left + 19.0f, btnY + btnH * 0.5f,
+                         13.0f, pal.accentInk, 2.0f);
+            ui::text(vg, left + 34.0f, btnY + btnH * 0.5f, ui::font::body(),
+                     pal.accentInk, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, primary,
                      ui::Weight::Strong);
 
             const std::string secondary = i18n::tr("resume.info", "查看详情");
@@ -301,7 +303,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             ui::fillRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
                               ui::rgba(ui::hex(0x0B0E13), 0.48f));
             ui::strokeRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
-                                ui::rgba(ui::hex(0xFFFFFF), 0.55f), 1.4f);
+                                ui::rgba(ui::hex(0xFFFFFF), 0.40f), 1.2f);
             ui::text(vg, sx + sw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
                      ui::hex(0xFFFFFF), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
         }

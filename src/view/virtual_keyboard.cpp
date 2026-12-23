@@ -111,7 +111,8 @@ void openForText(std::function<void(std::string)> f, const std::string& headerTe
 
 void VirtualKeyboard::show(const std::string& header, const std::string& initial,
                            std::function<void(std::string, bool)> onDone, int maxLength,
-                           const std::string& hint) {
+                           const std::string& hint,
+                           std::function<std::string(const std::string&)> statusProvider) {
     if (maxLength <= 0) maxLength = 128;
 
     auto* dialog = new brls::EditTextDialog();
@@ -138,12 +139,13 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
     // 事件路径，且都会 popActivity。若都触发，业务侧会收到两次结果。
     auto fired = std::make_shared<bool>(false);
 
-    auto refresh = [state, dialog, alive]() {
+    auto refresh = [state, dialog, alive, statusProvider]() {
         if (!alive->load() || brls::Application::isViewDead(dialog)) return;
         dialog->setText(state->text);
         dialog->setCursor(state->cursor);
         dialog->setCountText(std::to_string(cpCount(state->text)) + "/" +
                              std::to_string(state->maxLength));
+        dialog->setStatusText(statusProvider ? statusProvider(state->text) : std::string());
     };
 
     auto insertText = [state, dialog, alive, refresh](const std::string& raw) {

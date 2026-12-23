@@ -188,7 +188,11 @@
     "scanning_progress": "正在扫描媒体库…",
     "cancel_scan": "取消扫描",
     "scan_cancelled": "已取消扫描",
-    "search_hint_pinyin": "片名 / 文件名 / 拼音或首字母"
+    "search_hint_pinyin": "片名 / 文件名 / 拼音或首字母",
+    "search_no_results": "没有找到匹配项",
+    "search_found": "找到 ",
+    "search_items": " 项",
+    "search_more": " 等"
   },
   "files": {
     "title": "文件",

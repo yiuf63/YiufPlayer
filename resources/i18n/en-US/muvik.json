@@ -188,7 +188,11 @@
     "scanning_progress": "Scanning library…",
     "cancel_scan": "Cancel scan",
     "scan_cancelled": "Scan cancelled",
-    "search_hint_pinyin": "Title / filename / pinyin or initials"
+    "search_hint_pinyin": "Title / filename / pinyin or initials",
+    "search_no_results": "No matches",
+    "search_found": "",
+    "search_items": " results",
+    "search_more": " etc."
   },
   "files": {
     "title": "Files",

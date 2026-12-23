@@ -17,7 +17,7 @@ namespace muvik {
 
 namespace {
 
-constexpr float kPanelWidthRatio = 0.36f;
+constexpr float kPanelWidthRatio = 0.30f;
 
 class DrawerPanel : public brls::Box {
 public:
@@ -87,7 +87,7 @@ public:
         // 半透明遮罩压暗视频，但保留画面可辨识；右侧抽屉不遮住主体画面。
         nvgBeginPath(vg);
         nvgRect(vg, x, y, width, height);
-        nvgFillColor(vg, ui::rgba(pal.scrim, 0.58f));
+        nvgFillColor(vg, ui::rgba(pal.scrim, 0.40f));
         nvgFill(vg);
         brls::Box::draw(vg, x, y, width, height, style, ctx);
     }
@@ -172,6 +172,7 @@ brls::View* PlayerDrawerActivity::createContentView() {
         auto& row = rows_[i];
         auto* cell = new MediaCell(row.icon, row.title, row.subtitle);
         cell->setHeight(66.0f);
+        if (row.has_thumb) cell->setThumbnail(row.thumb);
         if (!row.badge.empty()) cell->setBadge(row.badge);
         if (row.progress >= 0.0f) cell->setProgress(row.progress);
         cell->setSelected(row.selected);

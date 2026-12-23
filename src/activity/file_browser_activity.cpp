@@ -388,9 +388,9 @@ constexpr int kMaxPerRow = 4;
 // 上限仍是 4 张：一张卡再宽下去，16:9 缩略图会高到挤掉文字区；
 // 下限不设（1 张就占满一整行），因为「一行一个目录」是合理的展示。
 float rowItemPercent(int count_in_row) {
-    // v4：文件夹卡固定 4 列网格，不再按数量拉伸成巨幅卡片。
-    // 数量少时留白比超大卡片更自然（原型 folder-grid 4 列）。
-    (void)count_in_row;
+    // 1~2 个目录时改用双列宽卡（避免右半屏大片空白）；
+    // 3 个以上仍恢复四列网格。
+    if (count_in_row <= 2) return 50.0f;
     return 100.0f / static_cast<float>(kMaxPerRow);
 }
 
@@ -1541,7 +1541,19 @@ void FileBrowserActivity::promptSearch() {
             renderLibraryContent();
         },
         64,
-        i18n::tr("library.search_hint_pinyin", "片名 / 文件名 / 拼音或首字母"));
+        i18n::tr("library.search_hint_pinyin", "片名 / 文件名 / 拼音或首字母"),
+        [](const std::string& q) -> std::string {
+            if (q.empty()) return {};
+            auto all = MediaLibrary::getInstance().getItems();
+            all = LibraryViewOptions::get().apply(std::move(all), q);
+            if (all.empty()) return i18n::tr("library.search_no_results", "没有找到匹配项");
+            std::string status = i18n::tr("library.search_found", "找到 ") +
+                                 std::to_string(all.size()) +
+                                 i18n::tr("library.search_items", " 项") +
+                                 " · " + all.front().displayTitle();
+            if (all.size() > 1) status += i18n::tr("library.search_more", " 等");
+            return status;
+        });
 }
 
 void FileBrowserActivity::openViewSheet() {

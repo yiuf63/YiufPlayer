@@ -84,23 +84,6 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
                       sceneSpecFor(covers_[0]));
     }
 
-    // 计数角标：数字是这一屏最有信息量的东西（「这个桶里有多少」）。
-    // 0 不画 —— 空卡片上挂个「0」，像在提醒用户这里出了问题。
-    if (videos_ + audios_ > 0) {
-        char buf[24];
-        std::snprintf(buf, sizeof(buf), "%d", videos_ + audios_);
-        const std::string count = buf;
-        const float bw = std::max(24.0f, ui::textWidth(vg, ui::font::caption(), count) + 14.0f);
-        const float bx = cx + cw - 10.0f - bw;
-        const float by = cy + 10.0f;
-        ui::fillRoundRect(vg, bx, by, bw, 22.0f, 11.0f, ui::hex(0x000000, 0.62f));
-        ui::strokeRoundRect(vg, bx, by, bw, 22.0f, 11.0f,
-                            ui::rgba(ui::hex(0xFFFFFF), 0.18f), 1.0f);
-        // 叠印在图片上的角标不随浅色主题反转为深字（黑底深字会看不见）。
-        ui::text(vg, bx + bw * 0.5f, by + 11.0f, ui::font::caption(), ui::hex(0xFFFFFF),
-                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, count, ui::Weight::Strong);
-    }
-
     // ── 文字叠印在图上（对齐设计稿）──
     //
     // 原来文字在独立的深色区域里（图在上、字在下）。视觉评审：

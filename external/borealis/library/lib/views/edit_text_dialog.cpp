@@ -149,16 +149,25 @@ class KeyboardKey : public Box
                     minHeight="32"
                     autoAnimate="false"
                     verticalAlign="center"/>
+
+                <brls:Label
+                    id="brls/dialog/count"
+                    width="auto"
+                    horizontalAlign="right"
+                    fontSize="14"
+                    textColor="@theme/brls/header/subtitle"
+                    marginLeft="12"/>
             </brls:Box>
 
             <brls:Label
-                id="brls/dialog/count"
+                id="brls/dialog/status"
                 width="680"
-                horizontalAlign="right"
-                fontSize="16"
+                horizontalAlign="left"
+                fontSize="14"
                 textColor="@theme/brls/header/subtitle"
-                marginRight="20"
-                marginBottom="4"/>
+                marginTop="2"
+                marginBottom="2"
+                visibility="gone"/>
 
             <brls:Box
                 id="brls/dialog/keyboard"
@@ -559,6 +568,12 @@ class KeyboardKey : public Box
     void EditTextDialog::setCountText(const std::string& value)
     {
         this->count->setText(value);
+    }
+
+    void EditTextDialog::setStatusText(const std::string& value)
+    {
+        this->status->setText(value);
+        this->status->setVisibility(value.empty() ? Visibility::GONE : Visibility::VISIBLE);
     }
 
     bool EditTextDialog::isTranslucent()

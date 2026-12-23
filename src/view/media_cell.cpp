@@ -256,14 +256,16 @@ void SectionHeader::draw(NVGcontext* vg, float x, float y, float width, float he
     (void)style;
     (void)ctx;
     const auto& pal = ui::palette();
-    // 基线贴近底部：分组标题与它下面的第一张卡片之间留 8px，
-    // 与上面的内容之间留 38px，形成「段间距 > 行间距」的层级。
-    const float baseline = y + height - 14.0f;
-    ui::fillRoundRect(vg, x + 16.0f, baseline - 6.0f, 3.0f, 12.0f, 1.5f,
-                      ui::rgba(pal.accent, 0.85f));
+    // 分组标题在掌机距离下也要清楚：15px 字（1.5x 截图约 23px）+ 提亮的
+    // 次级文字色；浅色主题用深蓝灰而不是淡灰，避免像禁用状态。
+    const bool light_bg = pal.bg.r > 0.5f;
+    const NVGcolor title_color = light_bg ? ui::hex(0x526477) : ui::hex(0xACBDCC);
+    const float baseline = y + height - 12.0f;
+    ui::fillRoundRect(vg, x + 16.0f, baseline - 7.0f, 3.5f, 14.0f, 1.75f,
+                      ui::rgba(pal.accent, 0.9f));
     nvgFontFaceId(vg, brls::Application::getDefaultFont());
-    nvgTextLetterSpacing(vg, 0.6f);
-    ui::textClipped(vg, x + 27.0f, baseline, 13.0f, pal.textMute,
+    nvgTextLetterSpacing(vg, 0.4f);
+    ui::textClipped(vg, x + 27.0f, baseline, 15.0f, title_color,
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_,
                     std::max(40.0f, width - 40.0f));
     nvgTextLetterSpacing(vg, 0.0f);

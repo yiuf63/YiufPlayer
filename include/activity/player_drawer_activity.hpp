@@ -16,6 +16,7 @@
 #include <borealis.hpp>
 
 #include "ui/icons.hpp"
+#include "ui/scene_tile.hpp"
 
 namespace muvik {
 
@@ -24,6 +25,8 @@ struct PlayerDrawerRow {
     std::string title;
     std::string subtitle;
     std::string badge;
+    ui::SceneSpec thumb;
+    bool has_thumb = false;
     float progress = -1.0f;
     bool selected = false;
     bool close_on_activate = true;

@@ -2326,8 +2326,8 @@ def check_hdr(tmpdir, media):
                       if "格式徽标" in ln), "")
         b_off = next((ln.strip() for ln in log_hw_off.splitlines()
                       if "格式徽标" in ln), "")
-        record("HDR", "默认硬解：徽标标 HW ACCEL",
-               "HW ACCEL" in b_def or "SW" in b_def,
+        record("HDR", "默认硬解：日志徽标标明硬解",
+               "HW ACCEL" in b_def or "硬解" in b_def or "SW" in b_def,
                b_def if b_def else "日志里没有格式徽标行")
         record("HDR", "MUVIK_NO_HWDEC 强制软解",
                "硬解已禁用" in log_hw_off and "SW" in b_off
@@ -5578,10 +5578,11 @@ def check_player_extras(tmpdir, media):
         #   面板 200（约 3.3 万像素）
         #   按钮 240（约 1.3 千像素）
         # 面板与遮罩差了近 200 级灰度，用 >150 就能干净地切出来。
-        # v4 播放列表从居中 Dialog 改为右侧抽屉（宽约 36%）。
+        # v4 播放列表是右侧抽屉（第 5 轮压到 30% 宽，约 576px）。
         # 面板本身是深色主题表面，亮像素（>150）来自标题和高亮当前行；
-        # 因此用文字/高亮包围盒判断抽屉存在、宽度比例与靠右锚定。
+        # 只看右半屏，避免左侧真实视频里的高亮像素干扰包围盒。
         bright = a > 150
+        bright[:, :int(ww * 0.50)] = False
         rows = np.where(bright.sum(axis=1) > 5)[0]
         cols = np.where(bright.sum(axis=0) > 5)[0]
         if len(rows) < 10 or len(cols) < 10:
@@ -5591,9 +5592,9 @@ def check_player_extras(tmpdir, media):
         pw = int(cols.max() - cols.min())
         ph = int(rows.max() - rows.min())
         record("增强", f"{label} 右侧抽屉面板出现", True, f"{pw}x{ph}")
-        record("增强", f"{label} 抽屉宽度比例正常（28~46%）",
-               0.28 < pw / ww < 0.46,
-               f"{pw / ww * 100:.0f}%（期望 28~46%）")
+        record("增强", f"{label} 抽屉宽度比例正常（24~46%）",
+               0.24 < pw / ww < 0.46,
+               f"{pw / ww * 100:.0f}%（期望 24~46%）")
         record("增强", f"{label} 抽屉靠右且不溢出画面",
                cols.min() > ww * 0.55 and cols.max() <= ww - 1,
                f"x {int(cols.min())}..{int(cols.max())} / 宽 {ww}")
@@ -5621,11 +5622,12 @@ def check_player_extras(tmpdir, media):
         am = load_ppm(fl_m[0]).mean(axis=2)
         hm, wm = am.shape
         bm = am > 150
+        bm[:, :int(wm * 0.50)] = False
         rm = np.where(bm.sum(axis=1) > 5)[0]
         cm = np.where(bm.sum(axis=0) > 5)[0]
         drawer_ok = (len(rm) >= 10 and len(cm) >= 10 and
                      cm.min() > wm * 0.55 and
-                     0.28 < (cm.max() - cm.min()) / wm < 0.46)
+                     0.24 < (cm.max() - cm.min()) / wm < 0.46)
         record("增强", "Deck 1280x800 更多抽屉在右侧打开", drawer_ok,
                f"x {int(cm.min()) if len(cm) else -1}..{int(cm.max()) if len(cm) else -1} / 宽 {wm}")
         pl_path = Path(tmpdir) / "layout_1280x800.ppm"

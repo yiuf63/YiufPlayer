@@ -753,4 +753,4 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 
 ## 29. 软键盘输入框圆角容器与 hint 透传
 
-`EditTextDialog` 的输入 Label 原来直接铺在面板上，没有边界；搜索等场景也无法把「拼音/首字母」提示传进去。现在 XML 增加 `brls/dialog/input`（680×64、圆角 10、主题表面底色 + 1px 边框、左右 18 内边距）包裹 Label；`VirtualKeyboard::show` 新增可选 hint 参数并转给 `setHintText`（空串仍回退框架默认「请输入...」）。见 `library/lib/views/edit_text_dialog.cpp` 与 `src/view/virtual_keyboard.cpp`。
+`EditTextDialog` 的输入 Label 原来直接铺在面板上，没有边界；搜索等场景也无法把「拼音/首字母」提示和实时命中结果传进去。现在 XML 增加 `brls/dialog/input`（680×64、圆角 10、主题表面底色 + 1px 边框、左右 18 内边距）包裹 Label 与计数（`4/64` 放框内右侧）；输入框下方新增 `brls/dialog/status` 状态行，`setStatusText()` 控制显隐。`VirtualKeyboard::show` 新增可选 hint 与 statusProvider 参数，分别转给 `setHintText` / `setStatusText`（空 hint 仍回退框架默认「请输入...」）。见 `library/lib/views/edit_text_dialog.cpp` 与 `src/view/virtual_keyboard.cpp`。

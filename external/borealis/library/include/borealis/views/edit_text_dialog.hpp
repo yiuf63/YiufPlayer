@@ -21,6 +21,8 @@ class EditTextDialog : public Box
     void setHeaderText(const std::string& value);
     void setHintText(const std::string& value);
     void setCountText(const std::string& value);
+    // Muvik 补丁：输入框下方的实时状态行（搜索命中数/片名等）。
+    void setStatusText(const std::string& value);
     void setCursor(int cursor);
     // Muvik 补丁：提交 / 取消统一入口（手柄 START/B、键盘 Enter/Esc、
     // 软键盘「完成」按钮都走这里），保证文本输入态及时释放。
@@ -61,6 +63,7 @@ class EditTextDialog : public Box
     BRLS_BIND(brls::Label, header, "brls/dialog/header");
     BRLS_BIND(brls::Label, label, "brls/dialog/label");
     BRLS_BIND(brls::Label, count, "brls/dialog/count");
+    BRLS_BIND(brls::Label, status, "brls/dialog/status");
     BRLS_BIND(brls::Box, keyboardBox, "brls/dialog/keyboard");
     BRLS_BIND(brls::Box, container, "brls/container");
 };

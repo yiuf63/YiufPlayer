@@ -851,11 +851,30 @@ void MPVPlayerView::releaseVideoTarget() {
 }
 
 void MPVPlayerView::renderMPV() {
-    if (!mpv_gl_ || !pending_render_) return;
+    if (!mpv_gl_) return;
+    // 压栈 Activity（播放列表/音轨/字幕等）覆盖播放页时，播放页不再走
+    // draw()，pending_render_ 不会每帧被置位；这时仍要逐帧渲染视频，
+    // 再把栈顶 Activity 叠在视频上，否则浮层背后是纯黑。
+    brls::Activity* my_activity = this->getParentActivity();
+    brls::Activity* top_activity = brls::Application::getTopActivity();
+    const bool overlay_activity = my_activity && top_activity && top_activity != my_activity;
+    if (!pending_render_ && !overlay_activity) return;
     pending_render_ = false;
 
+    // 若播放页首帧还没被布局就直接被浮层 Activity（播放列表/音轨）盖住，
+    // MPVPlayerView::draw() 不会执行，last_draw_ 仍是 0 —— 之前会直接
+    // return，导致浮层下面整屏纯黑。这里用全屏逻辑矩形兜底，保证视频
+    // 始终垫在压栈 Activity 之下。
+    if (last_draw_.w <= 0.0f || last_draw_.h <= 0.0f) {
+        last_draw_.x = 0.0f;
+        last_draw_.y = 0.0f;
+        last_draw_.w = brls::Application::contentWidth > 0.0f
+                           ? brls::Application::contentWidth : 1280.0f;
+        last_draw_.h = brls::Application::contentHeight > 0.0f
+                           ? brls::Application::contentHeight : 720.0f;
+    }
+
     const float w = last_draw_.w, h = last_draw_.h;
-    if (w <= 0.0f || h <= 0.0f) return;
 
     // 取当前视口的原点即可；宽度高度用下面算出的物理像素值。
     // 曾经这里还算过 fb_w/fb_h，但换算方式错了（见下方说明），已废弃。
@@ -1125,6 +1144,12 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     const float badge_h = 20.0f;
     const auto& pal = ui::palette();
     for (const auto& badge : format_badges_) {
+        // 常态只显示分辨率 / HDR / 位深；编码、帧率、硬解等工程信息
+        // 不再抢占顶部（仍保留在 format_badges_ 供日志/信息面板使用）。
+        const bool keep = badge.text == "4K" || badge.text == "HDR" ||
+                          badge.text == ("10-" "BIT") ||
+                          (badge.text.size() > 1 && badge.text.back() == 'P');
+        if (!keep) continue;
         const float tw = ui::textWidth(vg, 11.0f, badge.text);
         const float bw = tw + 14.0f;
         const NVGcolor bg = badge.is_accent ? ui::rgba(pal.accent, 0.22f * a)

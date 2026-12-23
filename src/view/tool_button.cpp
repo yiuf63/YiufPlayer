@@ -102,23 +102,33 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
     NVGcolor bg = active_ ? ui::rgba(pal.accent, 0.16f) : ui::rgba(pal.surfaceRaised, 0.9f);
     NVGcolor fg = active_ ? pal.accent : pal.textDim;
     if (focused) {
-        // 与框架 Button / 屏幕键盘使用同一对主题高亮色：
-        // 深色主题＝近白胶囊 + 深色字；浅色主题＝强调蓝胶囊 + 白字。
-        // 旧实现固定白字，在浅色主题下白字压浅蓝底对比不足。
-        try {
-            brls::Theme theme = brls::Application::getTheme();
-            bg = theme["brls/highlight/background"];
-            fg = theme["brls/highlight/text"];
-        } catch (...) {
-            bg = ui::mix(bg, pal.accent, 0.28f);
-            fg = ui::hex(0xFFFFFF);
+        if (active_) {
+            // 主操作/选中项统一：强调色底 + 深色字，聚焦只叠加白色外环，
+            // 不再翻成近白胶囊（与首页「继续播放」、剧集主按钮一致）。
+            bg = pal.accent;
+            fg = pal.accentInk;
+        } else {
+            // 普通 secondary 控件沿用主题高亮对色（深色近白底深字 / 浅色蓝底白字）。
+            try {
+                brls::Theme theme = brls::Application::getTheme();
+                bg = theme["brls/highlight/background"];
+                fg = theme["brls/highlight/text"];
+            } catch (...) {
+                bg = ui::mix(bg, pal.accent, 0.28f);
+                fg = ui::hex(0xFFFFFF);
+            }
         }
     }
     ui::fillRoundRect(vg, x, y, width, height, r, bg);
 
     if (focused) {
-        ui::strokeRoundRect(vg, x - 1.5f, y - 1.5f, width + 3.0f, height + 3.0f, r + 1.5f, ui::rgba(pal.accent, 0.38f), 3.0f);
-        ui::strokeRoundRect(vg, x, y, width, height, r, pal.accent, 2.2f);
+        if (active_) {
+            ui::strokeRoundRect(vg, x - 2.0f, y - 2.0f, width + 4.0f, height + 4.0f,
+                                r + 2.0f, ui::rgba(ui::hex(0xFFFFFF), 0.94f), 2.6f);
+        } else {
+            ui::strokeRoundRect(vg, x - 1.5f, y - 1.5f, width + 3.0f, height + 3.0f, r + 1.5f, ui::rgba(pal.accent, 0.38f), 3.0f);
+            ui::strokeRoundRect(vg, x, y, width, height, r, pal.accent, 2.2f);
+        }
     } else if (!active_) {
         ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.outline, 0.8f), 1.0f);
     }

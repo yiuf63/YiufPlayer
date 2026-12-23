@@ -49,7 +49,8 @@ public:
     static void show(const std::string& header, const std::string& initial,
                      std::function<void(std::string, bool)> onDone,
                      int maxLength = 128,
-                     const std::string& hint = std::string());
+                     const std::string& hint = std::string(),
+                     std::function<std::string(const std::string&)> statusProvider = {});
 };
 
 } // namespace muvik::view
