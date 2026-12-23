@@ -48,7 +48,8 @@ brls::View* SeriesActivity::createContentView() {
     auto* root = new brls::Box();
     root->setAxis(brls::Axis::COLUMN);
     root->setGrow(1.0f);
-    root->setPadding(10.0f, 28.0f, 8.0f, 28.0f);
+    // 内容区左右与首页统一 48；顶栏隐藏后第一行（面包屑+状态条）自己留 26 顶部安全距。
+    root->setPadding(26.0f, 48.0f, 8.0f, 48.0f);
 
     const bool has_still = !series_.episodes.empty() &&
         ui::sceneImageFileExists(sceneSpecFor(series_.representativeItem()).thumb_path);
@@ -65,8 +66,8 @@ brls::View* SeriesActivity::createContentView() {
         crumb->setAxis(brls::Axis::ROW);
         crumb->setAlignItems(brls::AlignItems::CENTER);
         crumb->setWidthPercentage(100.0f);
-        crumb->setHeight(34.0f);
-        crumb->setMarginBottom(6.0f);
+        crumb->setHeight(40.0f);
+        crumb->setMarginBottom(8.0f);
 
         auto* back = new ToolButton(
             i18n::tr("series.breadcrumb_back", "媒体库"), ui::Icon::Back, 13.0f);
@@ -81,7 +82,15 @@ brls::View* SeriesActivity::createContentView() {
         trail->setText("  /  " + i18n::tr("series.breadcrumb_series", "剧集"));
         trail->setFontSize(ui::font::caption());
         trail->setTextColor(ui::rgba(ui::palette().textDim, 0.9f));
+        trail->setGrow(1.0f);
         crumb->addView(trail);
+
+        // 顶栏隐藏后，把状态条放到与面包屑同一行右侧，避免顶部一大块空白。
+        auto* status = new view::StatusStripView();
+        status->setWidth(160.0f);
+        status->setHeight(40.0f);
+        status->setGrow(0.0f);
+        crumb->addView(status);
         root->addView(crumb);
     }
 
@@ -122,8 +131,8 @@ brls::View* SeriesActivity::createContentView() {
     const std::string overview = series_.overview;
 
     // 简介为空时收一点 hero 高度，避免底部留一块解释性空白。
-    const float HERO_H = has_still ? (overview.empty() ? 132.0f : 184.0f)
-                                   : (overview.empty() ? 112.0f : 146.0f);
+    const float HERO_H = has_still ? (overview.empty() ? 152.0f : 196.0f)
+                                   : (overview.empty() ? 128.0f : 164.0f);
 
     class SeriesHero : public brls::Box {
     public:
@@ -140,7 +149,7 @@ brls::View* SeriesActivity::createContentView() {
                   brls::Style style, brls::FrameContext* ctx) override {
             (void)style; (void)ctx;
             const auto& pal = ui::palette();
-            const float r = ui::radius::lg;
+            const float r = ui::radius::md;
             const float ix = x + 4.0f, iy = y + 2.0f;
             const float iw = width - 8.0f, ih = height - 4.0f;
 
@@ -188,28 +197,28 @@ brls::View* SeriesActivity::createContentView() {
             const NVGcolor overview_color = has_still_
                 ? ui::rgba(ui::hex(0xF2F5F7), 0.86f)
                 : ui::rgba(pal.text, 0.84f);
-            const float title_size = ui::font::display() * 1.18f;
-            ui::textClipped(vg, left, iy + 32.0f, title_size, title_color,
+            const float title_size = ui::font::display() * 1.10f;
+            ui::textClipped(vg, left, iy + 34.0f, title_size, title_color,
                             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, max_w,
                             ui::Weight::Strong);
-            ui::textClipped(vg, left, iy + 66.0f, ui::font::detail(),
+            ui::textClipped(vg, left, iy + 68.0f, ui::font::detail(),
                             meta_color,
                             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta_, max_w);
 
             // 简介：最多两行（nanoVG 无自动折行，按宽度显式截断）
-            const float desc_max = iw * 0.68f;
-            const float line_h = 19.0f;
+            const float desc_max = iw * 0.60f;
+            const float line_h = 21.0f;
             std::string rest = overview_;
             for (int line = 0; line < 2 && !rest.empty(); ++line) {
                 nvgFontFaceId(vg, brls::Application::getDefaultFont());
-                nvgFontSize(vg, ui::font::caption());
+                nvgFontSize(vg, ui::font::detail());
                 size_t cut = 0;
                 std::string chunk;
                 for (size_t i = 0; i < rest.size();) {
                     unsigned char c = static_cast<unsigned char>(rest[i]);
                     size_t len = (c < 0x80) ? 1 : ((c >> 5) == 0x6) ? 2 : ((c >> 4) == 0xE) ? 3 : 4;
                     std::string trial = chunk + rest.substr(i, len);
-                    if (ui::textWidth(vg, ui::font::caption(), trial) > desc_max) break;
+                    if (ui::textWidth(vg, ui::font::detail(), trial) > desc_max) break;
                     chunk = trial;
                     i += len;
                     cut = i;
@@ -219,10 +228,10 @@ brls::View* SeriesActivity::createContentView() {
                     size_t q = trimmed.size() - 1;
                     while (q > 0 && (static_cast<unsigned char>(trimmed[q]) & 0xC0) == 0x80) --q;
                     trimmed.erase(q);
-                    chunk = ui::ellipsize(vg, ui::font::caption(), trimmed + "…", desc_max);
+                    chunk = ui::ellipsize(vg, ui::font::detail(), trimmed + "…", desc_max);
                 }
                 if (chunk.empty()) break;
-                ui::text(vg, left, iy + 92.0f + line * line_h, ui::font::caption(),
+                ui::text(vg, left, iy + 94.0f + line * line_h, ui::font::detail(),
                          overview_color,
                          NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, chunk);
                 rest = rest.substr(std::min(cut, rest.size()));
@@ -246,9 +255,11 @@ brls::View* SeriesActivity::createContentView() {
     actions->setAxis(brls::Axis::ROW);
     actions->setAlignItems(brls::AlignItems::CENTER);
     actions->setWidthPercentage(100.0f);
-    actions->setHeight(46.0f);
-    actions->setMarginTop(6.0f);
-    actions->setMarginBottom(4.0f);
+    actions->setHeight(40.0f);
+    // 负 margin 把主操作行叠放到主视觉左下角（与标题/简介共用 30 内边距）；
+    // 底部留 32，让选集标题落在主视觉下方 16 处。
+    actions->setMarginTop(-56.0f);
+    actions->setMarginBottom(32.0f);
     actions->setPaddingLeft(30.0f);
     actions->setPaddingRight(30.0f);
 
@@ -330,9 +341,11 @@ brls::View* SeriesActivity::createContentView() {
 
     frame_ = new brls::AppletFrame(root);
     view::attachStatusStrip(frame_);
-    // 唯一剧名在页面主视觉里，顶栏不再重复（顶部留下空白 + 状态条）。
+    // 唯一剧名在页面主视觉里：隐藏空顶栏，状态条已并入面包屑行；
+    // 这样顶部不再为空白标题栏浪费 92px。
     frame_->setTitle("");
     frame_->setIcon("");
+    frame_->setHeaderVisibility(brls::Visibility::GONE);
 
     NowPlayingBar::install(frame_);
 
@@ -482,7 +495,7 @@ void SeriesActivity::refreshEpisodeList() {
         auto* cell = new MediaCell(ui::Icon::Video, row_title, detail);
         cell->setThumbnail(sceneSpecFor(item));
         cell->setIdentity(item.path);
-        cell->setHeight(70.0f);
+        cell->setHeight(76.0f);
         if (has_rec) {
             if (rec.completed) {
                 cell->setBadge(i18n::tr("common.played", "已看完"));

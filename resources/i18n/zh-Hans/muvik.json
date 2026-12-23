@@ -309,7 +309,16 @@
     "subtitle_color": "字幕颜色",
     "subtitle_border": "描边",
     "subtitle_shadow": "阴影",
-    "subtitle_style_desc": "播放器内也会使用这里的默认字幕样式"
+    "subtitle_style_desc": "播放器内也会使用这里的默认字幕样式",
+    "fps_limit_desc_short": "跟随显示器刷新率或自定义限帧",
+    "swap_ab_desc_short": "Switch / Xbox 按键布局，即时生效",
+    "layout_switch_short": "Switch 布局",
+    "layout_xbox_short": "Xbox 布局",
+    "keymap_icon_desc_short": "Xbox / PS / Switch 图标风格",
+    "scraper_title": "刮削器",
+    "scraper_not_configured": "未配置",
+    "scraper_optional_desc_short": "安装刮削插件后可显示海报、简介与评分",
+    "scraper_default_desc_short": "文件夹未单独指定时使用"
   },
   "about": {
     "title": "关于 Yiuf Player",
@@ -466,7 +475,8 @@
     "episode_next": "下一集",
     "switch_audio": "切换音轨或静音",
     "aspect_ratio_desc_short": "按当前比例循环切换",
-    "touch_lock_desc": "防止误触；双击屏幕解锁"
+    "touch_lock_desc": "防止误触；双击屏幕解锁",
+    "hw_decoded": "硬解"
   },
   "plugins": {
     "title": "插件管理",

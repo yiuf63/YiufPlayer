@@ -30,6 +30,7 @@ MediaCell::MediaCell(ui::Icon icon, std::string title, std::string subtitle)
 
 void MediaCell::setTitle(std::string title) { title_ = std::move(title); }
 void MediaCell::setSubtitle(std::string subtitle) { subtitle_ = std::move(subtitle); }
+void MediaCell::setValue(std::string value) { value_ = std::move(value); }
 void MediaCell::setBadge(std::string badge) { badge_ = std::move(badge); }
 void MediaCell::setProgress(float ratio) { progress_ = ratio; }
 void MediaCell::setChevron(bool show) { chevron_ = show; }
@@ -104,26 +105,21 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         ui::fillRoundRect(vg, card_x + 4.0f, y + height * 0.5f - bar_h * 0.5f,
                           3.0f, bar_h, 1.5f, ui::rgba(p.accent, bar_a));
     }
-    if (fa > 0.01f) {
-        ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
-                            ui::rgba(p.accent, fa), 2.0f);
-    }
-
     // 左侧：16:9 缩略图或类型图标块。
     // 缩略图的宽度固定 96（16:9 → 54 高），行高 76 里放得下；
     // 不用百分比 —— 列表在窄窗口下会让缩略图缩到认不出的尺寸。
     float content_x = 0.0f;
     if (has_thumb_) {
-        // 16:9 真实帧（或占位）：112×63 比旧 96×54 更易辨认，同时仍放得下
-        // 76 行高里的两级文字。
-        const float tw = 112.0f;
+        // 16:9 缩略图按卡片可用高度自适应：行高 76 时约 100×56，
+        // 剧集页等更矮的行不会把缩略图顶出卡片上下边界。
+        const float th_max = std::max(24.0f, card_h - 8.0f);
+        const float tw = std::min(112.0f, th_max * 16.0f / 9.0f);
         const float th = tw * 9.0f / 16.0f;
         const float tx = card_x + 14.0f;
-        const float ty = y + height * 0.5f - th * 0.5f;
+        const float ty = card_y + (card_h - th) * 0.5f;
         ui::drawScene(vg, tx, ty, tw, th, 8.0f, 8.0f, 8.0f, 8.0f, thumb_);
-        if (fa > 0.01f) {
-            ui::strokeRoundRect(vg, tx, ty, tw, th, 8.0f, ui::rgba(pal.accent, fa), 1.8f);
-        }
+        // 不再给缩略图单独画焦点框：外层行卡已有 2px 强调色描边，
+        // 两层蓝框在历史/剧集列表里会显得像重复渲染。
         content_x = tx + tw + 16.0f;
     } else {
         // 类型图标块：随行高自适应（对话框里的行更矮，图标也要跟着收）。
@@ -170,10 +166,18 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         }
     }
 
-    // 右侧：元信息 + 指示箭头
+    // 右侧：当前值（强调色）+ 状态 badge + 指示箭头
     const float right = card_x + card_w - 16.0f;
-    float badge_right = right - (chevron_ ? 22.0f : 0.0f)
-                        - (check_state_ >= 0 ? check_w : 0.0f);
+    float content_right = right - (chevron_ ? 22.0f : 0.0f)
+                              - (check_state_ >= 0 ? check_w : 0.0f);
+    if (!value_.empty()) {
+        const float vw = ui::textWidth(vg, ui::font::detail(), value_);
+        ui::text(vg, content_right, y + height * 0.5f, ui::font::detail(),
+                 ui::rgba(p.accent, 0.95f),
+                 NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, value_);
+        content_right -= vw + 18.0f;
+    }
+    float badge_right = content_right;
     const float badge_w = badge_.empty()
                               ? 0.0f
                               : ui::textWidth(vg, ui::font::detail(), badge_);
@@ -181,6 +185,7 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         ui::text(vg, badge_right, y + height * 0.5f, ui::font::caption(),
                  ui::mix(pal.textMute, pal.textDim, fa * 0.6f),
                  NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, badge_);
+        content_right -= badge_w + 20.0f;
     }
     if (chevron_) {
         ui::drawIcon(vg, ui::Icon::ChevronRight, right - 7.0f, y + height * 0.5f, 16.0f,
@@ -189,8 +194,7 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
 
     // 文字区
     const float text_x = content_x;
-    const float text_right = badge_.empty() ? badge_right - 16.0f
-                                            : badge_right - badge_w - 20.0f;
+    const float text_right = content_right - 16.0f;
     const float text_max = std::max(40.0f, text_right - text_x);
     const bool has_progress = progress_ >= 0.0f;
     const bool has_subtitle = !subtitle_.empty();
@@ -214,11 +218,17 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     // 续播进度：贴卡片底部内侧，细到不抢文字，但一眼能看到「看了多少」
     if (has_progress) {
         const float pw = std::max(0.0f, text_right - text_x);
-        const float py = card_y + card_h - 7.0f;
+        // 进度条距卡片底边 9（1.5x 截图约 13.5px），不再贴边。
+        const float py = card_y + card_h - 9.0f;
         ui::fillRoundRect(vg, text_x, py, pw, 3.0f, 1.5f,
                           ui::rgba(pal.text, 0.12f));
         ui::fillRoundRect(vg, text_x, py, pw * std::clamp(progress_, 0.0f, 1.0f), 3.0f,
                           1.5f, ui::rgba(pal.accent, 0.95f));
+    }
+    // 焦点描边最后画，保证不被缩略图/文字/进度条盖住。
+    if (fa > 0.01f) {
+        ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
+                            ui::rgba(p.accent, fa), 2.0f);
     }
 }
 

@@ -718,7 +718,7 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 
 ---
 
-## 27. 屏幕软键盘焦点键对比度与对话框主题文字色
+## 27. 屏幕软键盘焦点键对比度、居中面板与对话框主题文字色
 
 **文件**：`library/include/borealis/views/edit_text_dialog.hpp`、
 `library/lib/views/edit_text_dialog.cpp`
@@ -739,6 +739,8 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
   `@theme/brls/dialog/background`，输入计数改用 `@theme/brls/header/subtitle`。
 - 新增 `EditTextDialog::setKeyboardMode(int)` / `setDebugKeyFocus(bool)`
   （供打开前的布局切换与自检日志使用，不改变正常输入流程）。
+- 面板在背景容器内垂直居中（`justifyContent="center"` + 上下 24 安全距）、
+  圆角 18，标题移入面板内部左上；不再贴屏幕顶部或悬在背景导航上。
 
 **兼容性**：默认字母布局/焦点流程不变；仅在绘制阶段按主题计算 Label 文字色，
 不影响手柄 A/B/X/Y、物理键盘输入、Shift/符号切换与提交/取消路径。

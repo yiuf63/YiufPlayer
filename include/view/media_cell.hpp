@@ -39,6 +39,8 @@ public:
 
     void setTitle(std::string title);
     void setSubtitle(std::string subtitle);
+    // 右侧当前值（设置页等两栏行使用）；与 badge 不同，值用强调色显示。
+    void setValue(std::string value);
     // 右侧元信息（文件大小 / 时长 / 评分）。空字符串表示不显示。
     void setBadge(std::string badge);
     // 续播进度 0..1；传 <0 隐藏。
@@ -84,6 +86,7 @@ private:
     std::string identity_;
     std::string title_;
     std::string subtitle_;
+    std::string value_;
     std::string badge_;
     float progress_ = -1.0f;
     bool chevron_ = false;

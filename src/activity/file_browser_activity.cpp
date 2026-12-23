@@ -3018,6 +3018,11 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
         list->addView(title);
     };
 
+    auto fpsValueLabel = [](int fps) {
+        if (fps <= 0) return i18n::tr("settings.fps_auto", "自动（跟随屏幕）");
+        return std::to_string(fps) + " FPS";
+    };
+
     if (settings_category_ == 0) {
         // ── 播放：显示 / 帧率 / 控制 ──
         addPanelHeader(i18n::tr("settings.cat_playback", "播放"));
@@ -3027,12 +3032,15 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             const bool fs = DisplayMode::isFullscreen();
             auto* fs_row = new MediaCell(
                 ui::Icon::Aspect,
-                i18n::tr("settings.display", "显示与视口") + "：" + (fs ? i18n::tr("settings.fullscreen", "全屏") : i18n::tr("settings.windowed", "窗口")),
+                i18n::tr("settings.display", "显示与视口"),
                 i18n::tr("settings.display_desc", "内置 16:10 / 16:9 / 宽屏与沉浸黑边适配"));
+            fs_row->setValue(fs ? i18n::tr("settings.fullscreen", "全屏") : i18n::tr("settings.windowed", "窗口"));
+            fs_row->setChevron(true);
             fs_row->registerClickAction([fs_row](brls::View*) {
                 DisplayMode::toggleFullscreen(true);
                 const bool now_fs = DisplayMode::isFullscreen();
-                fs_row->setTitle(i18n::tr("settings.display", "显示与视口") + "：" + (now_fs ? i18n::tr("settings.fullscreen", "全屏") : i18n::tr("settings.windowed", "窗口")));
+                fs_row->setValue(now_fs ? i18n::tr("settings.fullscreen", "全屏")
+                                        : i18n::tr("settings.windowed", "窗口"));
                 return true;
             });
             list->addView(fs_row);
@@ -3041,8 +3049,10 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             const int cur_fps = DisplayMode::getTargetFps();
             auto* fps_row = new MediaCell(
                 ui::Icon::Sliders,
-                i18n::tr("settings.fps_limit", "帧率上限") + "：" + DisplayMode::getFpsLimitLabel(cur_fps),
-                i18n::tr("settings.fps_limit_desc", "自动跟随屏幕刷新率（OLED 90Hz / 外接高刷 120Hz+）或自定义限帧"));
+                i18n::tr("settings.fps_limit", "帧率上限"),
+                i18n::tr("settings.fps_limit_desc_short", "跟随显示器刷新率或自定义限帧"));
+            fps_row->setValue(fpsValueLabel(cur_fps));
+            fps_row->setChevron(true);
             fps_row->registerClickAction([this, fps_row](brls::View*) {
                 showFpsLimitDialog(fps_row);
                 return true;
@@ -3055,13 +3065,16 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             const bool swap = InputSettings::isSwapAB();
             auto* swap_row = new MediaCell(
                 ui::Icon::Sliders,
-                i18n::tr("settings.swap_ab", "手柄确认键") + "：" + (swap ? i18n::tr("settings.layout_switch", "Switch 布局（右键确认 / 下键返回）") : i18n::tr("settings.layout_xbox", "Xbox 布局（下键确认 / 右键返回）")),
-                i18n::tr("settings.swap_ab_desc", "Nintendo Switch 风格或 Xbox/Steam 风格按键布局，即时生效"));
+                i18n::tr("settings.swap_ab", "手柄确认键"),
+                i18n::tr("settings.swap_ab_desc_short", "Switch / Xbox 按键布局，即时生效"));
+            swap_row->setValue(swap ? i18n::tr("settings.layout_switch_short", "Switch 布局")
+                                    : i18n::tr("settings.layout_xbox_short", "Xbox 布局"));
+            swap_row->setChevron(true);
             swap_row->registerClickAction([swap_row](brls::View*) {
                 InputSettings::toggleSwapAB();
                 const bool now_swap = InputSettings::isSwapAB();
-                swap_row->setTitle(i18n::tr("settings.swap_ab", "手柄确认键") + "：" +
-                                   (now_swap ? i18n::tr("settings.layout_switch", "Switch 布局（右键确认 / 下键返回）") : i18n::tr("settings.layout_xbox", "Xbox 布局（下键确认 / 右键返回）")));
+                swap_row->setValue(now_swap ? i18n::tr("settings.layout_switch_short", "Switch 布局")
+                                            : i18n::tr("settings.layout_xbox_short", "Xbox 布局"));
                 brls::Application::notify(i18n::tr("settings.swap_ab", "手柄确认键") + "：" +
                                           (now_swap ? i18n::tr("set.layout_switch", "Switch (右键确认)") : i18n::tr("set.layout_xbox", "Xbox (下键确认)")));
                 return true;
@@ -3071,8 +3084,10 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
         {
             auto* keymap_row = new MediaCell(
                 ui::Icon::Sliders,
-                i18n::tr("settings.keymap_icon", "手柄按键提示图标") + "：" + Keymap::styleToString(Keymap::getStyle()),
-                i18n::tr("settings.keymap_icon_desc", "底栏手柄按键提示图标风格（支持 Xbox、PS 与 Switch）"));
+                i18n::tr("settings.keymap_icon", "手柄按键提示图标"),
+                i18n::tr("settings.keymap_icon_desc_short", "Xbox / PS / Switch 图标风格"));
+            keymap_row->setValue(Keymap::styleToString(Keymap::getStyle()));
+            keymap_row->setChevron(true);
             keymap_row->registerClickAction([this, keymap_row](brls::View*) {
                 showKeymapDialog(keymap_row);
                 return true;
@@ -3219,8 +3234,10 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             ThemeItem cur_theme = getCurrentTheme();
             auto* row = new MediaCell(
                 ui::Icon::Info,
-                i18n::tr("settings.theme", "主题风格") + "：" + cur_theme.name,
+                i18n::tr("settings.theme", "主题风格"),
                 i18n::tr("settings.theme_desc", "深色 / OLED 真黑 / 浅色 / 创意工坊自定义主题"));
+            row->setValue(cur_theme.name);
+            row->setChevron(true);
             row->registerClickAction([this, row](brls::View*) {
                 showThemeDialog(row);
                 return true;
@@ -3232,16 +3249,16 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             const size_t idx = FontScale::currentIndex();
             auto* row = new MediaCell(
                 ui::Icon::Search,
-                i18n::tr("settings.font_scale", "界面字号") + "：" +
-                    i18n::tr(opts[idx].label, opts[idx].label),
+                i18n::tr("settings.font_scale", "界面字号"),
                 i18n::tr("settings.font_scale_desc",
                          i18n::tr("set.font_scale_desc", "按观看距离选择：掌机握持、桌面、外接电视各不相同")));
+            row->setValue(i18n::tr(opts[idx].label, opts[idx].label));
+            row->setChevron(true);
             row->registerClickAction([this, row](brls::View*) {
                 FontScale::cycle();
                 const auto& o = FontScale::options();
                 const size_t i = FontScale::currentIndex();
-                row->setTitle(i18n::tr("settings.font_scale", "界面字号") + "：" +
-                              i18n::tr(o[i].label, o[i].label));
+                row->setValue(i18n::tr(o[i].label, o[i].label));
                 applyMuvikTheme();
                 refresh();
                 brls::Application::notify(i18n::tr("settings.font_scale_applied",
@@ -3255,8 +3272,10 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             std::string display_lang = (cur_lang == "zh-Hans") ? i18n::tr("set.lang_zh", "简体中文") : (cur_lang == "en-US" ? "English" : i18n::tr("set.lang_auto", "跟随系统 / Auto"));
             auto* lang_row = new MediaCell(
                 ui::Icon::Subtitles,
-                i18n::tr("settings.language", "界面语言 / Language") + "：" + display_lang,
+                i18n::tr("settings.language", "界面语言 / Language"),
                 i18n::tr("settings.language_desc", "选择应用程序显示语言"));
+            lang_row->setValue(display_lang);
+            lang_row->setChevron(true);
             lang_row->registerClickAction([this, lang_row](brls::View*) {
                 showLanguageDialog(lang_row);
                 return true;
@@ -3286,9 +3305,9 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
         if (optional_scrapers.empty()) {
             auto* row = new MediaCell(
                 ui::Icon::Search,
-                i18n::tr("settings.scraper_optional_unconfigured", "刮削器（可选）：未配置"),
-                i18n::tr("settings.scraper_optional_desc",
-                         "按文件名浏览与播放不受影响；需要海报、简介与评分时可在插件管理安装刮削插件"));
+                i18n::tr("settings.scraper_title", "刮削器"),
+                i18n::tr("settings.scraper_optional_desc_short", "安装刮削插件后可显示海报、简介与评分"));
+            row->setValue(i18n::tr("settings.scraper_not_configured", "未配置"));
             row->setChevron(true);
             row->registerClickAction([](brls::View*) {
                 brls::Application::pushActivity(new PluginManagerActivity());
@@ -3298,14 +3317,12 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             brls::Logger::info("设置页：刮削器（可选）未配置，显示可选入口");
         } else {
             const std::string cur = ScraperDefaults::getDefaultSource();
-            std::string label = i18n::tr("settings.scraper_default", "默认刮削源") + "：";
-            label += cur.empty()
-                ? i18n::tr("settings.scraper_default_auto", "自动（第一个已装）")
-                : std::filesystem::path(cur).stem().string();
             auto* row = new MediaCell(
-                ui::Icon::Search, label,
-                i18n::tr("settings.scraper_default_desc",
-                         i18n::tr("set.scraper_default_desc", "目录级设为「跟随默认」时使用；可在文件夹选项里按目录覆盖")));
+                ui::Icon::Search, i18n::tr("settings.scraper_default", "默认刮削源"),
+                i18n::tr("settings.scraper_default_desc_short", "文件夹未单独指定时使用"));
+            row->setValue(cur.empty()
+                ? i18n::tr("settings.scraper_default_auto", "自动（第一个已装）")
+                : std::filesystem::path(cur).stem().string());
             row->setChevron(true);
             row->registerClickAction([this](brls::View*) {
                 showDefaultScraperDialog();
@@ -3708,7 +3725,7 @@ void FileBrowserActivity::showThemeDialog(MediaCell* theme_row) {
                 if (t.id == tid) { tname = t.name; break; }
             }
             if (theme_row) {
-                theme_row->setTitle(i18n::tr("settings.theme", "主题风格") + "：" + tname);
+                theme_row->setValue(tname);
             }
             refresh();
             brls::Application::notify(i18n::tr("settings.theme_changed", "已切换为：") + tname);
@@ -3746,9 +3763,11 @@ void FileBrowserActivity::showFpsLimitDialog(MediaCell* fps_row) {
         [fps_row](const std::string& id) {
             int fps = std::stoi(id);
             DisplayMode::setTargetFps(fps, true);
-            std::string label = DisplayMode::getFpsLimitLabel(fps);
+            std::string label = (fps <= 0)
+                ? i18n::tr("settings.fps_auto", "自动（跟随屏幕）")
+                : std::to_string(fps) + " FPS";
             if (fps_row) {
-                fps_row->setTitle(i18n::tr("settings.fps_limit", "帧率上限") + "：" + label);
+                fps_row->setValue(label);
             }
             brls::Application::notify(i18n::tr("settings.fps_limit", "帧率上限") + "：" + label);
         }
@@ -3783,7 +3802,7 @@ void FileBrowserActivity::showKeymapDialog(MediaCell* keymap_row) {
             Keymap::setStyle(s);
             Keymap::reloadKeymapFont();
             if (keymap_row) {
-                keymap_row->setTitle(i18n::tr("settings.keymap_icon", "手柄按键提示图标") + "：" + Keymap::styleToString(s));
+                keymap_row->setValue(Keymap::styleToString(s));
             }
             brls::Application::notify(Keymap::styleToShortString(s));
         }
@@ -4662,11 +4681,9 @@ void FileBrowserActivity::showDefaultScraperDialog() {
 void FileBrowserActivity::refreshDefaultScraperRow() {
     if (!default_scraper_row_) return;
     const std::string cur = ScraperDefaults::getDefaultSource();
-    std::string label = i18n::tr("settings.scraper_default", "默认刮削源") + "：";
-    label += cur.empty()
+    default_scraper_row_->setValue(cur.empty()
         ? i18n::tr("settings.scraper_default_auto", "自动（第一个已装）")
-        : std::filesystem::path(cur).stem().string();
-    default_scraper_row_->setTitle(label);
+        : std::filesystem::path(cur).stem().string());
 }
 
 } // namespace muvik

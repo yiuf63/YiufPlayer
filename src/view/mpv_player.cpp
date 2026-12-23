@@ -3006,7 +3006,7 @@ void MPVPlayerView::updateFormatBadges() {
 
     // 6. 硬解加速
     if (hwdec_active_) {
-        format_badges_.push_back({"HW ACCEL", true});
+        format_badges_.push_back({i18n::tr("player.hw_decoded", "硬解"), true});
     } else {
         format_badges_.push_back({"SW", false});
     }

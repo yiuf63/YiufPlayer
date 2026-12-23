@@ -100,8 +100,10 @@ class KeyboardKey : public Box
         width="auto"
         height="auto"
         axis="column"
-        justifyContent="flexStart"
+        justifyContent="center"
         alignItems="center"
+        paddingTop="24"
+        paddingBottom="24"
         focusable="false"
         hideHighlight="true"
         backgroundColor="@theme/brls/backdrop">
@@ -109,7 +111,7 @@ class KeyboardKey : public Box
         <brls:Box
             id="brls/dialog/applet"
             width="720"
-            cornerRadius="8"
+            cornerRadius="18"
             alignItems="center"
             axis="column"
             backgroundColor="@theme/brls/dialog/background">

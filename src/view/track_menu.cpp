@@ -279,6 +279,8 @@ void TrackSelectionDialog::showAudioDialog(
     list->setPaddingBottom(8.0f);
 
     brls::Dialog* dialog = new brls::Dialog(container);
+    // 短列表不需要 720 逻辑宽的大面板；收成 600 宽让两条轨道更紧凑。
+    dialog->getAppletFrame()->setWidth(600.0f);
     container->addView(makeDialogHeader(
         dialog, i18n::tr("player.audio_track", "音轨") + " · " +
                     std::to_string(audio_tracks.size()) + " " +

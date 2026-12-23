@@ -299,9 +299,9 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             const float sw = ui::textWidth(vg, ui::font::body(), secondary) + 40.0f;
             const float sx = left + pw + 12.0f;
             ui::fillRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
-                              ui::rgba(ui::hex(0x0B0E13), 0.55f));
+                              ui::rgba(ui::hex(0x0B0E13), 0.48f));
             ui::strokeRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
-                                ui::rgba(pal.text, 0.42f), 1.2f);
+                                ui::rgba(ui::hex(0xFFFFFF), 0.55f), 1.4f);
             ui::text(vg, sx + sw * 0.5f, btnY + btnH * 0.5f, ui::font::body(),
                      ui::hex(0xFFFFFF), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
         }

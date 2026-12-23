@@ -110,7 +110,7 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     // 叠印之后必须压一层底部渐变，否则浅色画面上文字读不出来 ——
     // 这与续播区遇到的是同一类问题。
     {
-        const float scrim_h = ch * 0.52f;
+        const float scrim_h = ch * 0.48f;
         NVGpaint g = nvgLinearGradient(vg, 0, cy + ch - scrim_h, 0, cy + ch,
                                        nvgRGBAf(0, 0, 0, 0.0f),
                                        nvgRGBAf(0, 0, 0, 0.88f));
@@ -137,8 +137,9 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     const float sub_y = cy + ch - 16.0f;
     const float title_y = sub_y - 22.0f;
 
+    // 叠印在图片上的副标题固定浅色，不随浅色主题反转成深字。
     ui::textClipped(vg, tx, sub_y, ui::font::caption(),
-                    ui::rgba(pal.textDim, 0.95f),
+                    ui::rgba(ui::hex(0xE6ECF2), 0.92f),
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, sub, maxW);
 
     ui::textClipped(vg, tx, title_y, ui::font::title(),

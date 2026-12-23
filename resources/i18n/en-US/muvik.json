@@ -309,7 +309,16 @@
     "subtitle_color": "Subtitle color",
     "subtitle_border": "Outline",
     "subtitle_shadow": "Shadow",
-    "subtitle_style_desc": "Used as the default subtitle style in the player"
+    "subtitle_style_desc": "Used as the default subtitle style in the player",
+    "fps_limit_desc_short": "Follow display refresh rate or set a custom cap",
+    "swap_ab_desc_short": "Switch / Xbox button layout, applies instantly",
+    "layout_switch_short": "Switch layout",
+    "layout_xbox_short": "Xbox layout",
+    "keymap_icon_desc_short": "Xbox / PS / Switch prompt style",
+    "scraper_title": "Scraper",
+    "scraper_not_configured": "Not configured",
+    "scraper_optional_desc_short": "Install a scraper plugin for posters, overviews and ratings",
+    "scraper_default_desc_short": "Used when a folder follows the default"
   },
   "about": {
     "title": "About Yiuf Player",
@@ -466,7 +475,8 @@
     "episode_next": "Next episode",
     "switch_audio": "Switch audio track or mute",
     "aspect_ratio_desc_short": "Cycle aspect ratio",
-    "touch_lock_desc": "Prevent accidental touches; double-tap to unlock"
+    "touch_lock_desc": "Prevent accidental touches; double-tap to unlock",
+    "hw_decoded": "HW Decode"
   },
   "plugins": {
     "title": "Plugins",

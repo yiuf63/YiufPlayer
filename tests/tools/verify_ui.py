@@ -4442,14 +4442,17 @@ def check_softkeyboard_focus(tmpdir, media):
         v = v / 255.0
         return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
 
-    # (case, theme, mode, expected focused label, hover pos or None)
+    # (case, theme, mode, expected focused label, hover mode)
+    # hover 目标根据前一个 dark_pad 的真实焦点矩形推算（g 右侧相邻的 h），
+    # 这样键盘面板垂直居中后不需要硬编码坐标。
     cases = [
         ("dark_pad", "dark", 0, "g", None),
         ("light_pad", "light", 0, "g", None),
         ("dark_caps", "dark", 1, "G", None),
         ("light_symbols", "light", 2, "5", None),
-        ("dark_hover", "dark", 0, "h", "612,242"),
+        ("dark_hover", "dark", 0, "h", "auto"),
     ]
+    g_rect = None
     for name, theme, mode, expect, hover in cases:
         cfg = Path(tmpdir) / f"cfg_kbfocus_{name}"
         cfg.mkdir(parents=True, exist_ok=True)
@@ -4462,8 +4465,10 @@ def check_softkeyboard_focus(tmpdir, media):
             "MUVIK_WINDOW": "1280x720",
             "MUVIK_FRAMEGRAB_AT_MS": "2500",
         }
-        if hover:
-            env["MUVIK_MOUSE_POS"] = hover
+        if hover == "auto" and g_rect:
+            gx, gy, gw, gh = g_rect
+            # g 键右侧相邻键 h：键间距 4，中心为 g.x + g.w + 4 + g.w/2
+            env["MUVIK_MOUSE_POS"] = f"{int(gx + gw + 4 + gw / 2)},{int(gy + gh / 2)}"
             env["MUVIK_MOUSE_POS_DELAY"] = "1300"
         rc, log, files = grab(tmpdir, f"kbfocus_{name}", env)
         hits = _re.findall(
@@ -4476,6 +4481,8 @@ def check_softkeyboard_focus(tmpdir, media):
             continue
         lab, fx, fy, fw, fh = hits[-1]
         fx, fy, fw, fh = int(fx), int(fy), int(fw), int(fh)
+        if name == "dark_pad":
+            g_rect = (fx, fy, fw, fh)
         record("软键盘焦点", f"{name}：焦点键字符正确（{expect}）",
                lab == expect, f"实际焦点键 {lab}")
         if not files:
@@ -5053,11 +5060,12 @@ def check_keyboard(tmpdir, media):
     #（9935 vs 9295）—— 因为底层媒体库页本身有大量亮文字，
     # 键盘弹出反而把它们压暗了。判据跟问题方向相反。
     #
-    # 改用键盘条带（y 12%~42%，x 22%~78%）的均值：
-    #   有键盘：47.2（成片的按键底色 + 白字）
-    #   无键盘：21.5（只有背景与列表）
-    # 相差一倍以上，阈值取 32。
-    mid = g[int(h * 0.12):int(h * 0.42), int(w * 0.22):int(w * 0.78)]
+    # 改用键盘条带（y 30%~70%，x 22%~78%）的均值：
+    # 面板垂直居中后（圆角 18、上下 24 安全距），按键区落在屏幕中段：
+    #   有键盘：成片的按键底色 + 白字（均值明显抬高）
+    #   无键盘：遮罩压暗后的背景与列表
+    # 仍取中段阈值 32，避免把顶部导航/底部提示算进来。
+    mid = g[int(h * 0.30):int(h * 0.70), int(w * 0.22):int(w * 0.78)]
     mid_mean = float(mid.mean())
     record("软键盘", "键盘面板已渲染", mid_mean > 32,
            f"键盘条带均值 {mid_mean:.1f}（有键盘约 47 / 无键盘约 21）")
