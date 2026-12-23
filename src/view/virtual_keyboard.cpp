@@ -110,12 +110,13 @@ void openForText(std::function<void(std::string)> f, const std::string& headerTe
 }
 
 void VirtualKeyboard::show(const std::string& header, const std::string& initial,
-                           std::function<void(std::string, bool)> onDone, int maxLength) {
+                           std::function<void(std::string, bool)> onDone, int maxLength,
+                           const std::string& hint) {
     if (maxLength <= 0) maxLength = 128;
 
     auto* dialog = new brls::EditTextDialog();
     dialog->setHeaderText(header);
-    dialog->setHintText(std::string());   // 不显示额外提示，标题已说明用途
+    dialog->setHintText(hint);   // 空串时回退到框架默认提示「请输入...」
     dialog->setText(trimToCp(initial, maxLength));
 
     struct State {

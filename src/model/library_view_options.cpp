@@ -11,6 +11,7 @@
 #include "utils/atomic_file.hpp"
 #include "utils/i18n.hpp"
 #include "utils/playback_history.hpp"
+#include "utils/pinyin.hpp"
 
 namespace muvik {
 
@@ -228,9 +229,11 @@ std::vector<MediaItem> LibraryViewOptions::apply(std::vector<MediaItem> items,
             //
             // 两处都命中同一条路径，返回结果按 path 去重的事由调用方保证
             // （这里只做过滤，不产生重复项）。
-            if (lowerAscii(it.name).find(q) != std::string::npos) return false;
+            // 匹配文件名 / 刮削标题，并支持离线拼音全拼与首字母
+            // （xingheyehang / xhyh 命中「星河夜航」）。
+            if (pinyin::matches(it.name, q)) return false;
             if (!it.display_title.empty() &&
-                lowerAscii(it.display_title).find(q) != std::string::npos) return false;
+                pinyin::matches(it.display_title, q)) return false;
             return true;
         }), items.end());
 

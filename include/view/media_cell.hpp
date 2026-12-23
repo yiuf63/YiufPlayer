@@ -113,7 +113,7 @@ private:
 // 分组标题：小号大写感 + 大留白，负责把列表切成「段落」。
 class SectionHeader : public brls::Box {
 public:
-    static constexpr float HEIGHT = 46.0f;
+    static constexpr float HEIGHT = 40.0f;
     explicit SectionHeader(std::string title);
     void setTitle(std::string title) { title_ = std::move(title); }
     void draw(NVGcontext* vg, float x, float y, float width, float height,

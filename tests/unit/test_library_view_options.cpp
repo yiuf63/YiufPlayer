@@ -11,6 +11,7 @@
 
 #include "model/library_view_options.hpp"
 #include "model/media_item.hpp"
+#include "utils/pinyin.hpp"
 #include "utils/playback_history.hpp"
 #include "test_framework.hpp"
 
@@ -75,6 +76,32 @@ int main() {
         auto& opt = LibraryViewOptions::get();
         CHECK_EQ(opt.apply({it}, "matrix").size(), (size_t)1, "小写命中大写文件名");
         CHECK_EQ(opt.apply({it}, "黑客").size(), (size_t)1, "中文子串命中");
+    }
+
+    TEST_BEGIN("搜索：离线拼音全拼与首字母命中中文标题");
+    {
+        auto xinghe = makeVideo("xhyh.mp4", "/fixture/xhyh.mp4", "星河夜航");
+        auto lanse  = makeVideo("lshs.mp4", "/fixture/lshs.mp4", "蓝色回声");
+        auto& opt = LibraryViewOptions::get();
+
+        CHECK_EQ(opt.apply({xinghe, lanse}, "xingheyehang").size(), (size_t)1,
+                 "全拼 xingheyehang 命中星河夜航");
+        CHECK_EQ(opt.apply({xinghe, lanse}, "xhyh").size(), (size_t)1,
+                 "首字母 xhyh 命中星河夜航");
+        CHECK_EQ(opt.apply({xinghe, lanse}, "lansehuisheng").size(), (size_t)1,
+                 "全拼 lansehuisheng 命中蓝色回声");
+        CHECK_EQ(opt.apply({xinghe, lanse}, "lshs").size(), (size_t)1,
+                 "首字母 lshs 命中蓝色回声");
+        CHECK_EQ(opt.apply({xinghe, lanse}, "Xing He Ye Hang").size(), (size_t)1,
+                 "带空格大小写全拼也能命中");
+        auto hit = opt.apply({xinghe, lanse}, "xhyh");
+        if (!hit.empty()) CHECK_EQ(hit[0].path, xinghe.path, "命中的是星河夜航");
+        CHECK_EQ(opt.apply({xinghe, lanse}, "zzzz").size(), (size_t)0,
+                 "无关拼音不命中");
+        CHECK_EQ(pinyin::fullPinyin("星河夜航"), std::string("xingheyehang"),
+                 "fullPinyin 生成完整无声调拼音");
+        CHECK_EQ(pinyin::pinyinInitials("星河夜航"), std::string("xhyh"),
+                 "pinyinInitials 生成首字母");
     }
 
     // ── 2. 名称排序按显示名 ─────────────────────────────────────────

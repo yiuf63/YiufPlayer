@@ -125,15 +125,31 @@ class KeyboardKey : public Box
                 marginBottom="16"
                 textColor="@theme/brls/text"/>
 
-            <brls:Label
-                id="brls/dialog/label"
-                grow="1"
+            <brls:Box
+                id="brls/dialog/input"
                 width="680"
-                cursor="-1"
-                minHeight="32"
-                margin="14"
-                autoAnimate="false"
-                verticalAlign="top"/>
+                height="64"
+                axis="row"
+                alignItems="center"
+                cornerRadius="10"
+                borderThickness="1"
+                borderColor="@theme/brls/header/border"
+                backgroundColor="@theme/brls/sidebar/background"
+                marginTop="4"
+                marginBottom="4"
+                paddingLeft="18"
+                paddingRight="18">
+
+                <brls:Label
+                    id="brls/dialog/label"
+                    grow="1"
+                    width="auto"
+                    height="auto"
+                    cursor="-1"
+                    minHeight="32"
+                    autoAnimate="false"
+                    verticalAlign="center"/>
+            </brls:Box>
 
             <brls:Label
                 id="brls/dialog/count"

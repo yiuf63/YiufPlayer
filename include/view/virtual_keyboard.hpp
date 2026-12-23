@@ -48,7 +48,8 @@ public:
     // 弹出手柄文本输入。完成时回调 (text, confirmed)；confirmed=false 表示取消。
     static void show(const std::string& header, const std::string& initial,
                      std::function<void(std::string, bool)> onDone,
-                     int maxLength = 128);
+                     int maxLength = 128,
+                     const std::string& hint = std::string());
 };
 
 } // namespace muvik::view

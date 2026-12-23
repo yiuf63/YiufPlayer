@@ -187,7 +187,8 @@
     "reset_filter": "重置筛选",
     "scanning_progress": "正在扫描媒体库…",
     "cancel_scan": "取消扫描",
-    "scan_cancelled": "已取消扫描"
+    "scan_cancelled": "已取消扫描",
+    "search_hint_pinyin": "片名 / 文件名 / 拼音或首字母"
   },
   "files": {
     "title": "文件",

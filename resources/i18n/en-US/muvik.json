@@ -187,7 +187,8 @@
     "reset_filter": "Reset filters",
     "scanning_progress": "Scanning library…",
     "cancel_scan": "Cancel scan",
-    "scan_cancelled": "Scan cancelled"
+    "scan_cancelled": "Scan cancelled",
+    "search_hint_pinyin": "Title / filename / pinyin or initials"
   },
   "files": {
     "title": "Files",

@@ -1540,7 +1540,8 @@ void FileBrowserActivity::promptSearch() {
             refreshToolbar();
             renderLibraryContent();
         },
-        64);
+        64,
+        i18n::tr("library.search_hint_pinyin", "片名 / 文件名 / 拼音或首字母"));
 }
 
 void FileBrowserActivity::openViewSheet() {
@@ -2323,7 +2324,7 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         auto* head = new brls::Box();
         head->setAxis(brls::Axis::ROW);
         head->setWidthPercentage(100.0f);
-        head->setHeight(56.0f);
+        head->setHeight(48.0f);
         head->setAlignItems(brls::AlignItems::CENTER);
         head->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
         head->setMarginTop(6.0f);

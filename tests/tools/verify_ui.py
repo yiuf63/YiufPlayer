@@ -3884,8 +3884,10 @@ def check_search(tmpdir, media):
     a = grab("蓝调时刻", "title")
     b = grab("cam_0042", "filename")
     c = grab("根本不存在", "none")
+    p1 = grab("ldsk", "pinyin_initials")
+    p2 = grab("landiaoshike", "pinyin_full")
 
-    if a is None or b is None or c is None:
+    if a is None or b is None or c is None or p1 is None or p2 is None:
         record("search", "抓帧", False, "无法比较")
         return
 
@@ -3907,6 +3909,15 @@ def check_search(tmpdir, media):
     # 0.9 远小于「搜标题 vs 搜不到」的 7.0，仍能区分真失败。
     record("search", "两种搜法返回同一批结果", d_ab < 0.9, f"差异 {d_ab:.3f}")
     record("search", "结果与空结果明显不同", d_ac > 2.0, f"{d_ac:.2f}")
+
+    # 中文标题的离线拼音/首字母搜索：手柄软键盘只能打 ASCII，
+    # 输入 ldsk / landiaoshike 必须命中「蓝调时刻」，不能要求外接键盘。
+    d_pi = float(np.abs(a.astype(int) - p1.astype(int)).mean())
+    d_pf = float(np.abs(a.astype(int) - p2.astype(int)).mean())
+    record("search", "拼音首字母 ldsk 命中中文标题", d_pi < 0.9,
+           f"与标题直搜差异 {d_pi:.3f}")
+    record("search", "拼音全拼 landiaoshike 命中中文标题", d_pf < 0.9,
+           f"与标题直搜差异 {d_pf:.3f}")
 
 
 def check_lang_switch(tmpdir, media):

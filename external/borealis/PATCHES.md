@@ -749,3 +749,8 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 ## 28. 通知胶囊左侧图标避让与右侧安全边距
 
 `Notification` 左侧状态点固定在 x+16、半径 3.5，但 `Notification` 的 padding 之前四边相同（约 12px），文字从 x+12 起排，压住了状态点；`NotificationManager` 的 `translationX = ORIGINAL_WINDOW_WIDTH - width` 也让胶囊贴住屏幕右缘。现在把左内边距额外加 24px 让文字避开状态点，并把整体左移 28px 留出右侧安全边距（见 `library/lib/core/notification_manager.cpp`）。
+
+
+## 29. 软键盘输入框圆角容器与 hint 透传
+
+`EditTextDialog` 的输入 Label 原来直接铺在面板上，没有边界；搜索等场景也无法把「拼音/首字母」提示传进去。现在 XML 增加 `brls/dialog/input`（680×64、圆角 10、主题表面底色 + 1px 边框、左右 18 内边距）包裹 Label；`VirtualKeyboard::show` 新增可选 hint 参数并转给 `setHintText`（空串仍回退框架默认「请输入...」）。见 `library/lib/views/edit_text_dialog.cpp` 与 `src/view/virtual_keyboard.cpp`。

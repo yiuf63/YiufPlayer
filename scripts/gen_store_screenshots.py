@@ -124,19 +124,19 @@ def main():
     meta_rows = [
         _meta_row(tmp / "星河夜航" / "星河夜航.S01E01.mp4",
                   "星河夜航 第01集", "一座浮空城的守夜人，在每一集里拆解一个未解之谜。",
-                  "2024-03-08", "剧情,科幻", "8.6", "42"),
+                  "2024-03-08", "剧情,科幻", "8.6", "5"),
         _meta_row(tmp / "星河夜航" / "星河夜航.S01E02.mp4",
                   "星河夜航 第02集", "一座浮空城的守夜人，在每一集里拆解一个未解之谜。",
-                  "2024-03-08", "剧情,科幻", "8.6", "42"),
+                  "2024-03-08", "剧情,科幻", "8.6", "5"),
         _meta_row(tmp / "星河夜航" / "星河夜航.S01E03.mp4",
                   "星河夜航 第03集", "一座浮空城的守夜人，在每一集里拆解一个未解之谜。",
-                  "2024-03-08", "剧情,科幻", "8.6", "42"),
+                  "2024-03-08", "剧情,科幻", "8.6", "5"),
         _meta_row(tmp / "Demos" / "雨夜电车.mp4",
                   "雨夜电车", "末班电车上，两个陌生人交换了彼此的秘密。",
-                  "2023-11-02", "剧情", "8.2", "96"),
+                  "2023-11-02", "剧情", "8.2", "5"),
         _meta_row(tmp / "Demos" / "蓝色回声.mp4",
                   "蓝色回声", "一支独立乐队在旧码头录制最后一张专辑。",
-                  "2022-06-15", "音乐,纪录", "7.8", "88"),
+                  "2022-06-15", "音乐,纪录", "7.8", "5"),
     ]
     (cfg / "metadata.dat").write_text(
         "# Yiuf Player metadata v1 (fields separated by 0x1f)\n" +
@@ -225,8 +225,11 @@ def main():
         import time as _t
         now = int(_t.time())
         for i, m in enumerate(mp4s[:6]):
-            # position > 15 才会显示「上次看到」，所以给 180 秒
-            lines.append(f"{m}|{180 * (i + 1)}|1440|{now - i * 3600}|1|1|0")
+            # 演示素材统一为 5 分钟；position 取 90/130 秒（>15 才显示
+            # 「上次看到」/续播），与 OSD 实际时长一致，避免首页 24:00
+            # 而 OSD 00:10 的假矛盾。
+            pos = 90 + i * 40
+            lines.append(f"{m}|{pos}|300|{now - i * 3600}|1|1|0")
         (cfg / "history.dat").write_text("\n".join(lines) + "\n",
                                          encoding="utf-8")
 
@@ -419,10 +422,10 @@ def make_sample_media(d):
 
     # 主素材：雨夜电车（冷青 + 雨丝 + 暗角 + 微粒）
     mp4 = d / "雨夜电车.mp4"
-    render("雨夜电车.mp4", 1280, 720, 12,
+    render("雨夜电车.mp4", 1280, 720, 300,
            ("gradients=size=1280x720:rate=24"
             ":c0=0x08131f:c1=0x2f6f8e:c2=0x143d52:c3=0x050a10"
-            ":n=5:speed=0.006:duration=12"),
+            ":n=5:speed=0.006:duration=300"),
            ("noise=alls=7:allf=t+u,vignette=PI/5,"
             "eq=contrast=1.08:saturation=1.08"), 11)
     (d / "雨夜电车.srt").write_text(
@@ -440,10 +443,10 @@ def make_sample_media(d):
         encoding="utf-8")
 
     # 第二素材：蓝色回声（暖棕 + 胶片颗粒，音乐纪录片感）
-    render("蓝色回声.mp4", 1280, 720, 10,
+    render("蓝色回声.mp4", 1280, 720, 300,
            ("gradients=size=1280x720:rate=24"
             ":c0=0x1c120b:c1=0xa8683f:c2=0x3b2416:c3=0x0d0703"
-            ":n=5:speed=0.004:duration=10"),
+            ":n=5:speed=0.004:duration=300"),
            ("noise=alls=8:allf=t+u,vignette=PI/4.5,"
             "eq=contrast=1.1:saturation=1.05"), 23)
 
@@ -461,7 +464,7 @@ def make_sample_media(d):
             ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
              "-i", (f"gradients=size=960x540:rate=24"
                     f":c0=0x090f18:c1=0x3a728f:c2=0x163c50:c3=0x050a10"
-                    f":n=5:seed={seed and int(seed,16)}:speed=0.0{i + 4}:duration=8"),
+                    f":n=5:seed={seed and int(seed,16)}:speed=0.0{i + 4}:duration=300"),
              "-vf", vf,
              "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
              str(out)],
