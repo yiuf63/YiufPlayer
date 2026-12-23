@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <memory>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -14,6 +15,7 @@
 #include <utility>
 #include <mutex>
 #include <atomic>
+#include <memory>
 
 namespace muvik {
 
@@ -82,6 +84,10 @@ public:
     // ---- 扫描 ----
     // 是否正在扫描
     bool isScanning() const { return scanning_.load(); }
+    // 请求取消正在进行的扫描（线程安全；scanFolder 每层目录检查一次）
+    void requestCancel() {
+        if (cancel_flag_) cancel_flag_->store(true);
+    }
     // 扫描进度回调：已处理目录数 / 当前正在处理路径
     using ProgressCallback = std::function<void(int folders_done, int folders_total, const std::string& current)>;
     // 同步重建整个库（内部按增量规则判断是否需要重扫单文件）
@@ -112,6 +118,9 @@ private:
     // 缓存签名：path -> (size, mtime) 用于增量判定
     std::unordered_map<std::string, std::pair<int64_t, int64_t>> signatures_;
     std::atomic<bool> scanning_{false};
+    // 取消标志：rebuild() 开始时重置为 false；requestCancel() 置 true。
+    // shared_ptr 让后台线程与 UI 线程安全共享（线程可能在取消后仍短暂运行）。
+    std::shared_ptr<std::atomic<bool>> cancel_flag_ = std::make_shared<std::atomic<bool>>(false);
 };
 
 } // namespace muvik

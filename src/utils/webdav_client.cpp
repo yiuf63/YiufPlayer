@@ -1,6 +1,9 @@
 #include <set>
 #include <string>
 #include <vector>
+#if !defined(ANDROID)
+#include <tinyxml2.h>
+#endif
 #include "utils/webdav_client.hpp"
 #include "utils/url_redact.hpp"
 #include "utils/crypto_utils.hpp"
@@ -33,6 +36,8 @@ public:
 #include <algorithm>
 #include <sstream>
 #include <iomanip>
+#include <functional>
+#include <strings.h>
 
 namespace muvik {
 
@@ -47,60 +52,219 @@ size_t curlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp)
     return total;
 }
 
-// 大小写不敏感的子串查找
-[[maybe_unused]] const char* findCi(const char* haystack, const char* needle) {
-    if (!haystack || !needle) return nullptr;
-    size_t nlen = strlen(needle);
-    for (const char* p = haystack; *p; ++p) {
-        if (strncasecmp(p, needle, nlen) == 0) return p;
+// XML 解析改为 tinyxml2（仓库已随 borealis 构建它，见
+// external/borealis/library/CMakeLists.txt）。
+//
+// 原实现是手写字符串扫描，有几个真实问题（第 104 轮审阅指出）：
+//   1. 不处理 XML 实体，`&amp;` 会原样进入文件名 / 路径；
+//   2. 只认固定的几种命名空间写法（`d:` / `D:` / 无前缀），
+//      换成别的任意前缀（`lp1:`）就漏条目；
+//   3. `resp_end += 13` 硬编码 `</d:response>` 长度，遇到
+//      `</response>`（12 字符）会越过缓冲区并让最后的条目被截断；
+//   4. 非 `<response>` 结构或畸形 XML 只会静默吐出空列表。
+//
+// 现在用 DOM 解析；名字按 local name（忽略命名空间前缀）匹配，
+// 文本由 tinyxml2 自动解码实体。
+
+const tinyxml2::XMLElement* firstChildWithName(
+        const tinyxml2::XMLElement* parent, const char* name) {
+    if (!parent) return nullptr;
+    for (const tinyxml2::XMLElement* e = parent->FirstChildElement();
+         e; e = e->NextSiblingElement()) {
+        const char* n = e->Name();
+        if (!n) continue;
+        const char* colon = strchr(n, ':');
+        const char* local = colon ? colon + 1 : n;
+        if (strcasecmp(local, name) == 0) return e;
     }
     return nullptr;
 }
 
-const char* findCiRange(const char* begin, const char* end, const char* needle) {
-    if (!begin || !end || !needle || begin >= end) return nullptr;
-    size_t nlen = strlen(needle);
-    for (const char* p = begin; p + nlen <= end; ++p) {
-        if (strncasecmp(p, needle, nlen) == 0) return p;
+// 在整棵子树中查找第一个 local name 匹配的元素（用于 resourcetype 下的 collection）
+const tinyxml2::XMLElement* findDescendantWithName(
+        const tinyxml2::XMLElement* parent, const char* name) {
+    if (!parent) return nullptr;
+    for (const tinyxml2::XMLElement* e = parent->FirstChildElement();
+         e; e = e->NextSiblingElement()) {
+        const char* n = e->Name();
+        if (n) {
+            const char* colon = strchr(n, ':');
+            const char* local = colon ? colon + 1 : n;
+            if (strcasecmp(local, name) == 0) return e;
+        }
+        const tinyxml2::XMLElement* deep = findDescendantWithName(e, name);
+        if (deep) return deep;
     }
     return nullptr;
 }
 
-// 提取标签内的内容，例如 <d:href>...</d:href>
-std::string extractTagContent(const char* start, const char* end, const std::string& tagName) {
-    std::string openTag = "<" + tagName;
-    const char* p = findCiRange(start, end, openTag.c_str());
-    if (!p) {
-        // 尝试无命名空间查找
-        size_t colon = tagName.find(':');
-        if (colon != std::string::npos) {
-            std::string bareTag = "<" + tagName.substr(colon + 1);
-            p = findCiRange(start, end, bareTag.c_str());
-        }
+std::string childText(const tinyxml2::XMLElement* parent, const char* name) {
+    const tinyxml2::XMLElement* e = firstChildWithName(parent, name);
+    if (!e) return "";
+    const char* t = e->GetText();
+    return t ? std::string(t) : "";
+}
+
+bool hasCollectionType(const tinyxml2::XMLElement* response) {
+    const tinyxml2::XMLElement* rtype = firstChildWithName(response, "resourcetype");
+    if (!rtype) {
+        // 有些服务器把 resourcetype 放在 propstat 里，firstChildWithName
+        // 只在直接子元素找；退化到全子树搜索。
+        rtype = findDescendantWithName(response, "resourcetype");
     }
-    if (!p) return "";
-
-    // 寻找 '>'
-    p = static_cast<const char*>(memchr(p, '>', end - p));
-    if (!p) return "";
-    p++; // 跳过 '>'
-
-    // 寻找闭合标签
-    std::string closeTag = "</" + tagName;
-    const char* c = findCiRange(p, end, closeTag.c_str());
-    if (!c) {
-        size_t colon = tagName.find(':');
-        if (colon != std::string::npos) {
-            std::string bareClose = "</" + tagName.substr(colon + 1);
-            c = findCiRange(p, end, bareClose.c_str());
-        }
-    }
-    if (!c) return "";
-
-    return std::string(p, c - p);
+    if (!rtype) return false;
+    return firstChildWithName(rtype, "collection") != nullptr;
 }
 
 } // namespace
+
+// 解析 PROPFIND 的 multistatus XML。
+//
+// 抽成独立函数（header 声明）是为了让单元测试能直接喂 fixture，
+// 不必真起一个 WebDAV 服务器。
+bool WebDAVClient::parsePropfindXml(const std::string& xml,
+                                    const std::string& request_subpath,
+                                    std::vector<MediaItem>& out_items,
+                                    std::string& err_msg) {
+    out_items.clear();
+    if (xml.empty()) {
+        err_msg = "服务器返回了空的目录列表";
+        return false;
+    }
+
+    tinyxml2::XMLDocument doc;
+    const tinyxml2::XMLError perr = doc.Parse(xml.c_str(), xml.size());
+    if (perr != tinyxml2::XML_SUCCESS) {
+        err_msg = std::string("无法解析 WebDAV 响应（XML 格式错误）：") +
+                  (doc.ErrorStr() ? doc.ErrorStr() : "unknown");
+        return false;
+    }
+    const tinyxml2::XMLElement* root = doc.RootElement();
+    if (!root) {
+        err_msg = "无法解析 WebDAV 响应（缺少根元素）";
+        return false;
+    }
+
+    // 当前请求自身的规范路径，用于跳过自身项
+    std::string self_norm = urlDecode(request_subpath.empty() ? "/" : request_subpath);
+    while (self_norm.size() > 1 && self_norm.back() == '/') self_norm.pop_back();
+
+    // 收集所有 <response> 元素（local name 匹配，兼容任意命名空间前缀）
+    std::vector<const tinyxml2::XMLElement*> responses;
+    std::function<void(const tinyxml2::XMLElement*)> collect =
+        [&](const tinyxml2::XMLElement* parent) {
+        for (const tinyxml2::XMLElement* e = parent->FirstChildElement();
+             e; e = e->NextSiblingElement()) {
+            const char* n = e->Name();
+            if (n) {
+                const char* colon = strchr(n, ':');
+                const char* local = colon ? colon + 1 : n;
+                if (strcasecmp(local, "response") == 0) {
+                    responses.push_back(e);
+                    continue;
+                }
+            }
+            collect(e);
+        }
+    };
+    collect(root);
+
+    for (const tinyxml2::XMLElement* resp : responses) {
+        // 提取 href（可能在顶层 response 下，也可能在 propstat 里）
+        const tinyxml2::XMLElement* href_el = firstChildWithName(resp, "href");
+        std::string raw_href;
+        if (href_el && href_el->GetText()) {
+            raw_href = href_el->GetText();
+        } else {
+            const tinyxml2::XMLElement* deep = findDescendantWithName(resp, "href");
+            if (deep && deep->GetText()) raw_href = deep->GetText();
+        }
+        if (raw_href.empty()) continue;
+
+        // href 可能是完整 URL（http://host/dav/a%20b/）或绝对路径。
+        // 只取路径部分，避免把协议/主机混进比较与条目路径。
+        std::string href_path = raw_href;
+        const size_t scheme = href_path.find("://");
+        if (scheme != std::string::npos) {
+            const size_t slash = href_path.find('/', scheme + 3);
+            href_path = (slash == std::string::npos) ? "/" : href_path.substr(slash);
+        }
+        std::string href = urlDecode(href_path);
+        while (href.size() > 1 && href.back() == '/') href.pop_back();
+
+        const bool is_dir = hasCollectionType(resp);
+
+        // 取 displayname（或 propstat 里的）；没有就从 href 取最后一段
+        std::string name = childText(resp, "displayname");
+        if (name.empty()) {
+            const tinyxml2::XMLElement* dn = findDescendantWithName(resp, "displayname");
+            if (dn && dn->GetText()) name = dn->GetText();
+        }
+        if (name.empty()) {
+            const size_t last_slash = href.find_last_of('/');
+            if (last_slash != std::string::npos && last_slash + 1 < href.size()) {
+                name = href.substr(last_slash + 1);
+            } else {
+                name = href;
+            }
+        }
+        name = urlDecode(name);
+
+        // 跳过自身项：href 与请求路径相等，或（服务器不返回规范化路径时）
+        // 目录名等于当前目录最后一段且是目录。
+        if (href == self_norm) continue;
+        if (!self_norm.empty()) {
+            const size_t slash = self_norm.find_last_of('/');
+            const std::string self_last = (slash != std::string::npos) ? self_norm.substr(slash + 1) : self_norm;
+            if (!self_last.empty() && name == self_last && is_dir) continue;
+        }
+
+        // 文件大小（0 或空都为 -1，与旧行为一致）
+        std::string len_str = childText(resp, "getcontentlength");
+        if (len_str.empty()) {
+            const tinyxml2::XMLElement* len_el = findDescendantWithName(resp, "getcontentlength");
+            if (len_el && len_el->GetText()) len_str = len_el->GetText();
+        }
+        int64_t file_size = -1;
+        if (!len_str.empty()) {
+            try { file_size = std::stoll(len_str); } catch (...) {}
+        }
+
+        // 过滤非媒体文件
+        if (!is_dir && !isMediaExtension(name)) continue;
+
+        MediaItem item;
+        item.name = name;
+        item.size = file_size;
+        item.duration = -1;
+
+        if (is_dir) {
+            item.type = MediaType::Directory;
+            item.path = raw_href;
+        } else {
+            static const std::vector<std::string> audio_exts = {
+                ".flac", ".wav", ".ape", ".aiff", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wma"
+            };
+            std::string lower = name;
+            std::transform(lower.begin(), lower.end(), lower.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            bool is_audio = false;
+            for (const auto& ae : audio_exts) {
+                if (lower.size() >= ae.size() &&
+                    lower.compare(lower.size() - ae.size(), ae.size(), ae) == 0) {
+                    is_audio = true;
+                    break;
+                }
+            }
+            item.type = is_audio ? MediaType::Audio : MediaType::Video;
+            item.path = raw_href;
+        }
+
+        out_items.push_back(std::move(item));
+    }
+
+    return true;
+}
 
 std::string WebDAVClient::urlDecode(const std::string& in) {
     std::string out;
@@ -178,7 +342,8 @@ bool WebDAVClient::isMediaExtension(const std::string& filename) {
         ".opus", ".wma", ".mka", ".ac3", ".dts", ".iso"
     };
     std::string lower = filename;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
     for (const auto& ext : exts) {
         if (lower.size() >= ext.size() &&
@@ -340,112 +505,9 @@ bool WebDAVClient::listDirectory(const NetworkSource& source,
         return false;
     }
 
-    // 解析 WebDAV XML 响应中的 <D:response>
-    const char* cursor = read_buffer.c_str();
-    const char* end = cursor + read_buffer.size();
-
-    // 确定当前请求自身的规范路径，用于跳过自身项
-    std::string self_norm = urlDecode(sub.empty() ? "/" : sub);
-    while (self_norm.size() > 1 && self_norm.back() == '/') self_norm.pop_back();
-
-    while (cursor < end) {
-        const char* resp_start = findCiRange(cursor, end, "<d:response");
-        if (!resp_start) {
-            resp_start = findCiRange(cursor, end, "<response");
-        }
-        if (!resp_start) break;
-
-        const char* resp_end = findCiRange(resp_start, end, "</d:response>");
-        if (!resp_end) {
-            resp_end = findCiRange(resp_start, end, "</response>");
-        }
-        if (!resp_end) break;
-        resp_end += 13; // 跳过闭合标签
-
-        // 提取 href
-        std::string raw_href = extractTagContent(resp_start, resp_end, "d:href");
-        if (raw_href.empty()) raw_href = extractTagContent(resp_start, resp_end, "href");
-
-        std::string href = urlDecode(raw_href);
-        while (href.size() > 1 && href.back() == '/') href.pop_back();
-
-        // 判断是否为目录（<d:collection/> 或 <collection/>）
-        bool is_dir = (findCiRange(resp_start, resp_end, "<d:collection") != nullptr) ||
-                      (findCiRange(resp_start, resp_end, "<collection") != nullptr);
-
-        // 提取显示名
-        std::string name = extractTagContent(resp_start, resp_end, "d:displayname");
-        if (name.empty()) name = extractTagContent(resp_start, resp_end, "displayname");
-        if (name.empty()) {
-            size_t last_slash = href.find_last_of('/');
-            if (last_slash != std::string::npos && last_slash + 1 < href.size()) {
-                name = href.substr(last_slash + 1);
-            } else {
-                name = href;
-            }
-        }
-        name = urlDecode(name);
-
-        // 跳过自身项
-        if (href == self_norm || (href.size() >= self_norm.size() &&
-            href.compare(href.size() - self_norm.size(), self_norm.size(), self_norm) == 0 &&
-            name.empty())) {
-            cursor = resp_end;
-            continue;
-        }
-        // 如果名字是当前目录的最后一段，且与自身匹配，也跳过
-        if (!self_norm.empty()) {
-            size_t slash = self_norm.find_last_of('/');
-            std::string self_last = (slash != std::string::npos) ? self_norm.substr(slash + 1) : self_norm;
-            if (!self_last.empty() && name == self_last && is_dir) {
-                cursor = resp_end;
-                continue;
-            }
-        }
-
-        // 提取文件大小
-        std::string len_str = extractTagContent(resp_start, resp_end, "d:getcontentlength");
-        if (len_str.empty()) len_str = extractTagContent(resp_start, resp_end, "getcontentlength");
-        int64_t file_size = -1;
-        if (!len_str.empty()) {
-            try { file_size = std::stoll(len_str); } catch (...) {}
-        }
-
-        // 过滤非媒体文件
-        if (!is_dir && !isMediaExtension(name)) {
-            cursor = resp_end;
-            continue;
-        }
-
-        MediaItem item;
-        item.name = name;
-        item.size = file_size;
-        item.duration = -1;
-
-        if (is_dir) {
-            item.type = MediaType::Directory;
-            item.path = raw_href; // 记录原始 href 或规范路径
-        } else {
-            // 根据后缀判断是视频还是音频
-            static const std::vector<std::string> audio_exts = {
-                ".flac", ".wav", ".ape", ".aiff", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wma"
-            };
-            std::string lower = name;
-            std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-            bool is_audio = false;
-            for (const auto& ae : audio_exts) {
-                if (lower.size() >= ae.size() &&
-                    lower.compare(lower.size() - ae.size(), ae.size(), ae) == 0) {
-                    is_audio = true;
-                    break;
-                }
-            }
-            item.type = is_audio ? MediaType::Audio : MediaType::Video;
-            item.path = raw_href;
-        }
-
-        out_items.push_back(std::move(item));
-        cursor = resp_end;
+    // 解析 WebDAV XML 响应（tinyxml2；兼容命名空间前缀、XML 实体与畸形输入）
+    if (!parsePropfindXml(read_buffer, sub, out_items, err_msg)) {
+        return false;
     }
 
     return true;
@@ -517,6 +579,14 @@ bool WebDAVClient::listDirectory(const NetworkSource&, const std::string&,
 }
 
 bool WebDAVClient::testConnection(const NetworkSource&, std::string& err_msg) {
+    err_msg = "当前平台（Android）暂不支持网络存储：未链接 libcurl";
+    return false;
+}
+
+bool WebDAVClient::parsePropfindXml(const std::string&, const std::string&,
+                                    std::vector<MediaItem>& out_items,
+                                    std::string& err_msg) {
+    out_items.clear();
     err_msg = "当前平台（Android）暂不支持网络存储：未链接 libcurl";
     return false;
 }

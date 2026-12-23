@@ -11,6 +11,7 @@
 #include <vector>
 #include "model/media_library.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/atomic_file.hpp"
 #include "utils/scanner.hpp"
 #include <filesystem>
 #include <fstream>
@@ -23,6 +24,32 @@
 namespace fs = std::filesystem;
 
 namespace muvik {
+
+namespace {
+
+// 判断 child 是否位于 parent 目录之下（按路径组件，而非字符串前缀）。
+// 旧实现 `item.path.rfind(path, 0) == 0` 在删除 `/a/b` 时会误删
+// `/a/bc/...`（第 104 轮审阅指出）。
+bool isPathInside(const std::string& child, const std::string& parent) {
+    if (child.empty() || parent.empty()) return false;
+    std::error_code ec;
+    fs::path c = fs::weakly_canonical(fs::path(child), ec);
+    if (ec || c.empty()) return false;
+    ec.clear();
+    fs::path p = fs::weakly_canonical(fs::path(parent), ec);
+    if (ec || p.empty()) return false;
+    ec.clear();
+    fs::path rel = fs::relative(c, p, ec);
+    if (ec || rel.empty()) return false;
+    for (const auto& part : rel) {
+        if (part == ".." || part == ".") return false;
+    }
+    return c != p;
+}
+
+} // namespace
+
+
 
 namespace {
 
@@ -161,7 +188,7 @@ bool MediaLibrary::removeFolder(const std::string& path) {
     std::vector<MediaItem> kept;
     kept.reserve(items_.size());
     for (auto& item : items_) {
-        if (item.path.rfind(path, 0) != 0) {
+        if (!isPathInside(item.path, path)) {
             kept.push_back(std::move(item));
         } else {
             signatures_.erase(item.path);
@@ -315,12 +342,21 @@ void MediaLibrary::scanFolder(const MediaLibraryFolder& folder,
         if (it_ec) return;
         fs::directory_iterator end;
         while (!it_ec && it != end) {
+            if (cancel_flag_ && cancel_flag_->load()) return;
             try {
                 const auto& entry = *it;
                 const std::string name = entry.path().filename().string();
                 if (!name.empty() && name[0] == '.') {
                     it.increment(it_ec);
                     continue; // 跳过隐藏文件
+                }
+
+                // **默认不跟随符号链接**：软链可能指向媒体库之外的目录，
+                // 或形成环让扫描永远走不完。symlink_status 判断的是条目本身。
+                std::error_code sym_ec;
+                if (entry.is_symlink(sym_ec)) {
+                    it.increment(it_ec);
+                    continue;
                 }
 
                 std::error_code entry_ec;
@@ -399,6 +435,8 @@ void MediaLibrary::rebuild(const ProgressCallback& on_progress) {
         return; // 已有扫描在进行
     }
 
+    if (cancel_flag_) cancel_flag_->store(false);
+
     struct ScanGuard {
         std::atomic<bool>& flag;
         ~ScanGuard() { flag.store(false); }
@@ -413,17 +451,23 @@ void MediaLibrary::rebuild(const ProgressCallback& on_progress) {
     std::vector<MediaItem> collected;
     const int total = static_cast<int>(folders_snapshot.size());
     int done = 0;
+    bool cancelled = false;
     try {
         for (const auto& folder : folders_snapshot) {
+            if (cancel_flag_ && cancel_flag_->load()) {
+                cancelled = true;
+                break;
+            }
             scanFolder(folder, collected, on_progress, done, total);
             ++done;
         }
+        if (cancel_flag_ && cancel_flag_->load()) cancelled = true;
 
         // 按名称排序，媒体库展示更稳定
         std::sort(collected.begin(), collected.end(),
             [](const MediaItem& a, const MediaItem& b) { return a.name < b.name; });
 
-        {
+        if (!cancelled) {
             std::lock_guard<std::mutex> lock(mutex_);
 
             // 保留「首次入库时间」：重建是整体替换 items_，如果不搬过来，
@@ -446,6 +490,9 @@ void MediaLibrary::rebuild(const ProgressCallback& on_progress) {
             }
 
             items_ = std::move(collected);
+        }
+        if (cancelled && on_progress) {
+            try { on_progress(done, total, ""); } catch (...) {}
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[media] scan rebuild exception: %s\n", e.what());
@@ -572,34 +619,45 @@ void MediaLibrary::load() {
 void MediaLibrary::save() const {
     AppPaths::ensureDir(AppPaths::configDir());
 
-    // 1) 文件夹配置
+    // **先在锁内拍快照，再在锁外写盘**（第 104 轮审阅指出）。
+    // 旧实现在持有 mutex_ 时写 libraries.dat 与 library_cache.dat：
+    // 媒体条目多时写盘耗时明显，会阻塞后台扫描与 UI 的读取（getItems
+    // 也要同一把锁）。配置是值拷贝，快照成本远小于磁盘 I/O。
+    std::vector<MediaLibraryFolder> folders_snapshot;
+    std::vector<MediaItem> items_snapshot;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        std::ofstream out(librariesFilePath(), std::ios::trunc);
-        if (out.is_open()) {
-            out << "# Yiuf Player media libraries v1\n";
-            out << "# path|display_name|recursive|added_at|scraper_binding\n";
-            for (const auto& f : folders_) {
-                writePipeLine(out, {f.path, f.display_name,
-                                    f.recursive ? "1" : "0",
-                                    std::to_string(f.added_at),
-                                    f.scraper_binding_raw});
-            }
-        }
+        folders_snapshot = folders_;
+        items_snapshot = items_;
+    }
 
-        // 2) 媒体缓存
-        std::ofstream cache(cacheFilePath(), std::ios::trunc);
-        if (cache.is_open()) {
-            cache << "# Yiuf Player library cache v3\n";
-            cache << "# path|name|type|size|ext|mtime|first_indexed\n";
-            for (const auto& item : items_) {
-                const char* t = item.is_video() ? "v" : (item.is_audio() ? "a" : "u");
-                writePipeLine(cache, {item.path, item.name, t,
-                                      std::to_string(item.size), item.extension,
-                                      std::to_string(item.modified),
-                                      std::to_string(item.first_indexed)});
-            }
+    // 1) 文件夹配置（原子写入）
+    {
+        std::ostringstream out;
+        out << "# Yiuf Player media libraries v1\n";
+        out << "# path|display_name|recursive|added_at|scraper_binding\n";
+        for (const auto& f : folders_snapshot) {
+            writePipeLine(out, {f.path, f.display_name,
+                                f.recursive ? "1" : "0",
+                                std::to_string(f.added_at),
+                                f.scraper_binding_raw});
         }
+        atomicWriteFile(librariesFilePath(), out.str());
+    }
+
+    // 2) 媒体缓存（原子写入）
+    {
+        std::ostringstream cache;
+        cache << "# Yiuf Player library cache v3\n";
+        cache << "# path|name|type|size|ext|mtime|first_indexed\n";
+        for (const auto& item : items_snapshot) {
+            const char* t = item.is_video() ? "v" : (item.is_audio() ? "a" : "u");
+            writePipeLine(cache, {item.path, item.name, t,
+                                  std::to_string(item.size), item.extension,
+                                  std::to_string(item.modified),
+                                  std::to_string(item.first_indexed)});
+        }
+        atomicWriteFile(cacheFilePath(), cache.str());
     }
 }
 

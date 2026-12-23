@@ -54,29 +54,146 @@ if (ANDROID)
     set(MPV_LIBRARIES mpv)
     message(STATUS "libmpv（Android 预编译）：${ANDROID_MPV_LIBS}")
 else ()
-    pkg_check_modules(MPV REQUIRED mpv)
+    # 允许显式指定 libmpv，绕过损坏的 mpv.pc（例如 Homebrew 的 mpv.pc
+    # 声明 Requires.private: libarchive，而 libarchive 的 .pc 没装）。
+    set(MPV_INCLUDE_DIR "" CACHE PATH "libmpv 头文件目录（含 mpv/client.h）")
+    set(MPV_LIBRARY "" CACHE FILEPATH "libmpv 动态库路径（libmpv.so / libmpv.dylib）")
+    set(MPV_PKG_CONFIG_QUIET FALSE)
 
-    # pkg-config 的 mpv.pc 里 Requires.private 可能引用没装的包
-    # （实测 GitHub macOS runner：`brew install mpv` 后
-    #  `Package 'libarchive', required by 'mpv', not found`）。
-    #
-    # 这种情况下 pkg-config 仍能报出 mpv 的 Cflags，但 MPV_INCLUDE_DIRS
-    # 可能只包含依赖列表的一部分或为空，于是编译期报
-    #   fatal error: 'mpv/client.h' file not found
-    # 而配置阶段是成功的 —— 错误推迟到编译期才暴露。
-    #
-    # 兜底：直接用 MPV_INCLUDEDIR（pkg-config 单独给出的 --variable），
-    # 它一定是 mpv 自己的头文件目录。
-    if ("${MPV_INCLUDE_DIRS}" STREQUAL "")
-        if (DEFINED MPV_INCLUDEDIR AND NOT "${MPV_INCLUDEDIR}" STREQUAL "")
-            set(MPV_INCLUDE_DIRS "${MPV_INCLUDEDIR}")
-            message(STATUS "MPV_INCLUDE_DIRS 为空，回退到 MPV_INCLUDEDIR: ${MPV_INCLUDEDIR}")
+    if (NOT MPV_INCLUDE_DIR STREQUAL "" AND NOT MPV_LIBRARY STREQUAL "")
+        if (NOT EXISTS "${MPV_INCLUDE_DIR}/mpv/client.h")
+            message(FATAL_ERROR
+                "MPV_INCLUDE_DIR 中找不到 mpv/client.h：${MPV_INCLUDE_DIR}")
+        endif ()
+        if (NOT EXISTS "${MPV_LIBRARY}")
+            message(FATAL_ERROR "MPV_LIBRARY 指向的文件不存在：${MPV_LIBRARY}")
+        endif ()
+        set(MPV_FOUND TRUE)
+        set(MPV_INCLUDE_DIRS "${MPV_INCLUDE_DIR}")
+        set(MPV_LIBRARIES "${MPV_LIBRARY}")
+        get_filename_component(_mpv_lib_dir "${MPV_LIBRARY}" DIRECTORY)
+        set(MPV_LIBRARY_DIRS "${_mpv_lib_dir}")
+        set(MPV_VERSION "manual")
+        message(STATUS "libmpv（手动指定）：${MPV_LIBRARY}，头文件 ${MPV_INCLUDE_DIR}")
+    else ()
+        # **不能 REQUIRED**：mpv.pc 的 Requires.private 可能引用没装的包
+        # （实测 GitHub macOS runner 与本地 Homebrew：`brew install mpv` 后
+        #  `pkg-config --cflags mpv` 报
+        #  `Package 'libarchive', required by 'mpv', not found` 并返回非 0）。
+        #
+        # 即使这样，`pkg-config --variable=includedir/libdir mpv` 仍能给出
+        # 正确的目录（它不展开 Requires），且 libmpv 本身与头文件都在。
+        # REQUIRED 会让配置在兜底代码之前直接终止 —— 曾经的兜底因此是死代码。
+        pkg_check_modules(MPV QUIET mpv)
+
+        if (NOT MPV_FOUND)
+            find_program(PKG_CONFIG_EXECUTABLE NAMES pkg-config pkgconf)
+            if (PKG_CONFIG_EXECUTABLE)
+                execute_process(
+                    COMMAND "${PKG_CONFIG_EXECUTABLE}" --variable=includedir mpv
+                    OUTPUT_VARIABLE _mpv_inc
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    RESULT_VARIABLE _mpv_inc_rc)
+                execute_process(
+                    COMMAND "${PKG_CONFIG_EXECUTABLE}" --variable=libdir mpv
+                    OUTPUT_VARIABLE _mpv_lib
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    RESULT_VARIABLE _mpv_lib_rc)
+                execute_process(
+                    COMMAND "${PKG_CONFIG_EXECUTABLE}" --modversion mpv
+                    OUTPUT_VARIABLE _mpv_ver
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    RESULT_VARIABLE _mpv_ver_rc)
+            endif ()
+
+            set(_mpv_hdr_candidates)
+            if (_mpv_inc_rc EQUAL 0 AND NOT "${_mpv_inc}" STREQUAL "")
+                list(APPEND _mpv_hdr_candidates "${_mpv_inc}")
+            endif ()
+            list(APPEND _mpv_hdr_candidates
+                "${MPV_ROOT}/include"
+                "/opt/homebrew/include"
+                "/usr/local/include"
+                "/usr/include")
+            foreach (_d IN LISTS _mpv_hdr_candidates)
+                if (EXISTS "${_d}/mpv/client.h")
+                    set(MPV_INCLUDE_DIRS "${_d}")
+                    break()
+                endif ()
+            endforeach ()
+
+            set(_mpv_lib_candidates)
+            if (_mpv_lib_rc EQUAL 0 AND NOT "${_mpv_lib}" STREQUAL "")
+                list(APPEND _mpv_lib_candidates "${_mpv_lib}")
+            endif ()
+            list(APPEND _mpv_lib_candidates
+                "${MPV_ROOT}/lib"
+                "/opt/homebrew/lib"
+                "/usr/local/lib"
+                "/usr/lib"
+                "/usr/lib64")
+            set(MPV_LIBRARIES "")
+            foreach (_d IN LISTS _mpv_lib_candidates)
+                foreach (_n mpv libmpv.dylib libmpv.so)
+                    if (EXISTS "${_d}/${_n}")
+                        set(MPV_LIBRARIES "${_d}/${_n}")
+                        set(MPV_LIBRARY_DIRS "${_d}")
+                        break()
+                    endif ()
+                endforeach ()
+                if (NOT "${MPV_LIBRARIES}" STREQUAL "")
+                    break()
+                endif ()
+            endforeach ()
+
+            if (NOT "${MPV_INCLUDE_DIRS}" STREQUAL "" AND
+                    NOT "${MPV_LIBRARIES}" STREQUAL "")
+                set(MPV_FOUND TRUE)
+                if (_mpv_ver_rc EQUAL 0)
+                    set(MPV_VERSION "${_mpv_ver}")
+                endif ()
+                message(STATUS
+                    "pkg-config 的 mpv 检查失败（通常是 Requires.private 缺少某包，"
+                    "例如 libarchive 的 .pc），已按头文件/库路径兜底找到 libmpv："
+                    "${MPV_LIBRARIES}")
+                message(STATUS
+                    "  如需消除该警告：安装 libarchive 的开发包，或安装后在配置时"
+                    "传入 -DMPV_INCLUDE_DIR=<dir> -DMPV_LIBRARY=<libmpv 路径>")
+            endif ()
         endif ()
     endif ()
-    if ("${MPV_INCLUDE_DIRS}" STREQUAL "")
+
+    # 最后兜底：MPV_ROOT 中直接找（即使 pkg-config 完全不可用）
+    if (NOT MPV_FOUND AND DEFINED MPV_ROOT AND NOT MPV_ROOT STREQUAL "")
+        if (EXISTS "${MPV_ROOT}/include/mpv/client.h")
+            set(MPV_INCLUDE_DIRS "${MPV_ROOT}/include")
+        endif ()
+        foreach (_n libmpv.so libmpv.dylib libmpv.so.2)
+            if (EXISTS "${MPV_ROOT}/lib/${_n}")
+                set(MPV_LIBRARIES "${MPV_ROOT}/lib/${_n}")
+                set(MPV_LIBRARY_DIRS "${MPV_ROOT}/lib")
+                break()
+            endif ()
+        endforeach ()
+        if (NOT "${MPV_INCLUDE_DIRS}" STREQUAL "" AND
+                NOT "${MPV_LIBRARIES}" STREQUAL "")
+            set(MPV_FOUND TRUE)
+        endif ()
+    endif ()
+
+    if (NOT MPV_FOUND OR "${MPV_INCLUDE_DIRS}" STREQUAL ""
+            OR "${MPV_LIBRARIES}" STREQUAL "")
         message(FATAL_ERROR
-            "找不到 libmpv 头文件目录。pkg-config 找到了 mpv 但没给出 include 路径，"
-            "通常是 mpv 的某个依赖包没装。请检查 `pkg-config --cflags mpv` 的输出。")
+            "未找到 libmpv（需要 mpv/client.h 与 libmpv 动态库）。\n"
+            "当前 pkg-config 的 mpv 检查未能给出完整结果 —— 常见原因是 "
+            "mpv.pc 的 Requires.private 引用了未安装的包（例如 libarchive）。\n"
+            "请任选其一：\n"
+            "  1) Debian/Ubuntu: sudo apt install libmpv-dev pkg-config\n"
+            "  2) Arch/SteamOS:  sudo pacman -S mpv\n"
+            "  3) macOS:         brew install mpv\n"
+            "  4) 或显式指定：   cmake -B build -DMPV_INCLUDE_DIR=<含 mpv/client.h 的目录> "
+            "-DMPV_LIBRARY=<libmpv.so 或 libmpv.dylib 的完整路径>\n"
+            "  5) 自建 libmpv： cmake -B build -DMPV_ROOT=<安装前缀>")
     endif ()
 endif ()
 

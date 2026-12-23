@@ -96,6 +96,25 @@ bool makeCustomEntryZip(const std::string& zip_path) {
     return std::system("python3 /tmp/muvik_test_zip/mk_custom.py") == 0;
 }
 
+// 生成一个含符号链接条目的恶意包：link -> /tmp/MUVIK_SYMLINK_OUTSIDE
+// （以及 link 下的 config.json）。解压后通过链接写入可逃逸插件目录。
+bool makeSymlinkZip(const std::string& zip_path) {
+    std::system("mkdir -p /tmp/muvik_test_zip");
+    std::string py =
+        "import zipfile, stat\n"
+        "z = zipfile.ZipFile('" + zip_path + "', 'w')\n"
+        "z.writestr('ok.js', 'function search(){return [];}')\n"
+        "info = zipfile.ZipInfo('link')\n"
+        "info.create_system = 3\n"
+        "# Unix 模式位：S_IFLNK | 0777\n"
+        "info.external_attr = (stat.S_IFLNK | 0o777) << 16\n"
+        "z.writestr(info, '/tmp/MUVIK_SYMLINK_OUTSIDE')\n"
+        "z.writestr('link/config.json', '{}')\n"
+        "z.close()\n";
+    std::ofstream("/tmp/muvik_test_zip/mk_symlink.py") << py;
+    return std::system("python3 /tmp/muvik_test_zip/mk_symlink.py") == 0;
+}
+
 // 生成一个带路径穿越条目的恶意包
 bool makeSlipZip(const std::string& zip_path) {
     std::string py =
@@ -147,6 +166,8 @@ int main() {
     CHECK_TRUE(makeGoodZip("/tmp/good_plugin.zip"), "构造正常插件包");
     CHECK_TRUE(makeNoLibZip("/tmp/nolib.zip"), "构造无动态库的包");
     CHECK_TRUE(makeSlipZip("/tmp/slip.zip"), "构造路径穿越的恶意包");
+    CHECK_TRUE(makeSymlinkZip("/tmp/symlink_plugin.zip"),
+               "构造含符号链接的恶意包");
     CHECK_TRUE(makeCustomEntryZip("/tmp/custom_entry_plugin.zip"),
                "构造自定义入口插件包");
 
@@ -161,6 +182,18 @@ int main() {
     CHECK_CONTAINS(slip.message, std::string("穿越"), "错误信息指明路径穿越");
     CHECK_FALSE(fs::exists("/tmp/MUVIK_PWNED.txt"),
                 "恶意文件未被写到插件目录之外");
+
+    TEST_BEGIN("安装器 / ZIP 符号链接防护");
+    {
+        auto sym = PluginInstaller::installFromZip("/tmp/symlink_plugin.zip");
+        CHECK_FALSE(sym.ok, "含符号链接条目的包被拒绝");
+        CHECK_CONTAINS(sym.message, std::string("符号链接"),
+                       "错误信息指明符号链接");
+        CHECK_FALSE(fs::exists("/tmp/MUVIK_SYMLINK_OUTSIDE"),
+                    "链接目标未被写入");
+        CHECK_FALSE(fs::exists("/tmp/muvik_test_installer/yiufplayer/plugins/symlink_plugin"),
+                    "拒绝后不遗留安装目录");
+    }
 
     TEST_BEGIN("安装器 / 内容校验");
     {
@@ -210,6 +243,26 @@ int main() {
     CHECK_FALSE(PluginInstaller::uninstall("/tmp"), "拒绝卸载 /tmp");
     CHECK_FALSE(PluginInstaller::uninstall("/etc"), "拒绝卸载 /etc");
     CHECK_FALSE(PluginInstaller::uninstall(""), "拒绝空路径");
+    {
+        // 前缀绕过回归：plugins_evil 与 plugins 共享字符串前缀但不是子目录
+        const std::string base = AppPaths::pluginsDir();
+        const std::string evil = fs::path(base).parent_path().string() + "/plugins_evil";
+        fs::create_directories(evil);
+        { std::ofstream f(evil + "/marker.txt"); f << "keep"; }
+        CHECK_FALSE(PluginInstaller::uninstall(evil),
+                    "拒绝卸载 plugins_evil（非 plugins 子目录）");
+        CHECK_TRUE(fs::exists(evil + "/marker.txt"),
+                   "plugins_evil 未被误删");
+        CHECK_FALSE(PluginInstaller::uninstall(base + "/../plugins_evil"),
+                    "拒绝卸载 plugins/../plugins_evil");
+        CHECK_FALSE(PluginInstaller::uninstall(base),
+                    "拒绝卸载插件根目录本身");
+        CHECK_FALSE(PluginInstaller::uninstall(base + "/."),
+                    "拒绝卸载插件根目录的 . 变体");
+        CHECK_TRUE(fs::exists(evil + "/marker.txt"),
+                   "越界尝试后 plugins_evil 仍存在");
+        fs::remove_all(evil);
+    }
 
     TEST_BEGIN("安装器 / 子目录插件能被扫描加载（回归）");
     // 安装器把插件解压到 plugins/<包名>/ 子目录。
@@ -256,6 +309,6 @@ int main() {
     TEST_END();
     std::system("rm -rf /tmp/muvik_test_zip /tmp/good_plugin.zip "
                 "/tmp/nolib.zip /tmp/slip.zip /tmp/custom_entry_plugin.zip "
-                "/tmp/muvik_test_installer");
+                "/tmp/symlink_plugin.zip /tmp/muvik_test_installer");
     return TEST_SUMMARY();
 }

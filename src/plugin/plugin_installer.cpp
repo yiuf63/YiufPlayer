@@ -9,6 +9,10 @@
 #include <array>
 #include <sstream>
 #include <sys/wait.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <cerrno>
 #include <cctype>
 
 namespace fs = std::filesystem;
@@ -17,31 +21,62 @@ namespace muvik {
 
 namespace {
 
-// 执行命令并收集 stdout。参数以数组传入，不经过 shell，
-// 从根本上避免文件名中的空格/引号导致的命令注入。
+// 执行命令并收集 stdout。
+//
+// 直接 fork + execvp，参数以数组传入、**不经过 shell**。原实现虽然把
+// 每个参数都单引号转义后拼成一条字符串交给 popen()，实际仍经由
+// /bin/sh 解析 —— 注释声称「不经过 shell」与事实不符，也意味着任何
+// 转义疏漏都会变成命令注入。现在完全消除 shell 这一层。
 std::string runCommand(const std::vector<std::string>& argv, int& exit_code) {
     exit_code = -1;
     if (argv.empty()) return "";
 
-    std::string cmd;
-    for (size_t i = 0; i < argv.size(); ++i) {
-        if (i) cmd += ' ';
-        // 单引号包裹，内部单引号转义为 '\''
-        cmd += "'";
-        for (char c : argv[i]) {
-            if (c == '\'') cmd += "'\\''";
-            else cmd += c;
+    int fds[2];
+    if (pipe(fds) != 0) return "";
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return "";
+    }
+    if (pid == 0) {
+        // 子进程：stdin 接 /dev/null，stdout/stderr 合并到管道
+        close(fds[0]);
+        int devnull = open("/dev/null", O_RDONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            close(devnull);
         }
-        cmd += "'";
+        dup2(fds[1], STDOUT_FILENO);
+        dup2(fds[1], STDERR_FILENO);
+        close(fds[1]);
+
+        std::vector<char*> cargv;
+        cargv.reserve(argv.size() + 1);
+        for (const auto& a : argv) cargv.push_back(const_cast<char*>(a.c_str()));
+        cargv.push_back(nullptr);
+        execvp(cargv[0], cargv.data());
+        _exit(127);
     }
 
-    FILE* pipe = popen(cmd.c_str(), "r");
-    if (!pipe) return "";
-
+    close(fds[1]);
     std::string out;
     std::array<char, 4096> buf{};
-    while (fgets(buf.data(), (int)buf.size(), pipe)) out += buf.data();
-    int status = pclose(pipe);
+    for (;;) {
+        ssize_t n = read(fds[0], buf.data(), buf.size());
+        if (n > 0) {
+            out.append(buf.data(), static_cast<size_t>(n));
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            break;
+        }
+    }
+    close(fds[0]);
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     return out;
 }
@@ -74,10 +109,31 @@ struct UnzipTool {
     std::string extract_cmd;// 解压到目录
 };
 
-bool toolExists(const std::string& probe) {
-    int rc = -1;
-    runCommand({"/bin/sh", "-c", probe + " >/dev/null 2>&1"}, rc);
-    return rc == 0;
+// 在 PATH 中查找可执行文件，不启动 shell。
+bool toolExists(const std::string& tool) {
+    if (tool.empty()) return false;
+    if (tool.find('/') != std::string::npos) {
+        return access(tool.c_str(), X_OK) == 0;
+    }
+    const char* path_env = std::getenv("PATH");
+    if (!path_env) return false;
+    std::string paths(path_env);
+    size_t start = 0;
+    while (start <= paths.size()) {
+        size_t end = paths.find(':', start);
+        std::string dir = (end == std::string::npos)
+            ? paths.substr(start) : paths.substr(start, end - start);
+        if (dir.empty()) dir = ".";
+        std::string full = dir + "/" + tool;
+        struct stat st{};
+        if (stat(full.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+            access(full.c_str(), X_OK) == 0) {
+            return true;
+        }
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    return false;
 }
 
 std::string g_unzip_tool;   // 缓存：探测一次就够
@@ -85,7 +141,7 @@ std::string g_unzip_tool;   // 缓存：探测一次就够
 bool resolveUnzip(std::string& err) {
     if (!g_unzip_tool.empty()) return true;
     for (const char* cand : {"unzip", "busybox", "bsdtar", "7z"}) {
-        if (toolExists(std::string("command -v ") + cand)) {
+        if (toolExists(cand)) {
             g_unzip_tool = cand;
             return true;
         }
@@ -100,16 +156,25 @@ bool resolveUnzip(std::string& err) {
 bool PluginInstaller::validateZipEntries(const std::string& zip_path, std::string& err) {
     if (!resolveUnzip(err)) return false;
     int rc = -1;
-    // 不同实现的列举参数不同
+    // 不同实现的列举参数不同。
+    //
+    // **必须检查文件类型**：`unzip -Z1` / `bsdtar -tf` 只给名字，ZIP 里的
+    // 符号链接条目（Unix 模式位 S_IFLNK）会以普通文件身份解出来变成
+    // 链接，随后条目 `link/config.json` 就能借它把内容写到插件目录之外
+    // （第 104 轮审阅指出）。改用带权限位的详细列表并检查每一行首字符，
+    // 同时拒绝硬链接 / 设备等非常规条目。
     std::string listing;
     if (g_unzip_tool == "unzip") {
-        listing = runCommand({g_unzip_tool, "-Z1", zip_path}, rc);
+        // `-Z -l` 每行形如 `lrwxrwxrwx  2.0 unx       10 b- ... link`
+        // 行首是 Unix 权限字符串；? 表示 MS-DOS 属性（普通文件/目录）。
+        listing = runCommand({g_unzip_tool, "-Z", "-l", zip_path}, rc);
     } else if (g_unzip_tool == "busybox") {
         listing = runCommand({g_unzip_tool, "unzip", "-l", zip_path}, rc);
     } else if (g_unzip_tool == "bsdtar") {
-        listing = runCommand({g_unzip_tool, "-tf", zip_path}, rc);
+        // `-tvf` 每行形如 `lrwxrwxrwx  0 ... link -> ../../outside`
+        listing = runCommand({g_unzip_tool, "-tvf", zip_path}, rc);
     } else {
-        listing = runCommand({g_unzip_tool, "l", "-ba", zip_path}, rc);
+        listing = runCommand({g_unzip_tool, "l", "-slt", zip_path}, rc);
     }
     if (rc != 0) {
         err = "无法读取压缩包内容（文件损坏或不是有效 ZIP）";
@@ -117,19 +182,113 @@ bool PluginInstaller::validateZipEntries(const std::string& zip_path, std::strin
     }
 
     std::istringstream iss(listing);
-    std::string entry;
+    std::string line;
     bool has_library = false;
-    while (std::getline(iss, entry)) {
-        if (!entry.empty() && entry.back() == '\r') entry.pop_back();
+    bool parsed_any = false;
+    while (std::getline(iss, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+
+        std::string entry;
+        char type = '?';
+        if (g_unzip_tool == "unzip" || g_unzip_tool == "bsdtar") {
+            // 行首权限串：首字符 l=符号链接 d=目录 -=普通文件 ?=DOS 属性
+            // 跳过文件头/统计行（它们首字符不是这些）。
+            if (line.size() < 10) continue;
+            const char c0 = line[0];
+            if (c0 != 'l' && c0 != 'd' && c0 != '-' && c0 != '?' &&
+                c0 != 'h' && c0 != 'b' && c0 != 'c' && c0 != 'p') {
+                continue;
+            }
+            // 找到这一行的路径列：unzip 的详细列表把权限串后的列对齐，
+            // 文件名字段位于最后一个（或由 bsdtar 的 ` name -> target`）。
+            type = c0;
+            if (g_unzip_tool == "unzip") {
+                // unzip -Z -l：`... stor 26-Dec-23 13:26 name`
+                // 从行首跳过 8 个空白分隔字段，剩余部分即文件名。
+                std::istringstream ls(line);
+                std::string tok;
+                int skipped = 0;
+                std::streampos name_pos = 0;
+                while (skipped < 8 && ls >> tok) {
+                    name_pos = ls.tellg();
+                    if (name_pos < 0) break;
+                    ++skipped;
+                }
+                if (skipped >= 8) {
+                    std::string rest;
+                    std::getline(ls, rest);
+                    while (!rest.empty() && rest.front() == ' ') rest.erase(rest.begin());
+                    entry = rest;
+                }
+                if (entry.empty()) continue;
+            } else {
+                // bsdtar -tvf：`lrwxrwxrwx  0 0 0 0 Jan 1 00:00 name -> target`
+                // 找到 ` -> ` 之前的部分，再从开头跳过 8 个字段。
+                std::string name_part = line;
+                const size_t arrow = name_part.find(" -> ");
+                if (type == 'l') {
+                    // 符号链接本身：无论指向哪里都拒绝
+                    const std::string target = (arrow == std::string::npos)
+                        ? std::string() : name_part.substr(arrow + 4);
+                    const std::string link_name = (arrow == std::string::npos)
+                        ? name_part : name_part.substr(0, arrow);
+                    err = "压缩包内含有符号链接条目，已拒绝安装："
+                          + link_name.substr(0, link_name.size() > 120 ? 120 : link_name.size())
+                          + " -> " + target;
+                    return false;
+                }
+                if (arrow != std::string::npos) name_part = name_part.substr(0, arrow);
+                // 权限串 1 + 链接数/属主/属组/大小/月份/日期/时间 = 8 列之后
+                std::istringstream ls(name_part);
+                std::string tok;
+                for (int i = 0; i < 8; ++i) {
+                    if (!(ls >> tok)) break;
+                }
+                std::string rest;
+                std::getline(ls, rest);
+                while (!rest.empty() && rest.front() == ' ') rest.erase(rest.begin());
+                entry = rest;
+            }
+            if (type == 'l' || type == 'h') {
+                err = "压缩包内含有符号链接或硬链接条目，已拒绝安装：" + entry;
+                return false;
+            }
+            if (type == 'b' || type == 'c' || type == 'p') {
+                err = "压缩包内含有非常规文件条目，已拒绝安装：" + entry;
+                return false;
+            }
+            // 目录条目也走下面的路径检查
+            if (type == 'd' && !entry.empty() && entry.back() != '/') entry += '/';
+        } else {
+            // 7z -slt 输出：`Path = ...` / `Attributes = l...`
+            if (line.rfind("Path = ", 0) == 0) {
+                entry = line.substr(7);
+            } else if (line.rfind("Attributes = ", 0) == 0) {
+                const std::string attrs = line.substr(13);
+                if (!attrs.empty() && (attrs[0] == 'l' || attrs[0] == 'L')) {
+                    err = "压缩包内含有符号链接条目，已拒绝安装：" + entry;
+                    return false;
+                }
+                continue;
+            } else {
+                continue;
+            }
+        }
         if (entry.empty()) continue;
+        parsed_any = true;
 
         // Zip Slip 防护：绝对路径与上跳目录一律拒绝
-        if (!entry.empty() && entry[0] == '/') {
+        if (entry[0] == '/') {
             err = "压缩包内含有绝对路径条目，已拒绝安装：" + entry;
             return false;
         }
         if (entry.find("..") != std::string::npos) {
             err = "压缩包内含有路径穿越条目，已拒绝安装：" + entry;
+            return false;
+        }
+        if (entry.find('\\') != std::string::npos) {
+            err = "压缩包内含有可疑路径条目，已拒绝安装：" + entry;
             return false;
         }
         // 允许任何相对路径的 .js 入口（manifest.main 可指向 entry/main.js），
@@ -139,6 +298,10 @@ bool PluginInstaller::validateZipEntries(const std::string& zip_path, std::strin
             endsWith(entry, "manifest.json") || endsWith(entry, ".js")) {
             has_library = true;
         }
+    }
+    if (!parsed_any) {
+        err = "无法读取压缩包内容（文件损坏或不是有效 ZIP）";
+        return false;
     }
 
     if (!has_library) {
@@ -267,14 +430,28 @@ bool PluginInstaller::uninstall(const std::string& install_dir) {
     if (install_dir.empty()) return false;
     // 安全检查：只允许删除插件目录之下的路径
     std::string base = AppPaths::pluginsDir();
-    std::string canonical_base, canonical_target;
     std::error_code ec;
-    canonical_base = fs::weakly_canonical(base, ec).string();
-    canonical_target = fs::weakly_canonical(install_dir, ec).string();
-    if (canonical_base.empty() || canonical_target.empty()) return false;
-    if (canonical_target.rfind(canonical_base, 0) != 0) return false;
+    const fs::path canonical_base = fs::weakly_canonical(base, ec);
+    if (ec || canonical_base.empty()) return false;
+    ec.clear();
+    const fs::path canonical_target = fs::weakly_canonical(install_dir, ec);
+    if (ec || canonical_target.empty()) return false;
+
+    // **必须按路径组件判断，不能做字符串前缀比较。**
+    // 旧实现 `canonical_target.rfind(canonical_base, 0) == 0` 会把
+    // `.../plugins_evil` 当成 `.../plugins` 的子路径（第 104 轮审阅指出）。
+    // fs::relative() 会正确处理路径边界与 `..`。
+    ec.clear();
+    const fs::path rel = fs::relative(canonical_target, canonical_base, ec);
+    if (ec || rel.empty()) return false;
+    // 目标必须严格位于 base 之下（base 自身、`..` 都拒绝）
+    for (const auto& part : rel) {
+        if (part == ".." || part == ".") return false;
+    }
     if (canonical_target == canonical_base) return false;
 
+    // 目标自身若是指向 base 之外的符号链接，weakly_canonical 已解析到真实
+    // 路径，上面的组件检查会拒绝；这里再确认它不是 base 本身。
     std::error_code rc;
     fs::remove_all(canonical_target, rc);
     return !rc;

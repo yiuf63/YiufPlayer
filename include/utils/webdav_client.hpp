@@ -35,6 +35,14 @@ public:
     // 文案会随界面语言变，状态码不会。
     static bool isCredentialError(const std::string& err);
 
+    // 解析 WebDAV PROPFIND 的 multistatus XML 响应。
+    // 单独暴露便于单元测试直接喂 fixture（空格/中文/&amp;、无前缀、
+    // 空目录、畸形 XML 等）。
+    static bool parsePropfindXml(const std::string& xml,
+                                 const std::string& request_subpath,
+                                 std::vector<MediaItem>& out_items,
+                                 std::string& err_msg);
+
 private:
     static bool isMediaExtension(const std::string& filename);
 };

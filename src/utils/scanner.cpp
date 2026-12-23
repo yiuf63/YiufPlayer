@@ -57,19 +57,22 @@ MediaScanner::MediaScanner() = default;
 
 bool MediaScanner::isSupportedVideoFormat(const std::string& ext) {
     std::string lower = ext;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return SUPPORTED_VIDEO_EXTS.find(lower) != SUPPORTED_VIDEO_EXTS.end();
 }
 
 bool MediaScanner::isSupportedAudioFormat(const std::string& ext) {
     std::string lower = ext;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return SUPPORTED_AUDIO_EXTS.find(lower) != SUPPORTED_AUDIO_EXTS.end();
 }
 
 bool MediaScanner::isSupportedSubtitleFormat(const std::string& ext) {
     std::string lower = ext;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return SUPPORTED_SUBTITLE_EXTS.find(lower) != SUPPORTED_SUBTITLE_EXTS.end();
 }
 
@@ -300,7 +303,10 @@ std::vector<MediaItem> MediaScanner::listDirectory(const std::string& directory_
         std::vector<MediaItem> directories;
         std::vector<MediaItem> media_files;
 
-        fs::directory_iterator it(directory_path, fs::directory_options::skip_permission_denied, ec);
+        // 用 symlink_status 区分条目本身是否是符号链接：默认不跟随，
+        // 避免通过软链扫到媒体目录之外或绕进循环。
+        fs::directory_iterator it(directory_path,
+                                  fs::directory_options::skip_permission_denied, ec);
         fs::directory_iterator end;
         while (!ec && it != end) {
             try {
@@ -309,6 +315,12 @@ std::vector<MediaItem> MediaScanner::listDirectory(const std::string& directory_
 
                 // 过滤隐藏文件与系统临时文件
                 if (!filename.empty() && filename[0] == '.') {
+                    it.increment(ec);
+                    continue;
+                }
+
+                std::error_code sym_ec;
+                if (it->is_symlink(sym_ec)) {
                     it.increment(ec);
                     continue;
                 }
@@ -372,6 +384,12 @@ std::vector<MediaItem> MediaScanner::scanMediaRecursively(const std::string& roo
             fs::directory_iterator end;
             while (!it_ec && it != end) {
                 try {
+                    // 不跟随符号链接（默认跳过），防止目录循环与穿越媒体库范围
+                    std::error_code sym_ec;
+                    if (it->is_symlink(sym_ec)) {
+                        it.increment(it_ec);
+                        continue;
+                    }
                     std::error_code e_type;
                     if (it->is_directory(e_type)) {
                         std::string dirname = it->path().filename().string();

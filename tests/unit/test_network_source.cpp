@@ -127,6 +127,103 @@ int main() {
     CHECK_EQ(anon_url, std::string("http://192.168.1.50:8080/video.mkv"),
              "无账号时生成干净的 URL");
 
+    TEST_BEGIN("WebDAVClient / PROPFIND XML 解析");
+    {
+        // 含空格、中文、XML 实体（&amp;）、无前缀标签、空目录与自身项。
+        const std::string xml =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            "<multistatus xmlns=\"DAV:\">\n"
+            "  <response>"
+            "    <href>/dav/movies/</href>"
+            "    <propstat><prop>"
+            "      <displayname>movies</displayname>"
+            "      <resourcetype><collection/></resourcetype>"
+            "    </prop></propstat>"
+            "  </response>\n"
+            "  <response>"
+            "    <href>/dav/movies/My%20Movie%20%26%20More.mp4</href>"
+            "    <propstat><prop>"
+            "      <displayname>My Movie &amp; More.mp4</displayname>"
+            "      <resourcetype/>"
+            "      <getcontentlength>12345</getcontentlength>"
+            "    </prop></propstat>"
+            "  </response>\n"
+            "  <response>"
+            "    <href>/dav/movies/%E7%94%B5%E5%BD%B1/</href>"
+            "    <propstat><prop>"
+            "      <displayname>电影</displayname>"
+            "      <resourcetype><collection/></resourcetype>"
+            "    </prop></propstat>"
+            "  </response>\n"
+            "  <response>"
+            "    <href>/dav/movies/readme.txt</href>"
+            "    <propstat><prop>"
+            "      <displayname>readme.txt</displayname>"
+            "      <resourcetype/>"
+            "      <getcontentlength>9</getcontentlength>"
+            "    </prop></propstat>"
+            "  </response>\n"
+            "</multistatus>";
+        std::vector<MediaItem> items;
+        std::string err;
+        CHECK_TRUE(WebDAVClient::parsePropfindXml(xml, "/dav/movies/", items, err),
+                   "无命名空间前缀的 multistatus 可解析");
+        CHECK_EQ(items.size(), (size_t)2, "跳过自身与非媒体文件，剩 2 项");
+        if (items.size() >= 2) {
+            bool has_movie = false, has_dir = false;
+            for (const auto& it : items) {
+                if (it.type == MediaType::Video && it.name == "My Movie & More.mp4") {
+                    has_movie = true;
+                    CHECK_EQ(it.size, (int64_t)12345, "文件大小正确");
+                }
+                if (it.type == MediaType::Directory && it.name == "电影") has_dir = true;
+            }
+            CHECK_TRUE(has_movie, "XML 实体 &amp; 被解码为 &，空格与 %20 均还原");
+            CHECK_TRUE(has_dir, "中文 href 百分号解码正确");
+        }
+
+        // 空目录（只有自身项）
+        std::vector<MediaItem> empty_items;
+        const std::string empty_xml =
+            "<D:multistatus xmlns:D=\"DAV:\"><D:response>"
+            "<D:href>/dav/empty/</D:href><D:propstat><D:prop>"
+            "<D:resourcetype><D:collection/></D:resourcetype>"
+            "</D:prop></D:propstat></D:response></D:multistatus>";
+        CHECK_TRUE(WebDAVClient::parsePropfindXml(empty_xml, "/dav/empty/",
+                                                  empty_items, err),
+                   "空目录响应可解析");
+        CHECK_EQ(empty_items.size(), (size_t)0, "空目录不产生条目");
+
+        // 任意命名空间前缀（lp1:）与最后一项恰好收尾（无尾部字节）
+        std::vector<MediaItem> prefixed;
+        const std::string prefixed_xml =
+            "<lp1:multistatus xmlns:lp1=\"DAV:\"><lp1:response>"
+            "<lp1:href>/dav/</lp1:href><lp1:propstat><lp1:prop>"
+            "<lp1:resourcetype><lp1:collection/></lp1:resourcetype>"
+            "</lp1:prop></lp1:propstat></lp1:response>"
+            "<lp1:response><lp1:href>/dav/last.mp4</lp1:href>"
+            "<lp1:propstat><lp1:prop><lp1:displayname>last.mp4</lp1:displayname>"
+            "<lp1:resourcetype/><lp1:getcontentlength>77</lp1:getcontentlength>"
+            "</lp1:prop></lp1:propstat></lp1:response></lp1:multistatus>";
+        CHECK_TRUE(WebDAVClient::parsePropfindXml(prefixed_xml, "/dav/",
+                                                  prefixed, err),
+                   "任意命名空间前缀可解析");
+        CHECK_EQ(prefixed.size(), (size_t)1, "最后一项未被截断（旧实现会越界）");
+        if (!prefixed.empty()) {
+            CHECK_EQ(prefixed[0].name, std::string("last.mp4"), "最后一项名字正确");
+            CHECK_EQ(prefixed[0].size, (int64_t)77, "最后一项大小正确");
+        }
+
+        // 畸形 XML：给出可读错误，而不是静默返回空列表
+        std::vector<MediaItem> bad_items;
+        err.clear();
+        CHECK_FALSE(WebDAVClient::parsePropfindXml("<D:multistatus><D:response>",
+                                                   "/", bad_items, err),
+                    "畸形 XML 返回失败");
+        CHECK_CONTAINS(err, std::string("XML"), "错误信息可读并指明 XML 格式");
+        CHECK_TRUE(err.find("\n") == std::string::npos, "错误信息为单行可读文本");
+    }
+
     TEST_BEGIN("WebDAVClient / 真实测试服务（如果可用）");
     const char* dav_env = std::getenv("MUVIK_TEST_DAV");
     if (dav_env && dav_env[0]) {

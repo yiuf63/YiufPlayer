@@ -226,7 +226,102 @@ int main() {
                  "重启（重新 load）后缓存里也没有条目");
     }
 
+    TEST_BEGIN("媒体库 / 路径边界删除（/a/b 不误删 /a/bc）");
+    {
+        // 旧实现用字符串前缀 `rfind(path, 0) == 0`，删除 /a/b 时会把
+        // /a/bc 下的条目一并清掉（第 104 轮审阅指出）。
+        const std::string a = "/tmp/muvik_test_boundary";
+        fs::remove_all(a);
+        writeFile(a + "/b/movie.mp4");
+        writeFile(a + "/bc/movie.mp4");
+        auto& lb = MediaLibrary::getInstance();
+        for (const auto& f : lb.getFolders()) lb.removeFolder(f.path);
+        lb.clearCache();
+        CHECK_TRUE(lb.addFolder(a + "/b", "b"), "添加 /a/b");
+        CHECK_TRUE(lb.addFolder(a + "/bc", "bc"), "添加 /a/bc");
+        lb.rebuild();
+        CHECK_EQ(lb.getVideos().size(), (size_t)2, "两个目录各扫到 1 个视频");
+        CHECK_TRUE(lb.removeFolder(a + "/b"), "移除 /a/b");
+        auto remaining = lb.getVideos();
+        CHECK_EQ(remaining.size(), (size_t)1, "只移除 /a/b 的条目");
+        bool kept_bc = false;
+        for (const auto& v : remaining) {
+            if (v.path.find("/bc/") != std::string::npos) kept_bc = true;
+        }
+        CHECK_TRUE(kept_bc, "/a/bc 下的条目未被误删");
+        CHECK_TRUE(lb.removeFolder(a + "/bc"), "清理 /a/bc");
+        lb.clearCache();
+        lb.save();
+        fs::remove_all(a);
+    }
+
+    TEST_BEGIN("媒体库 / 扫描不跟随符号链接");
+    {
+        const std::string root2 = "/tmp/muvik_test_symlink_scan";
+        const std::string outside = "/tmp/muvik_test_symlink_outside";
+        fs::remove_all(root2);
+        fs::remove_all(outside);
+        writeFile(root2 + "/normal.mp4");
+        writeFile(outside + "/secret.mp4");
+        fs::create_directories(root2);
+        std::error_code sec;
+        fs::create_directory_symlink(outside, root2 + "/linked_dir", sec);
+        CHECK_FALSE(sec, "创建目录符号链接");
+        fs::create_symlink(outside + "/secret.mp4", root2 + "/linked.mp4", sec);
+        CHECK_FALSE(sec, "创建文件符号链接");
+
+        auto& ls = MediaLibrary::getInstance();
+        for (const auto& f : ls.getFolders()) ls.removeFolder(f.path);
+        ls.clearCache();
+        CHECK_TRUE(ls.addFolder(root2, "symlink"), "添加含符号链接的目录");
+        ls.rebuild();
+        auto items = ls.getVideos();
+        CHECK_EQ(items.size(), (size_t)1, "只扫描普通文件（符号链接被跳过）");
+        bool has_normal = false, leaked = false;
+        for (const auto& v : items) {
+            if (v.name == "normal.mp4") has_normal = true;
+            if (v.path.find("linked") != std::string::npos ||
+                v.path.find("secret") != std::string::npos) leaked = true;
+        }
+        CHECK_TRUE(has_normal, "普通文件被扫描到");
+        CHECK_FALSE(leaked, "符号链接目录与文件均未被跟随");
+        CHECK_TRUE(ls.removeFolder(root2), "清理扫描目录");
+        ls.clearCache();
+        ls.save();
+        fs::remove_all(root2);
+        fs::remove_all(outside);
+    }
+
+    TEST_BEGIN("媒体库 / 扫描可取消");
+    {
+        const std::string rc = "/tmp/muvik_test_cancel_scan";
+        fs::remove_all(rc);
+        writeFile(rc + "/one.mp4");
+        writeFile(rc + "/two.mp4");
+        auto& lc = MediaLibrary::getInstance();
+        for (const auto& f : lc.getFolders()) lc.removeFolder(f.path);
+        lc.clearCache();
+        CHECK_TRUE(lc.addFolder(rc, "cancel"), "添加目录");
+        // 先请求取消，再 rebuild：取消标志在 rebuild 开始时重置，
+        // 所以这里改为在进度回调里取消，验证扫描能在处理文件夹间停下。
+        bool started = false;
+        lc.rebuild([&](int done, int total, const std::string&) {
+            if (!started && total > 0) {
+                started = true;
+                lc.requestCancel();
+            }
+        });
+        CHECK_TRUE(started, "进度回调被调用");
+        CHECK_FALSE(lc.isScanning(), "取消后扫描标记已复位（不会卡在扫描中）");
+        lc.removeFolder(rc);
+        lc.clearCache();
+        lc.save();
+        fs::remove_all(rc);
+    }
+
     TEST_END();
-    std::system("rm -rf /tmp/muvik_test_media /tmp/muvik_test_media2");
+    std::system("rm -rf /tmp/muvik_test_media /tmp/muvik_test_media2 "
+                "/tmp/muvik_test_boundary /tmp/muvik_test_symlink_scan "
+                "/tmp/muvik_test_symlink_outside /tmp/muvik_test_cancel_scan");
     return TEST_SUMMARY();
 }
