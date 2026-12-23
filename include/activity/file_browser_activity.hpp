@@ -68,6 +68,8 @@ public:
 
     // 供自动化测试：媒体库是否停在某个文件夹里（false = 文件夹总览）
     bool libraryInFolderForTest() const { return !open_folder_.empty(); }
+    // 当前搜索框里的关键词（文本输入测试断言用）。
+    std::string searchQueryForTest() const { return library_query_; }
 
     // 供自动化测试：当前获焦视图代表的**条目身份**（媒体路径 / 目录路径）。
     // 空的表示焦点不在任何带身份的卡片上（工具行、返回行等）。

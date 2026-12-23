@@ -201,19 +201,35 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
     const NVGcolor active_bg = is_light ? pal.accent : pal.text;
     const NVGcolor active_fg = is_light ? pal.accentInk : pal.accentInk;
 
+    // 鼠标悬停高亮：标签栏不参与手柄焦点，但桌面鼠标移到标签上
+    // 应该能看到可点击反馈（浅一档胶囊底 + 文字提亮）。
+    int hover_tab = -1;
+    if (brls::Application::getInputType() == brls::InputType::MOUSE) {
+        const brls::Point mp = brls::Application::getMousePosition();
+        if (mp.x >= x && mp.x <= x + width && mp.y >= y && mp.y <= y + height) {
+            hover_tab = tabAtPoint(mp.x - x, mp.y - y, width, height);
+        }
+    }
+
     const float label_font = width < 760.0f ? ui::font::detail() : ui::font::body();
     for (size_t i = 0; i < tabs_.size(); ++i) {
         const bool is_active = (static_cast<int>(i) == active_);
+        const bool is_hover = (static_cast<int>(i) == hover_tab) && !is_active;
         const float r = TAB_H * 0.5f;
 
         if (is_active) {
             // 当前项：实心浅色胶囊 + 深色粗体字（聚焦不落在这里，不需要焦点环）
             ui::fillRoundRect(vg, cursor, tabY, widths[i], TAB_H, r, active_bg);
+        } else if (is_hover) {
+            ui::fillRoundRect(vg, cursor, tabY, widths[i], TAB_H, r,
+                              ui::rgba(pal.surfaceRaised, 0.92f));
+            ui::strokeRoundRect(vg, cursor, tabY, widths[i], TAB_H, r,
+                                ui::rgba(pal.accent, 0.45f), 1.0f);
         }
 
         const NVGcolor fg = is_active
             ? active_fg
-            : ui::rgba(pal.textDim, 0.88f);
+            : (is_hover ? pal.text : ui::rgba(pal.textDim, 0.88f));
         ui::text(vg, cursor + widths[i] * 0.5f, cy, label_font, fg,
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, tabs_[i].label,
                  is_active ? ui::Weight::Strong : ui::Weight::Regular);
@@ -244,8 +260,13 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
             ui::text(vg, bx + cw * 0.5f, cy, ui::font::caption(), key_fg,
                      NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, label, ui::Weight::Strong);
         };
-        shoulder(cursor_start - cw - 10.0f, "L1");
-        shoulder(cursor_start + total + 10.0f, "R1");
+        // 键鼠模式：肩键提示同步换成对应的键盘 Q / E，避免 PC 用户
+        // 看到无法按的 L1/R1（它们只在手柄上存在）。
+        const auto inputType = brls::Application::getInputType();
+        const bool keyMouse = inputType == brls::InputType::KEYBOARD ||
+                              inputType == brls::InputType::MOUSE;
+        shoulder(cursor_start - cw - 10.0f, keyMouse ? "Q" : "L1");
+        shoulder(cursor_start + total + 10.0f, keyMouse ? "E" : "R1");
     }
 }
 

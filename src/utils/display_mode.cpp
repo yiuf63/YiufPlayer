@@ -14,6 +14,8 @@
 #include <borealis/core/video.hpp>
 #include <borealis/core/input.hpp>
 #include <borealis/core/logger.hpp>
+#include "utils/pc_input.hpp"
+#include "view/mpv_player.hpp"
 #endif
 
 namespace muvik {
@@ -139,64 +141,134 @@ void DisplayMode::setupGlobalKeyBindings() {
     platform->getInputManager()->getKeyboardKeyStateChanged()->subscribe([](brls::KeyState state) {
         if (!state.pressed) return;
 
-        bool toggle = false;
+        // 有键盘输入即进入键鼠提示模式（键帽从手柄图标切到 Enter/Esc 等）。
+        brls::Application::reportInputSource(true);
 
-        // F11 键（掌机 / Windows / Linux 通用）
-        if (state.key == brls::BRLS_KBD_KEY_F11) {
-            toggle = true;
-        }
-        // Alt + Enter（经典多媒体全屏切换）
-        else if (state.key == brls::BRLS_KBD_KEY_ENTER && (state.mods & 0x0004)) {
-            toggle = true;
-        }
-#if defined(__APPLE__)
-        // macOS: Cmd + F (Super = 0x0008)
-        else if (state.key == brls::BRLS_KBD_KEY_F && (state.mods & 0x0008)) {
-            toggle = true;
-        }
-#endif
+        brls::Activity* top = brls::Application::getTopActivity();
+        MPVPlayerView* player = top
+            ? dynamic_cast<MPVPlayerView*>(top->getContentView())
+            : nullptr;
+        PcInputContext ctx;
+        ctx.player = (player != nullptr);
+        ctx.textInput = brls::Application::isTextInputActive();
 
-        if (toggle) {
-            toggleFullscreen(true);
-            return;
+        const PcKeyAction action = mapPcKey(state.key, state.mods, ctx);
+        if (action == PcKeyAction::None) return;
+        // 开关类动作忽略键盘自动重复（否则按住 Space 会反复播放/暂停）。
+        if (state.repeated) {
+            switch (action) {
+                case PcKeyAction::Fullscreen:
+                case PcKeyAction::Quit:
+                case PcKeyAction::PrevTab:
+                case PcKeyAction::NextTab:
+                case PcKeyAction::Activate:
+                case PcKeyAction::Back:
+                case PcKeyAction::PlayerTogglePlay:
+                case PcKeyAction::PlayerMute:
+                case PcKeyAction::PlayerSubtitle:
+                case PcKeyAction::PlayerAudio:
+                case PcKeyAction::PlayerSpeedDown:
+                case PcKeyAction::PlayerSpeedUp:
+                case PcKeyAction::PlayerSpeedCycle:
+                case PcKeyAction::PlayerAspect:
+                case PcKeyAction::PlayerLock:
+                case PcKeyAction::PlayerPlaylist:
+                case PcKeyAction::PlayerControlBar:
+                    return;
+                default:
+                    break;
+            }
         }
+        g_kbd_map_fires.fetch_add(1);
 
-        // **键盘 → 手柄按键映射。**
-        //
-        // 使用指南「键盘快捷键」表承诺了空格播放/暂停、方向键快进、
-        // 回车确定、Esc 返回 —— 但从初始提交起就**没有实现**：
-        // 全项目只有本文件订阅键盘事件，而它原来只处理全屏三连。
-        // 桌面用户按空格没反应，只会觉得软件坏了。
-        //
-        // 走 `injectButton()` 而不是直接调播放器方法：
-        // - 它会走完整的 handleAction 分发链，尊重当前焦点
-        //   （在列表页按回车是"进入"，在播放页按空格是"暂停"）
-        // - 不依赖「当前哪个 Activity 在前台」这种脆弱假设
-        switch (state.key) {
-            case brls::BRLS_KBD_KEY_SPACE:
-            case brls::BRLS_KBD_KEY_ENTER:
-                g_kbd_map_fires.fetch_add(1);
-                brls::Application::injectButton(brls::BUTTON_A);
+        switch (action) {
+            case PcKeyAction::Fullscreen:
+                toggleFullscreen(true);
                 break;
-            case brls::BRLS_KBD_KEY_ESCAPE:
-            case brls::BRLS_KBD_KEY_BACKSPACE:
-                g_kbd_map_fires.fetch_add(1);
-                brls::Application::injectButton(brls::BUTTON_B);
+            case PcKeyAction::Quit:
+                brls::Application::quit();
                 break;
-            case brls::BRLS_KBD_KEY_LEFT:
-                g_kbd_map_fires.fetch_add(1);
-                brls::Application::injectButton(brls::BUTTON_LEFT);
+            case PcKeyAction::PrevTab:
+                brls::Application::injectButton(brls::BUTTON_LB);
                 break;
-            case brls::BRLS_KBD_KEY_RIGHT:
-                g_kbd_map_fires.fetch_add(1);
-                brls::Application::injectButton(brls::BUTTON_RIGHT);
+            case PcKeyAction::NextTab:
+                brls::Application::injectButton(brls::BUTTON_RB);
                 break;
-            case brls::BRLS_KBD_KEY_UP:
-                g_kbd_map_fires.fetch_add(1);
+            case PcKeyAction::NavigateUp:
                 brls::Application::injectButton(brls::BUTTON_UP);
                 break;
-            case brls::BRLS_KBD_KEY_DOWN:
-                g_kbd_map_fires.fetch_add(1);
+            case PcKeyAction::NavigateDown:
+                brls::Application::injectButton(brls::BUTTON_DOWN);
+                break;
+            case PcKeyAction::NavigateLeft:
+                brls::Application::injectButton(brls::BUTTON_LEFT);
+                break;
+            case PcKeyAction::NavigateRight:
+                brls::Application::injectButton(brls::BUTTON_RIGHT);
+                break;
+            case PcKeyAction::Activate:
+                brls::Application::injectButton(brls::BUTTON_A);
+                break;
+            case PcKeyAction::Back:
+                brls::Application::injectButton(brls::BUTTON_B);
+                break;
+            case PcKeyAction::ButtonX:
+                brls::Application::injectButton(brls::BUTTON_X);
+                break;
+            case PcKeyAction::ButtonY:
+                brls::Application::injectButton(brls::BUTTON_Y);
+                break;
+
+            // ── 播放器快捷键 ──
+            case PcKeyAction::PlayerTogglePlay:
+                if (player) player->togglePlayPause();
+                break;
+            case PcKeyAction::PlayerSeekBack10:
+                if (player) player->seek(-10);
+                break;
+            case PcKeyAction::PlayerSeekForward10:
+                if (player) player->seek(10);
+                break;
+            case PcKeyAction::PlayerSeekBack15:
+                if (player) player->seek(-15);
+                break;
+            case PcKeyAction::PlayerSeekForward15:
+                if (player) player->seek(15);
+                break;
+            case PcKeyAction::PlayerVolumeDown:
+                if (player) player->setVolume(player->getVolume() - 5);
+                break;
+            case PcKeyAction::PlayerVolumeUp:
+                if (player) player->setVolume(player->getVolume() + 5);
+                break;
+            case PcKeyAction::PlayerMute:
+                if (player) player->toggleMute();
+                break;
+            case PcKeyAction::PlayerSubtitle:
+                brls::Application::injectButton(brls::BUTTON_Y);
+                break;
+            case PcKeyAction::PlayerAudio:
+                brls::Application::injectButton(brls::BUTTON_X);
+                break;
+            case PcKeyAction::PlayerSpeedDown:
+                if (player) player->stepPlaybackSpeed(-1);
+                break;
+            case PcKeyAction::PlayerSpeedUp:
+                if (player) player->stepPlaybackSpeed(1);
+                break;
+            case PcKeyAction::PlayerSpeedCycle:
+                brls::Application::injectButton(brls::BUTTON_RSB);
+                break;
+            case PcKeyAction::PlayerAspect:
+                brls::Application::injectButton(brls::BUTTON_LSB);
+                break;
+            case PcKeyAction::PlayerLock:
+                brls::Application::injectButton(brls::BUTTON_START);
+                break;
+            case PcKeyAction::PlayerPlaylist:
+                brls::Application::injectButton(brls::BUTTON_UP);
+                break;
+            case PcKeyAction::PlayerControlBar:
                 brls::Application::injectButton(brls::BUTTON_DOWN);
                 break;
             default:

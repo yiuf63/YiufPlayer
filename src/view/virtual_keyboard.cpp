@@ -1,33 +1,94 @@
 #include "view/virtual_keyboard.hpp"
 
+#include <borealis/core/application.hpp>
+#include <borealis/core/input.hpp>
 #include <borealis/views/edit_text_dialog.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
 
 namespace muvik::view {
 
+namespace {
+
+// ── UTF-8 与「光标 = 码点索引」的小工具 ──
+//
+// Label::setCursor / nvgTextWithCursor 用的是字形（码点）索引，
+// 而 std::string 是 UTF-8 字节串；直接拿字节下标会让中文/emoji 光标错位。
+
+size_t utf8CpLen(unsigned char c) {
+    if (c < 0x80) return 1;
+    if ((c >> 5) == 0x6) return 2;
+    if ((c >> 4) == 0xE) return 3;
+    if ((c >> 3) == 0x1E) return 4;
+    return 1;
+}
+
+int cpCount(const std::string& s) {
+    int n = 0;
+    for (size_t i = 0; i < s.size();) {
+        size_t len = utf8CpLen(static_cast<unsigned char>(s[i]));
+        if (i + len > s.size()) len = 1;
+        i += len;
+        ++n;
+    }
+    return n;
+}
+
+size_t byteOffsetForCp(const std::string& s, int cp) {
+    if (cp <= 0) return 0;
+    int n = 0;
+    for (size_t i = 0; i < s.size();) {
+        if (n >= cp) return i;
+        size_t len = utf8CpLen(static_cast<unsigned char>(s[i]));
+        if (i + len > s.size()) len = 1;
+        i += len;
+        ++n;
+    }
+    return s.size();
+}
+
+std::string trimToCp(const std::string& s, int maxCp) {
+    if (maxCp <= 0) return {};
+    return s.substr(0, byteOffsetForCp(s, maxCp));
+}
+
+void appendCodepoint(std::string& out, unsigned int cp) {
+    if (cp < 0x80) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x10000) {
+        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else if (cp < 0x110000) {
+        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+}
+
+} // namespace
+
 // 手柄文本输入。
 //
 // **这里用 borealis 自带的 EditTextDialog，不再自己画键盘。**
 //
-// 为什么改：本文件最初是自建的键盘实现（约 300 行，三页布局 + 十字键
-// 导航 + 功能行）。写完才发现 external/borealis/library/lib/views/
-// edit_text_dialog.cpp 里早有一个 446 行的完整实现，而且比自建的更全：
-//   · B 取消、X 退格、Y 空格、LB/RB 移光标、START 提交
-//   · 三种布局（字母 / 大写 / 符号）
-//   · 内置 http:// https:// .com .cn 快捷短语（输 WebDAV 地址不必逐字拼）
-//
-// 它唯一的问题是**没接线**：DesktopPlatform::getImeManager() 返回的是
-// DesktopImeManager，而后者 openForText 的实现是 std::getline(std::cin)
-// ——在 Steam 游戏模式下没终端可读，会永久阻塞。EditTextDialog 因此
-// 成了从不被调用的死代码。
-//
-// 所以正确做法不是重写一遍，而是把它接上。
-//
-// 下游为它补了一个 getText()：submitEvent 是 Event<> 不带参数，
-// 提交时拿不到用户输入。见 external/borealis/PATCHES.md。
+// 它的核心编辑事件（insertTextEvent / backspaceEvent / cursorMoveEvent /
+// clipboardEvent）在 GLFWImeManager::openInputDialog 里接线，但项目走的是
+// VirtualKeyboard（为了不触发桌面终端输入法阻塞）。此前这里只订阅了
+// submit/cancel，结果**软键盘按键点了也不会改文本**；物理键盘字符也没接。
+// 现在把完整编辑状态机与物理键盘字符事件都接到同一个对话框上：
+//   · 屏幕软键盘：鼠标/触摸点击或手柄 A 都可输入
+//   · 物理键盘：直接输入（含 Unicode codepoint）、退格、方向键、
+//     Home/End、Ctrl/Cmd+V 粘贴、Enter 提交、Esc 取消
+//   · 与手柄模式共存：不抢 B/X/Y 等手柄按键语义
 
 void openForText(std::function<void(std::string)> f, const std::string& headerText,
                  const std::string& subText, int maxStringLength,
@@ -49,25 +110,121 @@ void openForText(std::function<void(std::string)> f, const std::string& headerTe
 
 void VirtualKeyboard::show(const std::string& header, const std::string& initial,
                            std::function<void(std::string, bool)> onDone, int maxLength) {
+    if (maxLength <= 0) maxLength = 128;
+
     auto* dialog = new brls::EditTextDialog();
     dialog->setHeaderText(header);
-    if (!initial.empty()) dialog->setText(initial);
     dialog->setHintText(std::string());   // 不显示额外提示，标题已说明用途
-    (void)maxLength;                      // 长度上限由 EditTextDialog 内部管理
+    dialog->setText(trimToCp(initial, maxLength));
+
+    struct State {
+        std::string text;
+        int cursor = 0;
+        int maxLength = 128;
+        bool done = false;
+        bool charSubscribed = false;
+        brls::Event<unsigned int>::Subscription charSub {};
+    };
+    auto state = std::make_shared<State>();
+    state->text = trimToCp(initial, maxLength);
+    state->cursor = cpCount(state->text);
+    state->maxLength = maxLength;
+
+    auto alive = std::make_shared<std::atomic<bool>>(true);
 
     // 用一个共享状态保证回调只触发一次：提交与取消是两条独立的
     // 事件路径，且都会 popActivity。若都触发，业务侧会收到两次结果。
     auto fired = std::make_shared<bool>(false);
-    auto finish = [onDone, fired, dialog](bool ok) {
+
+    auto refresh = [state, dialog, alive]() {
+        if (!alive->load() || brls::Application::isViewDead(dialog)) return;
+        dialog->setText(state->text);
+        dialog->setCursor(state->cursor);
+        dialog->setCountText(std::to_string(cpCount(state->text)) + "/" +
+                             std::to_string(state->maxLength));
+    };
+
+    auto insertText = [state, dialog, alive, refresh](const std::string& raw) {
+        if (state->done || !alive->load() || brls::Application::isViewDead(dialog)) return;
+        const int room = state->maxLength - cpCount(state->text);
+        if (room <= 0 || raw.empty()) return;
+        std::string add = trimToCp(raw, room);
+        if (add.empty()) return;
+        const int addCp = cpCount(add);
+        const size_t off = byteOffsetForCp(state->text, state->cursor);
+        state->text.insert(off, add);
+        state->cursor = std::clamp(state->cursor + addCp, 0, cpCount(state->text));
+        refresh();
+    };
+
+    auto backspace = [state, dialog, alive, refresh]() {
+        if (state->done || !alive->load() || brls::Application::isViewDead(dialog)) return;
+        if (state->cursor <= 0 || state->text.empty()) return;
+        const size_t from = byteOffsetForCp(state->text, state->cursor - 1);
+        const size_t to   = byteOffsetForCp(state->text, state->cursor);
+        if (to > from) state->text.erase(from, to - from);
+        state->cursor = std::clamp(state->cursor - 1, 0, cpCount(state->text));
+        refresh();
+    };
+
+    auto moveCursor = [state, alive](int delta) {
+        if (!alive->load()) return;
+        state->cursor = std::clamp(state->cursor + delta, 0, cpCount(state->text));
+    };
+
+    auto clearAll = [state, dialog, alive, refresh]() {
+        if (state->done || !alive->load() || brls::Application::isViewDead(dialog)) return;
+        state->text.clear();
+        state->cursor = 0;
+        refresh();
+    };
+
+    auto finish = [onDone, fired, dialog, alive, state](bool ok) {
         if (*fired) return;
         *fired = true;
-        const std::string text = dialog->getText();
+        state->done = true;
+        alive->store(false);
+        if (state->charSubscribed) {
+            if (auto* platform = brls::Application::getPlatform()) {
+                if (auto* im = platform->getInputManager())
+                    im->getKeyboardCharInputEvent()->unsubscribe(state->charSub);
+            }
+            state->charSubscribed = false;
+        }
+        const std::string text = brls::Application::isViewDead(dialog)
+                                     ? state->text
+                                     : dialog->getText();
         if (onDone) onDone(text, ok);
     };
 
     dialog->getSubmitEvent()->subscribe([finish](...) { finish(true); });
     dialog->getCancelEvent()->subscribe([finish](...) { finish(false); });
+    dialog->getInsertTextEvent()->subscribe(
+        [insertText](const std::string& s) { insertText(s); });
+    dialog->getClipboardEvent()->subscribe(
+        [insertText](const std::string& s) { insertText(s); });
+    dialog->getBackspaceEvent()->subscribe(
+        [backspace]() { backspace(); });
+    dialog->getClearEvent()->subscribe(
+        [clearAll]() { clearAll(); });
+    dialog->getCursorMoveEvent()->subscribe(
+        [moveCursor](int delta) { moveCursor(delta); });
 
+    // 物理键盘字符事件（GLFW char callback 转发过来的 Unicode codepoint）。
+    if (auto* platform = brls::Application::getPlatform()) {
+        if (auto* im = platform->getInputManager()) {
+            auto* ev = im->getKeyboardCharInputEvent();
+            state->charSub = ev->subscribe([insertText, alive, dialog, state](unsigned int cp) {
+                if (!alive->load() || state->done || brls::Application::isViewDead(dialog)) return;
+                std::string s;
+                appendCodepoint(s, cp);
+                insertText(s);
+            });
+            state->charSubscribed = true;
+        }
+    }
+
+    refresh();
     dialog->open();
 }
 

@@ -6052,6 +6052,126 @@ def check_steam_paths(tmpdir, media):
            else "订阅 ID 未记录，卸载/排查时无法定位")
 
 
+def check_pc_input(tmpdir, media):
+    """桌面键盘 + 鼠标全链路（真实注入，不只看截图）。
+
+    为什么需要这一组：
+      手柄路径有 MUVIK_SMOKE 守着，但 PC 桌面键鼠此前只写了部分源码、
+      没有行为断言。这里用 MUVIK_PC_SMOKE 驱动 Application 的真实输入
+      状态机：鼠标悬停焦点 / 左键点击 / 右键返回 / 滚轮滚动 / 拖动进度条，
+      以及 Tab/Q/E/WASD/Space/M/[/]/Esc/Enter/Backspace 与物理字符输入。
+    另抓三张帧作为首页去提示、设置页可选入口、鼠标悬停高亮的可视证据。
+    """
+    section("PC 键鼠")
+    import numpy as np
+    if not media or "color" not in media:
+        record("PC 键鼠", "有测试素材", SKIP, "缺少测试媒体")
+        return
+
+    # 造一个含 9 个条目的测试媒体库（滚轮需要可滚动列表）
+    lib = Path(tmpdir) / "pc_lib"
+    lib.mkdir(parents=True, exist_ok=True)
+    for i in range(1, 10):
+        dst = lib / f"Clip{i:02d}.mp4"
+        if not dst.exists():
+            try:
+                os.link(media["color"], dst)
+            except OSError:
+                shutil.copyfile(media["color"], dst)
+
+    def make_cfg(name):
+        cfg = Path(tmpdir) / name
+        app_cfg = cfg / "yiufplayer"
+        app_cfg.mkdir(parents=True, exist_ok=True)
+        (app_cfg / "libraries.dat").write_text(
+            f"{lib}|PC测试|1|1700000000|\n", encoding="utf-8")
+        return cfg
+
+    # ① 行为冒烟：输入注入 + 状态断言
+    cfg_smoke = make_cfg("pc_smoke_cfg")
+    env = {
+        "MUVIK_PC_SMOKE": "1",
+        "MUVIK_START_TAB": "0",
+        "MUVIK_WINDOW": "1280x720",
+        "XDG_CONFIG_HOME": str(cfg_smoke),
+    }
+    rc, log = run_player(env, timeout=50)
+    seen = 0
+    for line in log.splitlines():
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        if "[smoke]" not in plain:
+            continue
+        body = plain.split("[smoke]", 1)[1].strip()
+        if not ("PASS" in body or "FAIL" in body):
+            continue
+        seen += 1
+        ok = "FAIL" not in body
+        name = body.replace("PASS", "").replace("FAIL", "").strip()
+        record("PC 键鼠", name[:48], ok, body)
+    if seen == 0:
+        record("PC 键鼠", "程序输出了键鼠冒烟结果", False,
+               "日志里没有任何 PASS/FAIL")
+    record("PC 键鼠", "键鼠冒烟整体通过（退出码 0）", rc == 0, f"rc={rc}")
+    record("PC 键鼠", "键鼠冒烟汇总全部通过",
+           "[pc-smoke] === 全部通过 ===" in log,
+           "见日志" if "[pc-smoke] === 全部通过 ===" in log else "没有汇总行")
+
+    # ② 首页：未配置刮削器不再有常驻提示
+    cfg_home = make_cfg("pc_home_cfg")
+    rc_h, log_h, files_h = grab(
+        tmpdir, "pc_home",
+        {"XDG_CONFIG_HOME": str(cfg_home),
+         "MUVIK_START_TAB": "0",
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_FRAMEGRAB_AT_MS": "3000"})
+    record("PC 键鼠", "媒体库首页不再显示刮削器常驻提示",
+           "媒体库首页：未配置刮削器，不显示常驻提示" in log_h
+           and "尚未配置刮削器" not in log_h,
+           "日志确认首页无刮削器提示" if "媒体库首页：未配置刮削器，不显示常驻提示" in log_h
+           else "没看到首页无提示日志")
+    record("PC 键鼠", "首页抓帧成功", bool(files_h), f"rc={rc_h}")
+
+    # ③ 设置页：刮削（可选）入口
+    cfg_set = make_cfg("pc_set_cfg")
+    rc_s, log_s, files_s = grab(
+        tmpdir, "pc_settings",
+        {"XDG_CONFIG_HOME": str(cfg_set),
+         "MUVIK_START_TAB": "3",
+         "MUVIK_SETTINGS_CATEGORY": "4",
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_FRAMEGRAB_AT_MS": "3000"})
+    record("PC 键鼠", "设置页网络与插件分类有刮削（可选）入口",
+           "设置页：刮削器（可选）未配置，显示可选入口" in log_s
+           and "自检：设置页打开分类 4" in log_s,
+           "日志确认可选刮削入口" if "设置页：刮削器（可选）未配置，显示可选入口" in log_s
+           else "设置页日志缺少可选刮削入口")
+    record("PC 键鼠", "设置页抓帧成功", bool(files_s), f"rc={rc_s}")
+
+    # ④ 鼠标悬停：焦点高亮 + 底栏切到鼠标键帽
+    cfg_hover = make_cfg("pc_hover_cfg")
+    rc_m, log_m, files_m = grab(
+        tmpdir, "pc_hover",
+        {"XDG_CONFIG_HOME": str(cfg_hover),
+         "MUVIK_START_TAB": "0",
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_MOUSE_POS": "400,456",
+         "MUVIK_MOUSE_POS_DELAY": "700",
+         "MUVIK_FRAMEGRAB_AT_MS": "3000"})
+    record("PC 键鼠", "鼠标悬停注入生效", "自检：注入鼠标位置 (400,456)" in log_m,
+           "rc=%s" % rc_m)
+    if files_h and files_m:
+        ah = load_ppm(files_h[0])
+        am = load_ppm(files_m[0])
+        if ah.shape == am.shape:
+            # 悬停会改变卡片焦点边框与底栏键帽，只统计有内容的像素
+            active = (ah.mean(axis=2) > 40) | (am.mean(axis=2) > 40)
+            diff = float(np.abs(ah.astype(int) - am.astype(int)).mean(axis=2)[active].mean())
+            record("PC 键鼠", "鼠标悬停画面与基线明显不同", diff > 3.0,
+                   f"内容像素差 {diff:.2f}")
+        else:
+            record("PC 键鼠", "鼠标悬停画面与基线明显不同", False, "抓帧尺寸不一致")
+
+
 CHECKS = {
     "font": check_font,
     "theme": check_theme,
@@ -6078,6 +6198,7 @@ CHECKS = {
     "sid": check_track_memory,
     "feedback": check_input_and_font,
     "functional": check_functional,
+    "pc_input": check_pc_input,
     "search": check_search,
     "font_scale": check_font_scale,
     "clear_cache": check_clear_cache,

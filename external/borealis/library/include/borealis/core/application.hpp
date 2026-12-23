@@ -23,6 +23,7 @@
 #include <functional>
 
 #include <unordered_set>
+#include <unordered_map>
 
 #include <borealis/core/activity.hpp>
 #include <borealis/core/audio.hpp>
@@ -64,6 +65,7 @@ enum class InputType
     GAMEPAD,  // 手柄
     KEYBOARD, // 物理键盘
     TOUCH,    // 触摸屏
+    MOUSE,    // 鼠标（桌面键鼠模式的指针交互）
 };
 
 class DebugLayer;
@@ -352,15 +354,45 @@ class Application
         return swapInputKeys;
     }
 
-    inline static void setDrawCoursor(bool draw)
-    {
-        drawCoursor = draw;
-    }
+    static void setDrawCoursor(bool draw);
 
     inline static bool isDrawCursor()
     {
         return drawCoursor;
     }
+
+    // Muvik 补丁：鼠标位置 / 最近鼠标活动时间 / 文本输入态。
+    // 菜单悬停、视频 OSD 鼠标移动与指针自动隐藏都依赖这些只读查询。
+    inline static Point getMousePosition()
+    {
+        return mousePosition;
+    }
+    inline static Time getMouseLastActivityUsec()
+    {
+        return lastMouseActivityTime;
+    }
+    inline static bool isMouseIdleForMs(int ms)
+    {
+        if (lastMouseActivityTime == 0)
+            return false;
+        Time now = getCPUTimeUsec();
+        return now > lastMouseActivityTime &&
+               (now - lastMouseActivityTime) > (Time)ms * 1000;
+    }
+    inline static bool isTextInputActive()
+    {
+        return textInputCount > 0;
+    }
+    static void pushTextInput();
+    static void popTextInput();
+
+    // Muvik 补丁：测试用鼠标事件注入。走与真实鼠标相同的 processInput
+    // 管线（hover / 点击 / 右键返回 / 滚轮 / 播放器 OSD）。
+    static void injectRawMouse(Point position, Point offset, Point scroll,
+                               bool left, bool middle, bool right);
+    // 测试用：模拟某个物理键的按下/抬起状态（供 ACTION_KEYBOARD 的
+    // watchedKeys 路径测试，例如文本对话框里的 Enter/Esc/Backspace）。
+    static void injectKeyState(BrlsKeyboardScancode key, bool pressed);
 
     inline static bool isHintsLiteMode()
     {
@@ -505,6 +537,12 @@ class Application
     static bool setInputType(InputType type);
 
     inline static InputType inputType = InputType::GAMEPAD;
+    inline static Point mousePosition {};
+    inline static Time lastMouseActivityTime = 0;
+    inline static int textInputCount = 0;
+    inline static RawMouseState injectedMouse {};
+    inline static bool hasInjectedMouse = false;
+    inline static std::unordered_map<int, bool> simulatedKeyStates;
     inline static std::vector<BrlsKeyState> watchedKeys;
     inline static std::vector<BrlsKeyState> oldWatchedKeys;
     inline static std::unordered_map<int, int> watchedKeysMap;

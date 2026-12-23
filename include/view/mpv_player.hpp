@@ -77,6 +77,9 @@ public:
     void togglePlayPause();
     void play();
     void pause();
+    bool isPlaying() const { return is_playing_; }
+    bool isOsdVisible() const { return osd_visible_; }
+    int64_t getCurrentPosition() const { return current_position_; }
     void seek(int64_t seconds_offset);
     void seekTo(int64_t target_seconds);
 
@@ -86,8 +89,10 @@ public:
     // 任何 UI 检查（第 228 轮）。
     void openExternalSubtitlePicker() { promptLoadExternalSubtitle(); }
 
-    // 播放倍速 (0.5x ~ 3.0x 循环切换)
+    // 播放倍速 (1.0x → 1.25x → 1.5x → 2.0x → 0.75x 循环切换)
     void cyclePlaybackSpeed();
+    // 按档位前后移动（键盘 [ / ]，delta = -1 / +1）
+    void stepPlaybackSpeed(int delta);
     void setPlaybackSpeed(double speed);
     double getPlaybackSpeed() const;
 
@@ -106,6 +111,9 @@ public:
     // 音量与亮度
     void setVolume(int volume_0_100);
     int getVolume() const;
+    // 静音切换（M 键 / 触控按钮）：记住静音前音量，再按恢复
+    void toggleMute();
+    bool isMuted() const { return volume_ <= 0; }
     void setBrightness(float brightness_0_1);
     float getBrightness() const;
 
@@ -300,6 +308,7 @@ private:
     bool pause_reset_pending_ = false;
     int64_t last_saved_position_ = 0;     // 上次已持久化到历史的秒数（节流落盘）
     int volume_ = 100;
+    int volume_before_mute_ = 100;
     float brightness_ = 1.0f;
     // 平台有没有真正的背光接口（Steam Deck / 安卓 / Switch 有，桌面没有）。
     // 有就直接调系统背光，没有才退回「叠一层黑色蒙层」的模拟。
@@ -370,6 +379,11 @@ private:
     bool  osd_anim_target_ = true;  // 动画目标（true=显示）
     std::chrono::steady_clock::time_point osd_anim_t0_{};  // 动画开始时刻
     std::chrono::steady_clock::time_point last_user_action_time_;
+    // 桌面键鼠：鼠标移动显示/保持 OSD；播放空闲时自动隐藏指针。
+    std::chrono::steady_clock::time_point player_enter_time_{};
+    brls::Point last_mouse_pos_{};
+    bool has_last_mouse_pos_ = false;
+    void updateMouseInteraction();
     std::string hud_icon_;
     std::string hud_text_;
     float hud_progress_ = -1.0f;

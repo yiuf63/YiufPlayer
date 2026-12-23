@@ -253,6 +253,7 @@ MPVPlayerView::MPVPlayerView() {
         backlight_capable_ = platform->canSetBacklightBrightness();
 
     last_user_action_time_ = std::chrono::steady_clock::now();
+    player_enter_time_ = last_user_action_time_;
 
     auto handleLocked = [this]() -> bool {
         if (!touch_locked_) return false;
@@ -1371,8 +1372,8 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     // 左侧音量读数（信息展示，不是按钮）
     {
         const int vol = std::clamp(getVolume(), 0, 100);
-        char vbuf[16];
-        std::snprintf(vbuf, sizeof(vbuf), "%d%%", vol);
+        std::string vbuf = vol <= 0 ? i18n::tr("player.muted", "已静音")
+                                    : std::to_string(vol) + "%";
         ui::drawIcon(vg, ui::Icon::Volume, x + m + 10.0f, tcy, 19.0f,
                      nvgRGBA(255, 255, 255, (int)(220 * a)), 1.8f);
         ui::text(vg, x + m + 26.0f, tcy + 0.5f, 14.0f,
@@ -1829,6 +1830,9 @@ void MPVPlayerView::updateTouchUI() {
 }
 
 MPVPlayerView::~MPVPlayerView() {
+    // 离开播放页：恢复桌面指针可见性（手柄模式下保持隐藏）。
+    if (brls::Application::getInputType() != brls::InputType::GAMEPAD)
+        brls::Application::setDrawCoursor(true);
     brls::Application::postDrawHook = nullptr;
     releaseVideoTarget();
     // 析构时补存一次进度。
@@ -2476,17 +2480,28 @@ void MPVPlayerView::seekTo(int64_t target_seconds) {
 }
 
 void MPVPlayerView::cyclePlaybackSpeed() {
-    static const double speeds[] = {1.0, 1.25, 1.5, 2.0, 0.75};
-    static const size_t count = sizeof(speeds) / sizeof(speeds[0]);
+    stepPlaybackSpeed(1);
+}
 
-    size_t next_idx = 0;
-    for (size_t i = 0; i < count; ++i) {
+void MPVPlayerView::stepPlaybackSpeed(int delta) {
+    static const double speeds[] = {1.0, 1.25, 1.5, 2.0, 0.75};
+    static const int count = static_cast<int>(sizeof(speeds) / sizeof(speeds[0]));
+    if (count <= 0) return;
+
+    int idx = 0;
+    bool found = false;
+    for (int i = 0; i < count; ++i) {
         if (std::abs(playback_speed_ - speeds[i]) < 0.05) {
-            next_idx = (i + 1) % count;
+            idx = i;
+            found = true;
             break;
         }
     }
-    setPlaybackSpeed(speeds[next_idx]);
+    if (!found) idx = 0;
+    int next = idx + delta;
+    next %= count;
+    if (next < 0) next += count;
+    setPlaybackSpeed(speeds[next]);
 }
 
 int MPVPlayerView::pickTrackByLang(const std::vector<TrackInfo>& tracks,
@@ -2651,6 +2666,19 @@ void MPVPlayerView::setVolume(int volume) {
 
 int MPVPlayerView::getVolume() const {
     return volume_;
+}
+
+void MPVPlayerView::toggleMute() {
+    if (volume_ > 0) {
+        volume_before_mute_ = volume_;
+        setVolume(0);
+        showHUD("volume_up", i18n::tr("player.muted", "已静音"), 0.0f);
+    } else {
+        const int restore = volume_before_mute_ > 0 ? volume_before_mute_ : 50;
+        setVolume(restore);
+        showHUD("volume_up", i18n::tr("player.volume_prefix", "音量 ") +
+                                 std::to_string(restore) + "%", restore / 100.0f);
+    }
 }
 
 void MPVPlayerView::setBrightness(float brightness) {
@@ -3475,7 +3503,40 @@ std::string MPVPlayerView::getCurrentTimeStr() const {
     return oss.str();
 }
 
+void MPVPlayerView::updateMouseInteraction() {
+    const auto now = std::chrono::steady_clock::now();
+    const brls::Point mp = brls::Application::getMousePosition();
+    bool moved = false;
+    if (has_last_mouse_pos_) {
+        moved = (mp.x != last_mouse_pos_.x || mp.y != last_mouse_pos_.y);
+    }
+    last_mouse_pos_ = mp;
+    has_last_mouse_pos_ = true;
+
+    if (moved && brls::Application::getInputType() == brls::InputType::MOUSE) {
+        // 鼠标移动：显示并保持 OSD（不标记为「主动唤出」，
+        // 这样 Esc/B 在自动显示的 OSD 上仍然一步退出播放页）。
+        if (!touch_locked_) {
+            if (!osd_visible_) {
+                osd_visible_ = true;
+                osd_user_invoked_ = false;
+            }
+            last_user_action_time_ = now;
+        }
+        brls::Application::setDrawCoursor(true);
+    }
+
+    // 播放空闲（鼠标 2.5 秒无任何操作）自动隐藏指针。
+    const bool never_moved = (brls::Application::getMouseLastActivityUsec() == 0);
+    const bool idle = never_moved
+        ? std::chrono::duration_cast<std::chrono::milliseconds>(now - player_enter_time_).count() > 2500
+        : brls::Application::isMouseIdleForMs(2500);
+    if (idle && brls::Application::isDrawCursor())
+        brls::Application::setDrawCoursor(false);
+}
+
 void MPVPlayerView::draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style, brls::FrameContext* ctx) {
+    updateMouseInteraction();
     checkMPVEvents();
 
     // 长按加速依赖「真实时间流逝」，不能靠手势回调计时：

@@ -134,11 +134,16 @@ void GLFWInputManager::keyboardCallback(GLFWwindow* window, int key, int scancod
     state.key            = (BrlsKeyboardScancode)key;
     state.mods           = mods;
     state.pressed        = action != GLFW_RELEASE;
+    state.repeated       = action == GLFW_REPEAT;
     const char* key_name = glfwGetKeyName(key, scancode);
     if (key_name != NULL)
         Logger::debug("Key: {} / Code: {} / Action: {}", key_name, key, action);
     else
         Logger::debug("Key: NULL / Code: {} / Action: {}", key, action);
+    // Muvik 补丁：真实键盘按下即切换到键鼠提示模式（键帽显示 Enter/Esc 等）。
+    // 释放事件不切换，避免松开鼠标时把输入源改掉。
+    if (action != GLFW_RELEASE)
+        Application::reportInputSource(true);
     self->getKeyboardKeyStateChanged()->fire(state);
     Application::setActiveEvent(true);
 }
@@ -337,29 +342,16 @@ void GLFWInputManager::updateUnifiedControllerState(ControllerState* state)
         }
     }
 
-    // Add keyboard keys on top of gamepad buttons
-    if (Application::isSwapInputKeys()) {
-        state->buttons[BUTTON_B] |= glfwGetKey(this->window, GLFW_KEY_KP_ENTER) != 0;
-        state->buttons[BUTTON_B] |= glfwGetKey(this->window, GLFW_KEY_ENTER) != 0;
-        state->buttons[BUTTON_A] |= glfwGetKey(this->window, GLFW_KEY_ESCAPE) != 0;
-        state->buttons[BUTTON_A] |= glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-    } else {
-        state->buttons[BUTTON_A] |= glfwGetKey(this->window, GLFW_KEY_KP_ENTER) != 0;
-        state->buttons[BUTTON_A] |= glfwGetKey(this->window, GLFW_KEY_ENTER) != 0;
-        state->buttons[BUTTON_B] |= glfwGetKey(this->window, GLFW_KEY_ESCAPE) != 0;
-        state->buttons[BUTTON_B] |= glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-    }
-    state->buttons[BUTTON_X] |= (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS);
-
-    state->buttons[BUTTON_UP] |= glfwGetKey(this->window, GLFW_KEY_UP) != 0;
-    state->buttons[BUTTON_RIGHT] |= glfwGetKey(this->window, GLFW_KEY_RIGHT) != 0;
-    state->buttons[BUTTON_DOWN] |= glfwGetKey(this->window, GLFW_KEY_DOWN) != 0;
-    state->buttons[BUTTON_LEFT] |= glfwGetKey(this->window, GLFW_KEY_LEFT) != 0;
-
-    state->buttons[BUTTON_NAV_UP] |= state->buttons[BUTTON_UP];
-    state->buttons[BUTTON_NAV_RIGHT] |= state->buttons[BUTTON_RIGHT];
-    state->buttons[BUTTON_NAV_DOWN] |= state->buttons[BUTTON_DOWN];
-    state->buttons[BUTTON_NAV_LEFT] |= state->buttons[BUTTON_LEFT];
+    // Muvik 补丁：键盘与鼠标不再 OR 进手柄按钮状态。
+    //
+    // 旧实现把 Enter/Esc/方向键/右键直接塞进 buttons[]，同时
+    // DisplayMode 又订阅键盘事件注入一次，导致：
+    //   · 按一次方向键可能走两次导航
+    //   · 鼠标操作被识别成手柄输入（提示栏图标不回切键盘/鼠标）
+    //   · 右键在文本输入/拖动进度条时被当成手柄 B
+    // 现在：手柄状态只来自真实手柄；键盘由 utils/pc_input + DisplayMode
+    // 统一映射；鼠标由 Application::processInput 的鼠标路径处理。
+    // D-Pad 的方向别名仍在 updateControllerState 内生成（见下）。
 
     // **诊断：实际检测到的按键掩码（仅在变化时打印）。**
     //
@@ -378,42 +370,14 @@ void GLFWInputManager::updateUnifiedControllerState(ControllerState* state)
         }
     }
 
-    // Muvik 补丁：判断这次输入是否有「真实手柄」参与。
-    //
-    // 上游把键盘按键直接 OR 进同一个 buttons 数组，之后无法区分
-    // 到底是键盘还是手柄在操作，界面只能一律显示手柄图标。
-    //
-    // 这里把「纯键盘」与「含手柄」两种情况分开标记：
-    //   - 只要有任何实体手柄按下 → GAMEPAD
-    //   - 只有键盘操作           → KEYBOARD
-    // 这样提示栏就能显示与实际输入一致的文案。
-    // 用 static 记录上次来源，避免每帧都对 UI 触发类型切换事件。
-    // 键盘仍然要求窗口有焦点：没有焦点时按键盘不应影响本程序
-    //（避免后台窗口抢按键）。手柄不受此限制，见上面的说明。
-    const bool keyboardUsed = windowFocused && (
-        glfwGetKey(window, GLFW_KEY_ENTER)    != 0 ||
-        glfwGetKey(window, GLFW_KEY_KP_ENTER) != 0 ||
-        glfwGetKey(window, GLFW_KEY_ESCAPE)   != 0 ||
-        glfwGetKey(window, GLFW_KEY_UP)       != 0 ||
-        glfwGetKey(window, GLFW_KEY_DOWN)     != 0 ||
-        glfwGetKey(window, GLFW_KEY_LEFT)     != 0 ||
-        glfwGetKey(window, GLFW_KEY_RIGHT)    != 0);
-    const bool gamepadUsed  = hasAnyPadInput;
-    const bool anyInput     = keyboardUsed || gamepadUsed;
-
-    static int lastSource = -1;   // 0=键盘 1=手柄 -1=未知
-    if (anyInput)
+    // 有真实手柄输入时切回 GAMEPAD（隐藏系统光标、提示栏显示手柄图标）。
+    // 键盘由 keyboardCallback 直接报告；鼠标由 Application 鼠标路径报告。
+    if (hasAnyPadInput)
     {
         Application::setActiveEvent(true);
-        int src = gamepadUsed ? 1 : 0;
-        if (src != lastSource)
-        {
-            lastSource = src;
-            Application::reportInputSource(src == 0);
-        }
-    } else {
-        lastSource = -1;
+        Application::reportInputSource(false);
     }
+    (void)windowFocused;
 }
 
 void GLFWInputManager::updateControllerState(ControllerState* state, int controller)
@@ -543,16 +507,49 @@ void GLFWInputManager::updateMouseStates(RawMouseState* state)
     state->position.x  = x * scaleFactor / Application::windowScale;
     state->position.y  = y * scaleFactor / Application::windowScale;
 #endif
-    state->offset = pointerOffset;
-    state->scroll = scrollOffset;
+    lastMousePosition = state->position;
+    if (pointerLocked)
+    {
+        state->offset = pointerOffset;
+    }
+    else if (hasLastCursorPos)
+    {
+        // Muvik 补丁：上游的 offset 只在 pointerLocked 时更新，普通桌面
+        // 模式恒为 0 —— 导致「鼠标移动」完全无法被上层感知（悬停焦点、
+        // 播放器移动显示 OSD、鼠标指针自动隐藏都失效）。
+        // 这里用上一帧位置做差分，给出真实的移动量。
+        state->offset = Point { state->position.x - lastCursorPos.x,
+                                state->position.y - lastCursorPos.y };
+    }
+    else
+    {
+        state->offset = Point { 0, 0 };
+    }
+    lastCursorPos     = state->position;
+    hasLastCursorPos  = true;
+    state->scroll     = scrollOffset;
 }
 
 void GLFWInputManager::setPointerLock(bool lock)
 {
     pointerLocked = lock;
 
-    int state = lock ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL;
+    int state = GLFW_CURSOR_NORMAL;
+    if (lock)
+        state = GLFW_CURSOR_DISABLED;
+    else if (!cursorVisible)
+        state = GLFW_CURSOR_HIDDEN;
     glfwSetInputMode(window, GLFW_CURSOR, state);
+}
+
+void GLFWInputManager::setCursorVisible(bool visible)
+{
+    if (cursorVisible == visible)
+        return;
+    cursorVisible = visible;
+    if (!pointerLocked)
+        glfwSetInputMode(window, GLFW_CURSOR,
+                         visible ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_HIDDEN);
 }
 
 void GLFWInputManager::runloopStart()

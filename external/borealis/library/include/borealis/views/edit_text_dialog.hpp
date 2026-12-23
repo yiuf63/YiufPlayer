@@ -22,6 +22,10 @@ class EditTextDialog : public Box
     void setHintText(const std::string& value);
     void setCountText(const std::string& value);
     void setCursor(int cursor);
+    // Muvik 补丁：提交 / 取消统一入口（手柄 START/B、键盘 Enter/Esc、
+    // 软键盘「完成」按钮都走这里），保证文本输入态及时释放。
+    void requestSubmit();
+    void requestCancel();
     bool isTranslucent() override;
     void onLayout() override;
     Event<Point>* getLayoutEvent();
@@ -44,6 +48,9 @@ class EditTextDialog : public Box
     bool init = false;
 
     void buildKeyboard();
+    void releaseTextInput();
+    bool textInputCaptured = false;
+    bool closing = false;
 
     BRLS_BIND(brls::Label, header, "brls/dialog/header");
     BRLS_BIND(brls::Label, label, "brls/dialog/label");

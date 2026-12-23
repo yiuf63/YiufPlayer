@@ -48,6 +48,8 @@ class GLFWInputManager : public InputManager
     
     void setPointerLock(bool lock) override;
 
+    void setCursorVisible(bool visible) override;
+
   private:
     Point scrollOffset;
     Point pointerOffset;
@@ -57,6 +59,10 @@ class GLFWInputManager : public InputManager
     static void keyboardCallback(GLFWwindow* window, int key, int scancode, int action, int mods);
     GLFWwindow* window;
     bool pointerLocked = false;
+    bool cursorVisible = true;
+    bool hasLastCursorPos = false;
+    Point lastCursorPos {};
+    Point lastMousePosition {};
 };
 
 };

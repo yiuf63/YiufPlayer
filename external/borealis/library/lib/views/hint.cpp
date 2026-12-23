@@ -213,8 +213,22 @@ std::string Hint::getKeyIcon(ControllerButton button, [[maybe_unused]] bool igno
     // Muvik 补丁：键盘输入时显示键盘字符，而不是手柄图标。
     // 上游无论何种输入都显示 Switch 手柄字形，用户用键盘操作时
     // 会看到 A/B/X/Y，与实际按的 Enter/Esc 完全对不上。
-    if (Application::getInputType() == InputType::KEYBOARD)
+    const InputType inputType = Application::getInputType();
+    if (inputType == InputType::KEYBOARD || inputType == InputType::MOUSE)
     {
+        if (inputType == InputType::MOUSE)
+        {
+            // 鼠标模式下 A/B 显示鼠标按键；其余仍是键盘可用键。
+            bool en = false;
+            try { en = Application::getLocale().rfind("en", 0) == 0; } catch (...) {}
+            switch (button)
+            {
+                case BUTTON_A: return en ? "LMB" : "左键";
+                case BUTTON_B: return en ? "RMB" : "右键";
+                case BUTTON_X: return en ? "MMB" : "中键";
+                default: break;
+            }
+        }
         switch (button)
         {
             case BUTTON_A:     return "Enter";
@@ -223,12 +237,12 @@ std::string Hint::getKeyIcon(ControllerButton button, [[maybe_unused]] bool igno
             case BUTTON_Y:     return "Y";
             case BUTTON_LB:    return "Q";
             case BUTTON_RB:    return "E";
-            case BUTTON_LT:    return "1";
-            case BUTTON_RT:    return "3";
+            case BUTTON_LT:    return "-";
+            case BUTTON_RT:    return "=";
             case BUTTON_LSB:   return "Z";
             case BUTTON_RSB:   return "C";
-            case BUTTON_START: return "M";
-            case BUTTON_BACK:  return "F";
+            case BUTTON_START: return "L";
+            case BUTTON_BACK:  return "Esc";
             case BUTTON_LEFT:  return "←";
             case BUTTON_UP:    return "↑";
             case BUTTON_RIGHT: return "→";
@@ -358,6 +372,11 @@ void Hints::refillHints(View* focusView)
                 continue; // only show gamepad actions in hints
 
             if (action->isHidden())
+                continue;
+            // 键盘/鼠标模式没有手柄 Select 键：不要展示一个按不出来的 "BACK" 提示。
+            if (action->getButton() == BUTTON_BACK &&
+                (Application::getInputType() == InputType::KEYBOARD ||
+                 Application::getInputType() == InputType::MOUSE))
                 continue;
 
             if (addedButtons.find(static_cast<ControllerButton>(action->getButton())) != addedButtons.end())

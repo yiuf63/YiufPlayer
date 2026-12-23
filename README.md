@@ -41,6 +41,36 @@ On gaming handhelds like **Steam Deck**, **ROG Ally**, **Legion Go**, or on livi
   
   > Earlier versions of this README claimed we invoked SteamOS's native keyboard via `steam://open/keyboard?Mode=0`. That call lives in borealis's `GLFWImeManager`, which we deliberately do **not** route through (desktop IME blocks on `std::getline(std::cin)` in Game Mode). Claim corrected.
 
+### ⌨️ PC Keyboard & Mouse
+* **Full desktop input**: Hover to focus, left-click to activate, right-click to go back, middle-click for the controller-X action (movie info / audio tracks), and wheel-scroll through library, files, history, settings, and episode lists.
+* **Player mouse controls**: Move the pointer to reveal OSD; it hides after ~2.5 s of idle playback. Single click toggles OSD, double click toggles play/pause, OSD buttons and the progress bar are clickable/draggable, and the cursor stays visible in menus.
+* **Keyboard shortcuts**: Tab / Shift+Tab or Q / E switch tabs, arrow keys or WASD navigate, Enter / Space confirm, Esc / Backspace go back, F11 / Alt+Enter / Cmd+F toggles fullscreen, Ctrl+Q / Cmd+Q quits. In the player: Space, ←/→, Q/E, ↑/↓, F, M, S, A, [ / ], C, Z, L, -/=.
+* **Physical keyboard text input**: Type directly in search / path / account dialogs (including Unicode), with Enter submit, Esc cancel, Backspace, ←/→, Home/End and Ctrl/Cmd+V; on-screen keys are also mouse-clickable.
+* **Hints follow the last input device**: gamepad glyphs, keyboard keycaps (`Enter`/`Esc`/...), or mouse labels (`LMB`/`RMB`/`MMB`) switch automatically.
+
+| Keyboard | Menus / Library | Player |
+| :--- | :--- | :--- |
+| **Tab / Shift+Tab, E / Q** | Next / previous tab | — |
+| **Arrows, W / A / S / D** | Move focus | ↑ episode drawer; ↓ OSD controls; ←/→ seek ∓10 s |
+| **Enter / Space** | Confirm / open | Space play/pause; Enter confirm OSD |
+| **Esc / Backspace** | Back / close dialog | Exit playback / close control bar |
+| **X / Y** | Scrape movie info / rescan | (A audio / S subtitles in player) |
+| **F11 / Alt+Enter / Cmd+F** | Toggle fullscreen | Same (or F) |
+| **Ctrl+Q / Cmd+Q** | Quit | Same |
+| **Q / E** | Switch tab | Seek ∓15 s |
+| **M / S / A** | — | Mute / subtitles / audio tracks |
+| **[ / ] / C** | — | Speed down / up one step / cycle speed (`1.0x → 1.25x → 1.5x → 2.0x → 0.75x`) |
+| **Z / L / - / =** | — | Aspect ratio / touch lock / volume −5% / +5% |
+
+| Mouse action | Effect |
+| :--- | :--- |
+| **Move** | Hover-focus with highlight; in player reveals OSD; pointer hides after ~2.5 s idle |
+| **Left click** | Activate cards / buttons / top tabs / on-screen keys; in player toggles OSD, double-click play/pause |
+| **Right click** | Back / close dialog |
+| **Middle click** | Controller-X action (movie info in lists / audio tracks in player) |
+| **Wheel** | Scroll library, files, history, settings, and episode lists |
+| **Drag** | Seek the player progress bar; vertical drag on left/right half adjusts brightness/volume |
+
 ### 👆 Touch & Gesture Controls
 * **Double Tap Screen**: Play / Pause toggle.
 * **Single Tap Screen**: Show / Hide OSD control bar and status badges.

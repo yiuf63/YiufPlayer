@@ -18,6 +18,7 @@ limitations under the License.
 
 #include <libretro-common/encodings/utf.h>
 
+#include <borealis/core/application.hpp>
 #include <borealis/core/box.hpp>
 #include <borealis/core/logger.hpp>
 #include <borealis/core/thread.hpp>
@@ -134,6 +135,14 @@ void GLFWImeManager::preedit_callback(GLFWwindow* window, int preeditCount,
 
 void GLFWImeManager::char_callback(GLFWwindow* window, unsigned int codepoint)
 {
+    // Muvik 补丁：把平台字符事件转发给 InputManager。
+    // 项目自带的文本对话框（VirtualKeyboard/EditTextDialog）不走
+    // openInputDialog 的 wstring 缓冲，必须能直接收到物理键盘字符；
+    // 中文/emoji 等非 ASCII 也能以 Unicode codepoint 送达。
+    if (auto* platform = Application::getPlatform())
+        if (auto* im = platform->getInputManager())
+            im->getKeyboardCharInputEvent()->fire(codepoint);
+
     if (!showIME)
         return;
     if (cursor < 0 || cursor > (int)textBuffer.size())

@@ -44,6 +44,7 @@
 #include <borealis/views/progress_spinner.hpp>
 #include <borealis/views/rectangle.hpp>
 #include <borealis/views/recycler.hpp>
+#include <borealis/views/scrolling_frame.hpp>
 #include <borealis/views/sidebar.hpp>
 #include <borealis/views/slider.hpp>
 #include <borealis/views/tab_frame.hpp>
@@ -255,6 +256,48 @@ const ControllerState& Application::getControllerState()
     return controllerState;
 }
 
+namespace
+{
+// Muvik 补丁：鼠标悬停命中。
+//
+// hitTest 可能返回不可聚焦的容器（SectionHeader、ViewSheet 面板），
+// 因此向上找到最近的「可聚焦且挂了动作」的视图；滚动容器本身虽然
+// focusable 但没有动作，不能把焦点吸到它上面。同时拒绝被 ScrollingFrame
+// 裁掉一部分的条目（指针压在列表边缘时不应选中半截隐藏项）。
+View* findHoverFocusTarget(View* root, Point p)
+{
+    if (!root || Application::isViewDead(root))
+        return nullptr;
+    View* hit = root->hitTest(p);
+    if (!hit || Application::isViewDead(hit))
+        return nullptr;
+    for (View* v = hit; v; v = v->getParent())
+    {
+        if (Application::isViewDead(v))
+            return nullptr;
+        if (!v->isFocusable())
+            continue;
+        if (v->getActions().empty())
+            return nullptr;
+        for (View* pv = v->getParent(); pv; pv = pv->getParent())
+        {
+            if (Application::isViewDead(pv))
+                return nullptr;
+            if (auto* sf = dynamic_cast<ScrollingFrame*>(pv))
+            {
+                const Rect& f  = v->getFrame();
+                const Rect& sfF = sf->getFrame();
+                if (f.getMinY() < sfF.getMinY() - 1.0f ||
+                    f.getMaxY() > sfF.getMaxY() + 1.0f)
+                    return nullptr;
+            }
+        }
+        return v;
+    }
+    return nullptr;
+}
+} // namespace
+
 void Application::processInput()
 {
     static ControllerState oldControllerState = {};
@@ -267,6 +310,22 @@ void Application::processInput()
     inputManager->runloopStart();
     inputManager->updateTouchStates(&rawTouch);
     inputManager->updateMouseStates(&rawMouse);
+    if (Application::hasInjectedMouse)
+    {
+        rawMouse = Application::injectedMouse;
+        // 按住按钮时保持注入状态，直到注入抬起（模拟真实鼠标“按住跨帧”），
+        // 这样拖动进度条/拖动滚动才有多帧 STAY。位移与滚轮只生效一次。
+        const bool held = rawMouse.leftButton || rawMouse.middleButton || rawMouse.rightButton;
+        if (held)
+        {
+            Application::injectedMouse.offset = Point { 0, 0 };
+            Application::injectedMouse.scroll = Point { 0, 0 };
+        }
+        else
+        {
+            Application::hasInjectedMouse = false;
+        }
+    }
     inputManager->updateUnifiedControllerState(&controllerState);
 
     if (isSwapInputKeys())
@@ -365,11 +424,35 @@ void Application::processInput()
     currentTouchState = touchState;
 
     MouseState mouseState = InputManager::computeMouseState(rawMouse, currentMouseState);
+    const bool mouseMoved = rawMouse.offset.x != 0 || rawMouse.offset.y != 0;
+    const bool mouseButtonEvent = mouseState.leftButton != TouchPhase::NONE ||
+                                  mouseState.middleButton != TouchPhase::NONE ||
+                                  mouseState.rightButton != TouchPhase::NONE;
+    const bool mouseScrollEvent = mouseState.scroll.x != 0 || mouseState.scroll.y != 0;
 
-    if (mouseState.offset.x != 0 || mouseState.offset.y != 0 || mouseState.scroll.x != 0 || mouseState.scroll.y != 0 || mouseState.leftButton != TouchPhase::NONE || mouseState.middleButton != TouchPhase::NONE || mouseState.rightButton != TouchPhase::NONE)
+    if (mouseMoved || mouseButtonEvent || mouseScrollEvent)
     {
-        Application::setInputType(InputType::TOUCH);
+        // 只在真有鼠标事件时更新指针坐标：静止时保持上次位置，
+        // 测试注入的悬停坐标也不会被平台静止读数覆盖。
+        Application::mousePosition = rawMouse.position;
+        // Muvik 补丁：鼠标不再伪装成触摸（TOUCH）。
+        // 触摸会触发触摸专用视觉（阴影/点击动画等），而桌面鼠标应当
+        // 保持键鼠模式：显示指针、提示栏显示 左键/右键、支持悬停高亮。
+        Application::setInputType(InputType::MOUSE);
         Application::setDrawCoursor(true);
+        Application::lastMouseActivityTime = getCPUTimeUsec();
+        Application::setActiveEvent(true);
+    }
+
+    // 悬停切换焦点：仅在指针移动且没有按下任何鼠标键时进行。
+    // 拖动进度条/滚动条期间不抢焦点。
+    if (mouseMoved && !rawMouse.leftButton && !rawMouse.middleButton &&
+        !rawMouse.rightButton && !Application::activitiesStack.empty())
+    {
+        View* root = Application::activitiesStack.back()->getContentView();
+        View* target = findHoverFocusTarget(root, rawMouse.position);
+        if (target && target != Application::currentFocus)
+            Application::giveFocus(target);
     }
 
     if (mouseState.scroll.x == 0 && mouseState.scroll.y == 0 && mouseState.leftButton == TouchPhase::NONE && mouseState.middleButton == TouchPhase::NONE && mouseState.rightButton == TouchPhase::NONE)
@@ -397,6 +480,13 @@ void Application::processInput()
         }
         Application::getAudioPlayer()->play(sound, pitch);
     }
+
+    // Muvik 补丁：右键返回（等同 B / Esc），中键映射为 X。
+    // 不再塞进 controllerState，避免鼠标事件被当成手柄输入。
+    if (mouseState.rightButton == TouchPhase::START)
+        Application::injectButton(BUTTON_B);
+    if (mouseState.middleButton == TouchPhase::START)
+        Application::injectButton(BUTTON_X);
 
     // Trigger controller events
     bool repeating                  = false;
@@ -448,6 +538,9 @@ void Application::processInput()
         }
 
         watchedKey.pressed = inputManager->getKeyboardKeyState(scancode);
+        if (const auto sit = Application::simulatedKeyStates.find((int)scancode);
+            sit != Application::simulatedKeyStates.end())
+            watchedKey.pressed = sit->second;
         if (static_cast<bool>(watchedKey.getModifiers() & BRLS_KBD_MODIFIER_SHIFT) != shiftPressed ||
             static_cast<bool>(watchedKey.getModifiers() & BRLS_KBD_MODIFIER_CTRL) != ctrlPressed ||
             static_cast<bool>(watchedKey.getModifiers() & BRLS_KBD_MODIFIER_ALT) != altPressed ||
@@ -676,7 +769,6 @@ bool Application::setInputType(InputType type)
         return false;
 
     Application::inputType = type;
-    globalInputTypeChangeEvent.fire(type);
 
     if (type == InputType::GAMEPAD)
     {
@@ -687,8 +779,57 @@ bool Application::setInputType(InputType type)
         if (Application::currentFocus)
             Application::currentFocus->onFocusGained();
     }
+    else if (type == InputType::MOUSE)
+    {
+        Application::setDrawCoursor(true);
+    }
+
+    globalInputTypeChangeEvent.fire(type);
+    // 提示栏键帽跟着输入设备切换（手柄图标 / Enter·Esc / 左键·右键）。
+    // 原先只发 inputTypeChange，Hints 订阅的是 hintsUpdate，导致
+    // 第一次切到键盘后底栏图标仍是手柄字形，直到焦点变化才刷新。
+    globalHintsUpdateEvent.fire();
 
     return true;
+}
+
+void Application::setDrawCoursor(bool draw)
+{
+    drawCoursor = draw;
+    if (Application::platform && Application::platform->getInputManager())
+        Application::platform->getInputManager()->setCursorVisible(draw);
+}
+
+void Application::pushTextInput()
+{
+    ++textInputCount;
+}
+
+void Application::popTextInput()
+{
+    if (textInputCount > 0)
+        --textInputCount;
+}
+
+void Application::injectKeyState(BrlsKeyboardScancode key, bool pressed)
+{
+    Application::simulatedKeyStates[(int)key] = pressed;
+    Application::setActiveEvent(true);
+}
+
+void Application::injectRawMouse(Point position, Point offset, Point scroll,
+                                 bool left, bool middle, bool right)
+{
+    RawMouseState st;
+    st.position     = position;
+    st.offset       = offset;
+    st.scroll       = scroll;
+    st.leftButton   = left;
+    st.middleButton = middle;
+    st.rightButton  = right;
+    Application::injectedMouse = st;
+    Application::hasInjectedMouse = true;
+    Application::setActiveEvent(true);
 }
 
 View* Application::getCurrentFocus()

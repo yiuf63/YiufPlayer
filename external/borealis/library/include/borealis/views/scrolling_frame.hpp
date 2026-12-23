@@ -93,6 +93,9 @@ class ScrollingFrame : public Box
         showScrollingIndicator = visible;
     }
 
+    // Muvik 补丁：公开内容总高度（测试判断列表是否可滚动 / 滚轮是否生效）。
+    float getContentHeight();
+
     static View* create();
 
   protected:
@@ -116,8 +119,6 @@ class ScrollingFrame : public Box
 
     float getScrollingAreaTopBoundary();
     float getScrollingAreaHeight();
-
-    float getContentHeight();
 
     ScrollingBehavior behavior = ScrollingBehavior::NATURAL;
     bool naturalScrollingCanScroll = false;

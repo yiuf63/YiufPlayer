@@ -118,6 +118,12 @@ ViewSheet::ViewSheet(std::function<void()> on_change, std::function<void()> on_c
     panel_->setMarginBottom(PANEL_BOTTOM);
     panel_->setPadding(PAD);
     panel_->registerClickAction([](brls::View*) { return true; });
+    // Muvik 补丁：面板必须自己吞掉 Tap 手势，否则点击面板空白处时
+    // 事件冒泡到外层遮罩的 TapGestureRecognizer（关闭浮层）—— 点菜单
+    // 面板反而把菜单点没了。这里挂一个空手势只用于中断冒泡；
+    // 不传 panel_ 是避免空手势在每个按下/抬起都把焦点抢到面板默认子项。
+    panel_->addGestureRecognizer(new brls::TapGestureRecognizer(
+        [](brls::TapGestureStatus, brls::Sound*) {}));
     this->addView(panel_);
 }
 

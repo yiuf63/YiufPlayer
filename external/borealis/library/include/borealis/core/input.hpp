@@ -229,6 +229,9 @@ struct KeyState
     BrlsKeyboardScancode key;
     short mods;
     bool pressed;
+    // Muvik 补丁：区分「按住自动重复」与首次按下，避免播放/暂停、
+    // 静音、切页这类开关动作被键盘连发连续触发。
+    bool repeated = false;
 };
 
 enum class SensorEventType
@@ -345,6 +348,18 @@ class InputManager
 
     virtual void setPointerLock(bool lock) {};
 
+    // Muvik 补丁：原生鼠标指针显隐。
+    // 桌面平台（GLFW/SDL）用系统指针即可；上游只有 Switch 自绘指针，
+    // 菜单里需要常显、视频播放空闲时自动隐藏，因此抽象出这个开关。
+    virtual void setCursorVisible(bool visible) {}
+
+    // Muvik 补丁：平台字符输入事件（UTF-32 codepoint）。
+    // 物理键盘在文本对话框中直接输入文字用；GLFW 的 char callback 会转发。
+    inline Event<unsigned int>* getKeyboardCharInputEvent()
+    {
+        return &keyboardCharInputEvent;
+    }
+
     inline Event<Point>* getMouseCusorOffsetChanged()
     {
         return &mouseCusorOffsetChanged;
@@ -381,6 +396,7 @@ class InputManager
     Event<Point> mouseScrollOffsetChanged;
     Event<KeyState> keyboardKeyStateChanged;
     Event<SensorEvent> controllerSensorStateChanged;
+    Event<unsigned int> keyboardCharInputEvent;
 };
 
 }; // namespace brls

@@ -39,8 +39,16 @@
 #include "activity/file_browser_activity.hpp"
 #include "model/media_library.hpp"
 #include "utils/app_paths.hpp"
+#include "view/media_cell.hpp"
+#include "view/mpv_player.hpp"
+#include <borealis/views/edit_text_dialog.hpp>
+#include <borealis/views/scrolling_frame.hpp>
+#include <cmath>
+#include <map>
 
 namespace muvik {
+
+using namespace brls;
 
 namespace {
 
@@ -727,6 +735,545 @@ void runFunctionalSmoke() {
             });
         }
     }).detach();
+}
+
+namespace {
+
+void pcFireKey(BrlsKeyboardScancode key, short mods = 0)
+{
+    auto* im = brls::Application::getPlatform()->getInputManager();
+    if (!im) return;
+    brls::KeyState ks {};
+    ks.key = key;
+    ks.mods = mods;
+    ks.pressed = true;
+    im->getKeyboardKeyStateChanged()->fire(ks);
+}
+
+void collectViews(brls::View* v, std::vector<brls::View*>& out, int depth = 0)
+{
+    if (!v || depth > 10) return;
+    out.push_back(v);
+    if (auto* box = dynamic_cast<brls::Box*>(v)) {
+        for (auto* c : box->getChildren()) collectViews(c, out, depth + 1);
+    }
+}
+
+brls::View* topContent()
+{
+    auto* top = brls::Application::getTopActivity();
+    return top ? top->getContentView() : nullptr;
+}
+
+struct PcSmokeState {
+    brls::View* target = nullptr;
+    float click_x = 0;
+    float click_y = 0;
+    float scroll_before = 0;
+    brls::ScrollingFrame* scroll_target = nullptr;
+    size_t stack_before = 0;
+    bool play_before = true;
+    int volume_before = 100;
+};
+
+} // namespace
+
+void runPcInputSmoke() {
+    if (!std::getenv("MUVIK_PC_SMOKE")) return;
+
+    auto st = std::make_shared<PcSmokeState>();
+    std::vector<Step> steps;
+
+    // 等待扫描 + 布局
+    steps.push_back({3200, "PC 输入冒烟：等待就绪", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        check("[pc] 顶层是文件浏览器", fb != nullptr);
+        if (fb) {
+            fb->selectTabForTest(0);
+            fb->resetFocusForTest();
+        }
+        brls::Logger::info("[pc-smoke] 就绪，库视频数={}",
+            muvik::MediaLibrary::getInstance().getVideos().size());
+    }});
+
+    // ── 键盘：Tab / Shift+Tab / E / Q 切页 ──
+    steps.push_back({300, "[pc] E 键切到下一页", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) { check("[pc] E 切换标签：顶层是文件浏览器", false); return; }
+        fb->selectTabForTest(0);
+        pcFireKey(BRLS_KBD_KEY_E);
+        const int after = fb->activeTabForTest();
+        check("[pc] 键盘 E 切到下一个标签页", after == 1,
+              "索引=" + std::to_string(after) + "（期望 1）");
+    }});
+    steps.push_back({250, "[pc] Q 键切回上一页", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) return;
+        pcFireKey(BRLS_KBD_KEY_Q);
+        const int after = fb->activeTabForTest();
+        check("[pc] 键盘 Q 切到上一个标签页", after == 0,
+              "索引=" + std::to_string(after) + "（期望 0）");
+    }});
+    steps.push_back({250, "[pc] Tab 与 Shift+Tab 切页", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) return;
+        pcFireKey(BRLS_KBD_KEY_TAB);
+        const int a1 = fb->activeTabForTest();
+        pcFireKey(BRLS_KBD_KEY_TAB, BRLS_KBD_MODIFIER_SHIFT);
+        const int a2 = fb->activeTabForTest();
+        check("[pc] Tab 下一标签 / Shift+Tab 上一标签", a1 == 1 && a2 == 0,
+              "Tab=" + std::to_string(a1) + " Shift+Tab=" + std::to_string(a2));
+        fb->selectTabForTest(0);
+        fb->resetFocusForTest();
+    }});
+
+    // ── 键盘：WASD / 方向键导航 ──
+    steps.push_back({300, "[pc] WASD 导航", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) return;
+        fb->selectTabForTest(0);
+        fb->resetFocusForTest();
+        brls::View* before = brls::Application::getCurrentFocus();
+        pcFireKey(BRLS_KBD_KEY_S);   // 菜单里 S = 下移
+        brls::View* after_down = brls::Application::getCurrentFocus();
+        check("[pc] S 键向下移动焦点", after_down && after_down != before,
+              "焦点变化=" + std::string(after_down != before ? "是" : "否"));
+        // 等到帧更新后复位，避免同一步连按两次被重复过滤
+    }});
+    steps.push_back({250, "[pc] W 键回移焦点", [st]() {
+        brls::View* before = brls::Application::getCurrentFocus();
+        pcFireKey(BRLS_KBD_KEY_W);
+        brls::View* after = brls::Application::getCurrentFocus();
+        check("[pc] W 键向上移动焦点", after && after != before,
+              "焦点变化=" + std::string(after != before ? "是" : "否"));
+    }});
+
+    // ── 鼠标：悬停聚焦 ──
+    steps.push_back({350, "[pc] 准备悬停目标", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) return;
+        fb->selectTabForTest(0);
+        fb->resetFocusForTest();
+        brls::View* root = topContent();
+        if (!root) return;
+        std::vector<brls::View*> all;
+        collectViews(root, all);
+        st->target = nullptr;
+        for (auto* v : all) {
+            if (!v || v == brls::Application::getCurrentFocus()) continue;
+            auto* cell = dynamic_cast<muvik::MediaCell*>(v);
+            if (!cell) continue;
+            brls::Rect f = cell->getFrame();
+            if (f.getMinY() > 120.0f && f.getMaxY() < 640.0f &&
+                f.getWidth() > 200.0f) {
+                st->target = cell;
+                st->click_x = f.getMidX();
+                st->click_y = f.getMidY();
+                break;
+            }
+        }
+        if (st->target) {
+            brls::Logger::info("[pc-smoke] 悬停目标中心 ({:.0f},{:.0f})",
+                               st->click_x, st->click_y);
+        }
+        check("[pc] 找到可见的媒体行作为鼠标目标", st->target != nullptr);
+    }});
+    steps.push_back({250, "[pc] 鼠标移动悬停聚焦", [st]() {
+        if (!st->target) return;
+        brls::Application::injectRawMouse(
+            brls::Point(st->click_x, st->click_y), brls::Point(1.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({150, "[pc] 断言悬停焦点", [st]() {
+        if (!st->target) return;
+        check("[pc] 鼠标悬停把焦点移到目标行",
+              brls::Application::getCurrentFocus() == st->target,
+              "当前焦点=" + std::string(
+                  brls::Application::getCurrentFocus()
+                      ? brls::Application::getCurrentFocus()->describe() : "空"));
+        check("[pc] 鼠标移动切换输入类型为 MOUSE",
+              brls::Application::getInputType() == brls::InputType::MOUSE);
+    }});
+
+    // ── 鼠标：左键点击打开播放页 ──
+    steps.push_back({150, "[pc] 左键按下", [st]() {
+        if (!st->target) return;
+        st->stack_before = stackDepth();
+        brls::Application::injectRawMouse(
+            brls::Point(st->click_x, st->click_y), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({150, "[pc] 左键抬起", [st]() {
+        if (!st->target) return;
+        brls::Application::injectRawMouse(
+            brls::Point(st->click_x, st->click_y), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({500, "[pc] 断言左键点击生效", [st]() {
+        if (!st->target) return;
+        const bool pushed = stackDepth() > st->stack_before;
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        check("[pc] 鼠标左键点击媒体行打开播放页", pushed && player != nullptr,
+              "栈深 " + std::to_string(st->stack_before) + " -> " +
+              std::to_string(stackDepth()));
+    }});
+
+    // ── 播放器鼠标：移动显示 OSD / 点击 OSD 按钮 / 拖动进度条 ──
+    steps.push_back({350, "[pc] 播放器鼠标移动显示 OSD", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) return;
+        player->showOSD(false);
+        brls::Application::injectRawMouse(
+            brls::Point(420.0f, 300.0f), brls::Point(1.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({200, "[pc] 断言鼠标移动唤出 OSD", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) { check("[pc] 播放器存在（鼠标 OSD）", false); return; }
+        check("[pc] 鼠标移动显示 OSD", player->isOsdVisible());
+        check("[pc] 鼠标移动切到 MOUSE 输入类型",
+              brls::Application::getInputType() == brls::InputType::MOUSE);
+    }});
+    steps.push_back({200, "[pc] 点击 OSD 播放/暂停按钮", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) return;
+        st->play_before = player->isPlaying();
+        // 主控按钮中心：水平居中、底部 126px
+        brls::Application::injectRawMouse(
+            brls::Point(640.0f, 594.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({120, "[pc] 松开 OSD 按钮", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(640.0f, 594.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({220, "[pc] 断言 OSD 按钮生效", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) return;
+        check("[pc] 鼠标点击 OSD 播放/暂停按钮切换播放状态",
+              player->isPlaying() != st->play_before,
+              std::string("前=") + (st->play_before ? "播放" : "暂停") +
+              " 后=" + (player->isPlaying() ? "播放" : "暂停"));
+        if (!player->isPlaying()) player->togglePlayPause();
+    }});
+    steps.push_back({250, "[pc] 鼠标拖动进度条", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) return;
+        if (!player->isOsdVisible()) player->showOSD(true);
+        // 进度条中心线：h - 56 = 664；先按住 20% 处
+        brls::Application::injectRawMouse(
+            brls::Point(320.0f, 664.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({90, "[pc] 拖动进度条到中段", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(640.0f, 664.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({90, "[pc] 拖动进度条到后段", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(900.0f, 664.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({90, "[pc] 松开进度条", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(900.0f, 664.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({600, "[pc] 断言拖动进度条 seek 生效", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) return;
+        const int64_t pos = player->getCurrentPosition();
+        check("[pc] 鼠标拖动进度条跳转到后段", pos > 5,
+              "当前秒数=" + std::to_string(pos));
+    }});
+
+    // ── 播放器键盘快捷键 ──
+    steps.push_back({350, "[pc] 播放器 Space 暂停", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) { check("[pc] 播放器存在", false); return; }
+        st->play_before = player->isPlaying();
+        pcFireKey(BRLS_KBD_KEY_SPACE);
+        check("[pc] Space 切换播放/暂停",
+              player->isPlaying() != st->play_before,
+              std::string("前=") + (st->play_before ? "播放" : "暂停") +
+              " 后=" + (player->isPlaying() ? "播放" : "暂停"));
+        pcFireKey(BRLS_KBD_KEY_SPACE);   // 恢复播放
+    }});
+    steps.push_back({250, "[pc] 播放器 M 静音/恢复", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) return;
+        st->volume_before = player->getVolume();
+        if (st->volume_before <= 0) player->setVolume(80);
+        st->volume_before = player->getVolume();
+        pcFireKey(BRLS_KBD_KEY_M);
+        const bool muted = player->getVolume() <= 0;
+        pcFireKey(BRLS_KBD_KEY_M);
+        const bool restored = player->getVolume() == st->volume_before;
+        check("[pc] M 键静音并在再按时恢复", muted && restored,
+              "静音=" + std::string(muted ? "是" : "否") +
+              " 恢复=" + std::string(restored ? "是" : "否"));
+    }});
+    steps.push_back({250, "[pc] 播放器 [ ] 调速", [st]() {
+        auto* player = dynamic_cast<MPVPlayerView*>(topContent());
+        if (!player) return;
+        const double before = player->getPlaybackSpeed();
+        pcFireKey(BRLS_KBD_KEY_RIGHT_BRACKET);
+        const double up = player->getPlaybackSpeed();
+        pcFireKey(BRLS_KBD_KEY_LEFT_BRACKET);
+        const double back = player->getPlaybackSpeed();
+        check("[pc] ] / [ 切换播放倍速并回到原档",
+              std::abs(up - before) > 0.01 && std::abs(back - before) < 0.01,
+              "前=" + std::to_string(before) + " 后=" + std::to_string(up) +
+              " 还原=" + std::to_string(back));
+    }});
+    steps.push_back({250, "[pc] 播放器 S 打开字幕面板", [st]() {
+        st->stack_before = stackDepth();
+        pcFireKey(BRLS_KBD_KEY_S);
+    }});
+    steps.push_back({300, "[pc] 断言字幕面板打开", [st]() {
+        check("[pc] S 键打开字幕设置面板", stackDepth() > st->stack_before,
+              "栈深 " + std::to_string(st->stack_before) + " -> " +
+              std::to_string(stackDepth()));
+    }});
+    steps.push_back({200, "[pc] Esc 关闭字幕面板", [st]() {
+        pcFireKey(BRLS_KBD_KEY_ESCAPE);
+    }});
+    steps.push_back({400, "[pc] 断言 Esc 关闭面板", [st]() {
+        check("[pc] Esc 键关闭播放器内对话框",
+              stackDepth() == st->stack_before,
+              "栈深=" + std::to_string(stackDepth()) +
+              "（期望 " + std::to_string(st->stack_before) + "）");
+    }});
+    steps.push_back({250, "[pc] 播放器 A 打开音轨面板", [st]() {
+        pcFireKey(BRLS_KBD_KEY_A);
+    }});
+    steps.push_back({300, "[pc] 断言音轨面板打开", [st]() {
+        check("[pc] A 键打开音轨面板", stackDepth() > st->stack_before,
+              "栈深=" + std::to_string(stackDepth()));
+        pcFireKey(BRLS_KBD_KEY_ESCAPE);
+    }});
+    steps.push_back({500, "[pc] 断言音轨面板已关闭、回到播放器", [st]() {
+        check("[pc] Esc 关闭音轨面板后回到播放器",
+              stackDepth() == st->stack_before &&
+                  dynamic_cast<MPVPlayerView*>(topContent()) != nullptr,
+              "栈深=" + std::to_string(stackDepth()) +
+              "（期望 " + std::to_string(st->stack_before) + "）");
+    }});
+
+    // ── 鼠标：右键返回 ──
+    steps.push_back({300, "[pc] 右键返回", [st]() {
+        const size_t before = stackDepth();
+        st->stack_before = before;
+        // 焦点在播放器上；用右键触发 B 返回
+        brls::Application::injectRawMouse(
+            brls::Point(640.0f, 360.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, true);
+    }});
+    steps.push_back({200, "[pc] 松开右键", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(640.0f, 360.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({500, "[pc] 断言右键返回上一页", [st]() {
+        check("[pc] 鼠标右键返回上一页（等同 B/Esc）",
+              stackDepth() < st->stack_before &&
+                  dynamic_cast<muvik::FileBrowserActivity*>(
+                      brls::Application::getTopActivity()) != nullptr,
+              "栈深 " + std::to_string(st->stack_before) + " -> " +
+              std::to_string(stackDepth()));
+    }});
+
+    // ── 鼠标：滚轮滚动 ──
+    steps.push_back({300, "[pc] 滚轮滚动列表", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (fb) { fb->selectTabForTest(0); fb->resetFocusForTest(); }
+        brls::View* root = topContent();
+        if (!root) return;
+        std::vector<brls::View*> all;
+        collectViews(root, all);
+        brls::ScrollingFrame* target = nullptr;
+        for (auto* v : all) {
+            auto* sf = dynamic_cast<brls::ScrollingFrame*>(v);
+            if (!sf) continue;
+            const float content_h = sf->getContentHeight();
+            const float view_h = sf->getHeight();
+            if (content_h > view_h + 20.0f && view_h > 120.0f) {
+                target = sf;
+                break;
+            }
+        }
+        if (!target) {
+            brls::Logger::warning("[pc-smoke] 找不到可滚动列表（素材不足），跳过滚轮断言");
+            return;
+        }
+        st->scroll_target = target;
+        st->scroll_before = target->getContentOffsetY();
+        const brls::Rect f = target->getFrame();
+        brls::Logger::info("[pc-smoke] 滚动区 frame=({:.0f},{:.0f},{:.0f},{:.0f}) content={:.0f} offset={:.0f}",
+            f.getMinX(), f.getMinY(), f.getWidth(), f.getHeight(),
+            target->getContentHeight(), st->scroll_before);
+        brls::Application::injectRawMouse(
+            brls::Point(f.getMidX(), f.getMidY()), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, -120.0f), false, false, false);
+    }});
+    steps.push_back({250, "[pc] 断言滚轮滚动生效", [st]() {
+        if (!st->scroll_target) return;
+        if (brls::Application::isViewDead(st->scroll_target)) return;
+        const float after = st->scroll_target->getContentOffsetY();
+        check("[pc] 鼠标滚轮改变列表滚动位置",
+              std::fabs(after - st->scroll_before) > 1.0f,
+              "offset " + std::to_string(st->scroll_before) + " -> " +
+              std::to_string(after));
+    }});
+
+    // ── 鼠标：点击顶部标签栏切换页面 ──
+    steps.push_back({250, "[pc] 点击顶部「历史」标签", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(691.0f, 46.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({100, "[pc] 松开顶部标签", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(691.0f, 46.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({250, "[pc] 断言点击标签切页", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) return;
+        check("[pc] 鼠标点击顶部标签切换到历史页", fb->activeTabForTest() == 2,
+              "标签索引=" + std::to_string(fb->activeTabForTest()));
+        // 点回媒体库标签
+        brls::Application::injectRawMouse(
+            brls::Point(524.0f, 46.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({100, "[pc] 松开媒体库标签", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(524.0f, 46.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({250, "[pc] 断言回到媒体库", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (!fb) return;
+        check("[pc] 鼠标点击顶部标签切回媒体库", fb->activeTabForTest() == 0,
+              "标签索引=" + std::to_string(fb->activeTabForTest()));
+    }});
+
+    // ── 物理键盘文本输入（搜索对话框）──
+    steps.push_back({300, "[pc] 打开搜索文本框", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        if (fb) fb->promptSearch();
+        check("[pc] 文本输入面板打开", stackDepth() >= 2,
+              "栈深=" + std::to_string(stackDepth()));
+    }});
+    steps.push_back({250, "[pc] 物理键盘输入字符 + 退格 + Esc 取消", [st]() {
+        auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
+        if (!dlg) { check("[pc] 顶层是 EditTextDialog", false); return; }
+        auto* im = brls::Application::getPlatform()->getInputManager();
+        if (!im) return;
+        im->getKeyboardCharInputEvent()->fire('a');
+        im->getKeyboardCharInputEvent()->fire('b');
+        im->getKeyboardCharInputEvent()->fire(0x4E2D); // 中
+        check("[pc] 物理键盘字符（含中文）直接进入文本框",
+              dlg->getText() == "ab中", "文本=" + dlg->getText());
+        brls::Application::injectKeyState(BRLS_KBD_KEY_BACKSPACE, true);
+    }});
+    steps.push_back({150, "[pc] 退格删除最后一个字符", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_BACKSPACE, false);
+        auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
+        if (!dlg) return;
+        check("[pc] 物理 Backspace 删除字符", dlg->getText() == "ab",
+              "文本=" + dlg->getText());
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
+    }});
+    steps.push_back({150, "[pc] 松开 Esc", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
+    }});
+    steps.push_back({400, "[pc] 断言 Esc 取消输入", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        check("[pc] Esc 取消文本输入并返回列表",
+              stackDepth() == 1 && !dynamic_cast<brls::EditTextDialog*>(topContent()),
+              "栈深=" + std::to_string(stackDepth()));
+        if (fb) check("[pc] 取消时搜索词不被改写", fb->searchQueryForTest().empty(),
+                      "query=" + fb->searchQueryForTest());
+        if (fb) fb->promptSearch();
+    }});
+    steps.push_back({300, "[pc] 输入 Clip 并回车提交", [st]() {
+        auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
+        if (!dlg) { check("[pc] 第二次打开文本框", false); return; }
+        auto* im = brls::Application::getPlatform()->getInputManager();
+        if (im) {
+            for (char c : std::string("Clip"))
+                im->getKeyboardCharInputEvent()->fire((unsigned int)(unsigned char)c);
+        }
+        check("[pc] 连续物理字符输入", dlg->getText() == "Clip",
+              "文本=" + dlg->getText());
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ENTER, true);
+    }});
+    steps.push_back({150, "[pc] 松开 Enter", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ENTER, false);
+    }});
+    steps.push_back({450, "[pc] 断言 Enter 提交搜索", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        check("[pc] Enter 提交文本输入并关闭对话框",
+              stackDepth() == 1 && !dynamic_cast<brls::EditTextDialog*>(topContent()),
+              "栈深=" + std::to_string(stackDepth()));
+        if (fb) check("[pc] Enter 提交后搜索词生效",
+                      fb->searchQueryForTest() == "Clip",
+                      "query=" + fb->searchQueryForTest());
+    }});
+
+    steps.push_back({350, "[pc] 汇总", []() {
+        if (g_failures == 0) {
+            brls::Logger::info("[pc-smoke] === 全部通过 ===");
+        } else {
+            brls::Logger::error("[pc-smoke] === 失败 {} 项 ===", g_failures);
+        }
+        std::_Exit(g_failures == 0 ? 0 : 1);
+    }});
+
+    // 用主循环帧事件驱动步骤，而不是后台线程 + brls::sync。
+    //
+    // 线程只按墙钟 sleep 会把多个步骤同时塞进同一帧的 sync 队列：
+    // 主线程一旦卡顿（缩略图/解码/首帧），press/assert/release 会挤在
+    // 同一帧里执行，断言抢在注入被 processInput 消费之前 —— 表现为
+    // 偶发「点击没生效 / 弹窗没关闭」。这里每帧最多执行一步，且下一步
+    // 的等待时间从**当前步骤真正执行完**开始算，异步转场也有真实帧可推进。
+    struct Runner {
+        std::vector<Step> steps;
+        size_t index = 0;
+        std::chrono::steady_clock::time_point due;
+    };
+    auto runner = std::make_shared<Runner>();
+    runner->steps = std::move(steps);
+    runner->due = std::chrono::steady_clock::now() +
+                  std::chrono::milliseconds(runner->steps.front().delay_ms);
+    brls::Application::getRunLoopEvent()->subscribe([runner]() {
+        if (runner->index >= runner->steps.size()) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (now < runner->due) return;
+        Step& step = runner->steps[runner->index++];
+        brls::Logger::info("[pc-smoke] --- {} ---", step.name);
+        step.action();
+        if (runner->index < runner->steps.size()) {
+            runner->due = std::chrono::steady_clock::now() +
+                std::chrono::milliseconds(runner->steps[runner->index].delay_ms);
+        }
+    });
 }
 
 } // namespace muvik

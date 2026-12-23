@@ -533,8 +533,32 @@ int main(int argc, char* argv[]) {
         brls::Logger::info("已模拟键盘输入");
     }
 
+    // 自检/截图钩子：在逻辑坐标（X,Y）注入一次鼠标移动。
+    // 走与真实鼠标相同的 processInput 路径（悬停焦点 / 输入源切换 /
+    // 顶部标签悬停高亮 / 提示栏键帽）。
+    if (const char* mp = std::getenv("MUVIK_MOUSE_POS")) {
+        int mx = 0, my = 0;
+        if (std::sscanf(mp, "%d,%d", &mx, &my) == 2) {
+            const int delay = std::getenv("MUVIK_MOUSE_POS_DELAY")
+                ? std::atoi(std::getenv("MUVIK_MOUSE_POS_DELAY")) : 700;
+            std::thread([mx, my, delay]() {
+                std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+                brls::sync([mx, my]() {
+                    brls::Application::injectRawMouse(
+                        brls::Point(static_cast<float>(mx), static_cast<float>(my)),
+                        brls::Point(1.0f, 0.0f), brls::Point(0.0f, 0.0f),
+                        false, false, false);
+                    brls::Application::setActiveEvent(true);
+                    brls::Logger::info("自检：注入鼠标位置 ({},{})", mx, my);
+                });
+            }).detach();
+        }
+    }
+
     // 功能级冒烟测试（仅 MUVIK_SMOKE 时运行）
     muvik::runFunctionalSmoke();
+    // 桌面键鼠冒烟测试（仅 MUVIK_PC_SMOKE 时运行）
+    muvik::runPcInputSmoke();
 
     while (brls::Application::mainLoop()) {
         // SIGTERM / SIGINT（Steam 退出游戏的信号）→ 正常退出流程。
@@ -576,12 +600,18 @@ int main(int argc, char* argv[]) {
             auto type = brls::Application::getInputType();
             const char* tn = (type == brls::InputType::KEYBOARD) ? "KEYBOARD"
                            : (type == brls::InputType::GAMEPAD)  ? "GAMEPAD"
+                           : (type == brls::InputType::MOUSE)    ? "MOUSE"
                                                                 : "TOUCH";
             brls::Logger::info("输入类型: {}", tn);
             brls::Logger::info("A 键图标: [{}]",
                 brls::Hint::getKeyIcon(brls::ControllerButton::BUTTON_A));
             brls::Logger::info("B 键图标: [{}]",
                 brls::Hint::getKeyIcon(brls::ControllerButton::BUTTON_B));
+            auto mp = brls::Application::getMousePosition();
+            brls::View* cf = brls::Application::getCurrentFocus();
+            brls::Logger::info("鼠标位置: ({:.0f},{:.0f}) 光标绘制={} 焦点={}",
+                mp.x, mp.y, brls::Application::isDrawCursor() ? "是" : "否",
+                cf ? cf->describe() : "空");
         }
 
         // 补足本帧剩余时间，避免忙等空转

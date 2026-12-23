@@ -88,23 +88,63 @@ namespace brls
 
         this->buildKeyboard();
 
-        // 提交完成 (手柄 START 键 / ☰)
+        // Muvik 补丁：进入文本输入态，全局键盘快捷键让路给文本编辑。
+        Application::pushTextInput();
+        textInputCaptured = true;
+
+        // 提交完成 (手柄 START 键 / ☰ / 键盘 Enter)
         this->registerAction(
             "hints/ok"_i18n, BUTTON_START, [this](...)
             {
-                Application::popActivity(EDIT_TEXT_DIALOG_POP_ANIMATION, [this](){
-                        this->summitEvent.fire();
-                    });
+                this->requestSubmit();
                 return true; }, true);
+        this->registerAction(
+            { BRLS_KBD_KEY_ENTER }, [this](...)
+            {
+                this->requestSubmit();
+                return true;
+            });
+        this->registerAction(
+            { BRLS_KBD_KEY_KP_ENTER }, [this](...)
+            {
+                this->requestSubmit();
+                return true;
+            });
 
-        // 取消退出 (手柄 B 键)
+        // 取消退出 (手柄 B 键 / 键盘 Esc)
         this->registerAction(
             "hints/back"_i18n, BUTTON_B, [this](...)
             {
-                Application::popActivity(EDIT_TEXT_DIALOG_POP_ANIMATION, [this](){
-                        this->cancelEvent.fire();
-                    });
+                this->requestCancel();
                 return true; });
+        this->registerAction(
+            { BRLS_KBD_KEY_ESCAPE }, [this](...)
+            {
+                this->requestCancel();
+                return true;
+            });
+
+        // 物理键盘光标移动 / 首尾跳转（文本输入态由对话框自己处理）
+        this->registerAction({ BRLS_KBD_KEY_LEFT }, [this](...)
+            {
+                this->cursorMoveEvent.fire(-1);
+                return true;
+            }, true);
+        this->registerAction({ BRLS_KBD_KEY_RIGHT }, [this](...)
+            {
+                this->cursorMoveEvent.fire(1);
+                return true;
+            }, true);
+        this->registerAction({ BRLS_KBD_KEY_HOME }, [this](...)
+            {
+                this->cursorMoveEvent.fire(-100000);
+                return true;
+            });
+        this->registerAction({ BRLS_KBD_KEY_END }, [this](...)
+            {
+                this->cursorMoveEvent.fire(100000);
+                return true;
+            });
 
         // 快捷退格 (手柄 X 键)
         this->registerAction("hints/delete"_i18n, BUTTON_X, [this](...)
@@ -179,7 +219,37 @@ namespace brls
         this->init = true;
     }
 
-    EditTextDialog::~EditTextDialog() = default;
+    EditTextDialog::~EditTextDialog()
+    {
+        this->releaseTextInput();
+    }
+
+    void EditTextDialog::releaseTextInput()
+    {
+        if (!textInputCaptured) return;
+        textInputCaptured = false;
+        Application::popTextInput();
+    }
+
+    void EditTextDialog::requestSubmit()
+    {
+        if (closing) return;
+        closing = true;
+        releaseTextInput();
+        Application::popActivity(EDIT_TEXT_DIALOG_POP_ANIMATION, [this]() {
+            this->summitEvent.fire();
+        });
+    }
+
+    void EditTextDialog::requestCancel()
+    {
+        if (closing) return;
+        closing = true;
+        releaseTextInput();
+        Application::popActivity(EDIT_TEXT_DIALOG_POP_ANIMATION, [this]() {
+            this->cancelEvent.fire();
+        });
+    }
 
     void EditTextDialog::buildKeyboard()
     {
@@ -210,6 +280,9 @@ namespace brls
                 if (cb) cb();
                 return true;
             });
+            // Muvik 补丁：屏幕键盘的按键是普通 Box，必须挂 TapGestureRecognizer
+            // 才能被鼠标/触摸点击（原来只能用手柄 A 键操作）。
+            key->addGestureRecognizer(new TapGestureRecognizer(key));
             return key;
         };
 
@@ -294,9 +367,7 @@ namespace brls
                 } else if (keyStr == "完成") {
                     w = 110.0f;
                     onClick = [this]() {
-                        Application::popActivity(EDIT_TEXT_DIALOG_POP_ANIMATION, [this](){
-                            this->summitEvent.fire();
-                        });
+                        this->requestSubmit();
                     };
                 } else if (keyStr == "http://") {
                     w = 88.0f;

@@ -654,3 +654,63 @@ static void shutdownActivities()
 - 原有 `action`、`TapGestureRecognizer` 与 disabled 逻辑不变。
 
 **兼容性**：仅影响底栏提示观感；动作触发与无障碍/触摸路径不变。
+
+
+---
+
+## 26. 桌面键鼠输入 / 文本输入 / 键鼠提示图元（Muvik 补丁）
+
+**文件**：
+- `library/include/borealis/core/input.hpp`、`library/lib/core/input.cpp`
+- `library/include/borealis/core/application.hpp`、`library/lib/core/application.cpp`
+- `library/include/borealis/platforms/glfw/glfw_input.hpp`、`library/lib/platforms/glfw/glfw_input.cpp`
+- `library/lib/platforms/glfw/glfw_ime.cpp`
+- `library/include/borealis/views/edit_text_dialog.hpp`、`library/lib/views/edit_text_dialog.cpp`
+- `library/lib/views/hint.cpp`
+- `library/include/borealis/views/scrolling_frame.hpp`
+
+**背景**：上游桌面端把键盘按键与鼠标左/右键并入虚拟手柄状态
+（`updateUnifiedControllerState` 用 `glfwGetKey` / `glfwGetMouseButton` 直接 OR 进
+controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导致：
+- 手柄模式与键鼠模式无法区分，底栏永远显示手柄图元；
+- 鼠标点击被当作触摸，悬停不能聚焦；右键没有返回；
+- 键盘字符回调未接入可用的字符事件，且全局键盘映射只有全屏/方向键；
+- `EditTextDialog` 没有文本输入态，全局快捷键会抢走打字按键；
+- `ScrollingFrame` 不响应鼠标滚轮。
+
+**修改**：
+
+1. **输入类型新增 `InputType::MOUSE`**，`setInputType` 同步刷新提示栏；
+   `Hint::getKeyIcon` 在 KEYBOARD / MOUSE 下输出 `Enter`/`Esc`/`Q`/`E` 或
+   `LMB`/`RMB`/`MMB`（中文 `左键`/`右键`/`中键`），并在键鼠模式下跳过
+   `BUTTON_BACK` 的无效提示。
+2. **`Application::processInput`**：
+   - 桌面鼠标移动/按键/滚轮不再走触摸路径；真实指针位置只在有鼠标事件时更新；
+   - 鼠标移动时按 `hitTest` 向上查找可聚焦父视图并 `giveFocus`（悬停聚焦），
+     排除已裁剪出 `ScrollingFrame` 的视图；静止鼠标或手柄导航不会抢焦点；
+   - 左键/中键/右键保留 `MouseState` 手势分发（Tap/Pan/Scroll）；
+   - 右键 `START` 映射为 `injectButton(BUTTON_B)`，中键映射为
+     `injectButton(BUTTON_X)`；
+   - 新增 `getMousePosition` / `getMouseLastActivityUsec` / `isMouseIdleForMs`、
+     `pushTextInput` / `popTextInput` / `isTextInputActive` 文本输入计数；
+   - 新增仅测试用的 `injectRawMouse`（按住按钮时跨帧保持）与
+     `injectKeyState`；`InputManager` 新增 `setCursorVisible` 与
+     `getKeyboardCharInputEvent`；`KeyState` 新增 `repeated`（用于过滤按住重复触发的开关类动作）。
+3. **GLFW 输入**：
+   - `updateUnifiedControllerState` 不再把键盘/鼠标 OR 进手柄按键，
+     只处理真实手柄并上报手柄输入源；键盘 `keyboardCallback` 上报键盘输入源并标记
+     `repeated`；`GLFWImeManager` 的 `char_callback` 始终触发字符事件；
+   - `GLFWInputManager` 实现 `setCursorVisible`（`GLFW_CURSOR_NORMAL/HIDDEN`），
+     鼠标非锁定时计算真实指针位移，滚轮用真实偏移。
+4. **`EditTextDialog`**：构造时 `pushTextInput()`、提交/取消/析构 `popTextInput()`；
+   新增 `requestSubmit()` / `requestCancel()`；注册物理键盘 Enter / Esc /
+   方向键 / Home / End 动作；屏幕键盘每个按键挂 `TapGestureRecognizer`，
+   支持鼠标/触摸点击。
+5. **播放器鼠标交互**：`MPVPlayerView::updateMouseInteraction()` 检测指针移动
+   自动显示 OSD，停止移动约 2.5 秒后隐藏指针（`setDrawCoursor(false)`），
+   退出播放页恢复指针（手柄模式保持隐藏）；新增 `stepPlaybackSpeed` 与静音状态。
+6. **ScrollingFrame**：`getContentHeight()` 改为 public（仅供滚轮/测试判断可滚动高度，
+   不改变滚动逻辑）。
+
+**兼容性**：手柄路径仍走 `injectButton` / `handleAction`，未改变手柄动作语义；
+触摸仍按原手势路径处理；键盘/鼠标仅在桌面平台被识别为独立输入源。
