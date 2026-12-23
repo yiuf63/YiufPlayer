@@ -124,6 +124,31 @@ int main() {
         CHECK_TRUE(r && r->title == "新标题", "覆盖写入生效");
     }
 
+    TEST_BEGIN("元数据存储 / 同文件名不同目录按完整路径隔离");
+    {
+        // 回归：metadata.dat 以完整路径为 key；两个目录里同名文件
+        // 不能互相串名，删除其中一条也不能影响另一条。
+        MediaMetadata a;
+        a.path = "/movies/A/clip.mp4";
+        a.title = "A 的电影";
+        MediaMetadata b;
+        b.path = "/movies/B/clip.mp4";
+        b.title = "B 的记录";
+        store.put(a);
+        store.put(b);
+        store.save();
+        store.load();
+
+        auto ra = store.get("/movies/A/clip.mp4");
+        auto rb = store.get("/movies/B/clip.mp4");
+        CHECK_TRUE(ra && ra->title == "A 的电影", "A 目录同名文件标题独立");
+        CHECK_TRUE(rb && rb->title == "B 的记录", "B 目录同名文件不被 A 串名");
+        store.remove("/movies/A/clip.mp4");
+        CHECK_FALSE(store.get("/movies/A/clip.mp4").has_value(), "删除 A 后 A 不存在");
+        auto rb2 = store.get("/movies/B/clip.mp4");
+        CHECK_TRUE(rb2 && rb2->title == "B 的记录", "删除 A 不影响 B");
+    }
+
     TEST_BEGIN("元数据存储 / 空路径防御");
     {
         size_t before = store.count();

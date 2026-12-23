@@ -436,6 +436,12 @@ CellMeta readVideoMeta(const MediaItem& item) {
     m.title = item.prettyDisplayTitle();
 
     if (meta && !meta->is_empty()) {
+        // 最近添加等路径直接从 MediaLibrary 取快照，display_title 可能还是空的；
+        // 此时也必须优先显示刮削标题，不能出现「标题是文件名、副标题/评分却
+        // 来自另一条刮削记录」的割裂。
+        if (item.display_title.empty() && !meta->title.empty()) {
+            m.title = meta->title;
+        }
         if (!meta->release_date.empty()) m.sub = meta->release_date.substr(0, 4);
         if (meta->runtime_minutes > 0) {
             if (!m.sub.empty()) m.sub += " · ";
@@ -1545,6 +1551,15 @@ void FileBrowserActivity::promptSearch() {
         [](const std::string& q) -> std::string {
             if (q.empty()) return {};
             auto all = MediaLibrary::getInstance().getItems();
+            // 与 renderLibraryContent() 同样先灌入刮削标题，否则状态行既可能
+            // 搜不到刮削标题，也会回显文件名。
+            auto& store = MetadataStore::getInstance();
+            for (auto& it : all) {
+                if (!it.display_title.empty()) continue;
+                if (auto meta = store.get(it.path); meta && !meta->title.empty()) {
+                    it.display_title = meta->title;
+                }
+            }
             all = LibraryViewOptions::get().apply(std::move(all), q);
             if (all.empty()) return i18n::tr("library.search_no_results", "没有找到匹配项");
             std::string status = i18n::tr("library.search_found", "找到 ") +
@@ -2169,6 +2184,10 @@ bool FileBrowserActivity::buildResumeHero(ResumeHeroSpec& out) const {
     out = ResumeHeroSpec{};
     out.item = *it;
     out.title = it->prettyDisplayTitle();
+    if (auto meta = MetadataStore::getInstance().get(it->path);
+        meta && !meta->title.empty()) {
+        out.title = meta->title;
+    }
 
     // 探测分辨率与编码，供续播块的 chips 使用。
     //

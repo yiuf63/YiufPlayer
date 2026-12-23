@@ -5964,9 +5964,10 @@ def check_scrape_display(tmpdir, media):
     import numpy as np
     a = load_ppm(str(out))
     g = a.mean(axis=2)
-    # 列表区域应当有文字（标题/年份/评分都是亮像素）
+    # 最近添加行应显示刮削标题/年份/评分（亮像素）。首页压缩后目录卡高 164、
+    # 单个目录走双列宽卡，最近添加行落在窗口高度约 35%~55% 区间。
     h, w = g.shape
-    band = g[int(h * 0.60):int(h * 0.78), int(w * 0.15):int(w * 0.75)]
+    band = g[int(h * 0.35):int(h * 0.55), int(w * 0.15):int(w * 0.75)]
     ink = int((band > 150).sum())
     record("刮削", "列表项有文字内容", ink > 300, f"亮像素 {ink}")
 
