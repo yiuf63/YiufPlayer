@@ -106,13 +106,6 @@ class KeyboardKey : public Box
         hideHighlight="true"
         backgroundColor="@theme/brls/backdrop">
 
-        <brls:Label
-            id="brls/dialog/header"
-            fontSize="24"
-            marginTop="24"
-            marginBottom="16"
-            textColor="@theme/brls/text"/>
-
         <brls:Box
             id="brls/dialog/applet"
             width="720"
@@ -120,6 +113,15 @@ class KeyboardKey : public Box
             alignItems="center"
             axis="column"
             backgroundColor="@theme/brls/dialog/background">
+
+            <brls:Label
+                id="brls/dialog/header"
+                width="680"
+                horizontalAlign="left"
+                fontSize="24"
+                marginTop="24"
+                marginBottom="16"
+                textColor="@theme/brls/text"/>
 
             <brls:Label
                 id="brls/dialog/label"

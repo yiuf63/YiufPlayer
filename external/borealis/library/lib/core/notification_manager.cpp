@@ -28,8 +28,9 @@ NotificationManager::NotificationManager()
 {
     float width = Application::getStyle().getMetric("brls/notification/width");
     this->setWidth(width);
-    // 右上角状态条下方、留 8px 内缩，不再压在时间/电量上。
-    this->setTranslationX(Application::ORIGINAL_WINDOW_WIDTH - width);
+    // 右上角状态条下方、留 8px 内缩，不再压在时间/电量上；
+    // 右侧也留出安全边距，避免胶囊贴住屏幕边缘。
+    this->setTranslationX(Application::ORIGINAL_WINDOW_WIDTH - width - 28.0f);
     auto style = Application::getStyle();
     this->setTranslationY(style.getMetric("brls/applet_frame/header_height") + 8.0f);
     this->setAxis(Axis::COLUMN);
@@ -82,7 +83,9 @@ Notification::Notification(const std::string& text)
     // 背景由 draw() 自绘成暗色半透明胶囊（主题色），文字用主题主文字色。
     auto style    = Application::getStyle();
     float padding = style.getMetric("brls/notification/padding");
-    this->setPadding(padding * 0.85f);
+    // 左侧额外留出状态点（x+16、半径 3.5）与 8px 间距，避免文字压住图标。
+    this->setPadding(padding * 0.85f, padding * 0.85f,
+                     padding * 0.85f, padding * 0.85f + 24.0f);
     float width = style.getMetric("brls/notification/width");
     this->setWidth(width);
     this->label = new Label();

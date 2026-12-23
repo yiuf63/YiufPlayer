@@ -286,8 +286,9 @@ void PlayerActivity::showPlaylistDialog() {
         row.icon = ui::Icon::Video;
         row.title = playlistRowTitle(item, i);
 
+        // 当前项的「正在播放」由右侧徽标表达一次即可；副标题留给
+        // 上次观看进度/已看完等额外信息，避免同一行出现两次「正在播放」。
         HistoryRecord rec;
-        if (is_current) row.subtitle = i18n::tr("player.playing", "正在播放");
         if (PlaybackHistory::getInstance().getRecord(item.path, rec)) {
             if (rec.completed) {
                 if (!row.subtitle.empty()) row.subtitle += " · ";

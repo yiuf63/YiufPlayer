@@ -29,9 +29,9 @@ namespace muvik {
 
 class MediaFolderCard : public brls::Box {
 public:
-    // 卡片高 216：拼贴区全幅铺满 + 底部 scrim 叠印标题/副标题/计数。
-    // 在 1280 宽、无侧栏、四列时每张卡约 284×206（含内缩）。
-    static constexpr float HEIGHT = 216.0f;
+    // 卡片高 176：16:9 接近 284×160 的媒体卡比例，底部 scrim 叠印标题/副标题/计数。
+    // 首屏在「继续观看」之后仍能露出「最近添加」的第一条内容。
+    static constexpr float HEIGHT = 176.0f;
 
     // covers 最多取 4 个，用来铺四宫格；不足 4 个的位置留空，
     // 不复制已有条目来「补齐」—— 复制出来的画面会让用户以为有两部片。

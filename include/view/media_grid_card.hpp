@@ -19,7 +19,7 @@ namespace muvik {
 
 class MediaGridCard : public brls::Box {
 public:
-    static constexpr float HEIGHT = 200.0f;
+    static constexpr float HEIGHT = 184.0f;
 
     MediaGridCard(MediaItem item, std::string title, std::string subtitle,
                   float progress = -1.0f);

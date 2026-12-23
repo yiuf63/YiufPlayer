@@ -58,8 +58,8 @@ public:
     // 208：首屏只剩 4 条内容带，目录卡露一半、「最近添加」在屏幕外。
     // 176：下方多露 32px，但实测缩略图占满后文字区太挤 ——
     //      副标题紧贴片名，渐变也没铺够，可读性反而下降。
-    // 192：折中。既让「最近添加」进首屏，又给两行文字留出呼吸。
-    static constexpr float HEIGHT = 192.0f;
+    // 184：收紧上下留白，仍容纳片名/元信息/进度/按钮，并让首屏多露出最近添加。
+    static constexpr float HEIGHT = 184.0f;
     static constexpr float COMPACT_H = 96.0f;
 
     explicit ResumeHero(ResumeHeroSpec spec);

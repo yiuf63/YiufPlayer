@@ -79,29 +79,34 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     // 偏蓝发灰，选中行像一块「被染色的塑料」；新视觉靠表面明度 + 描边 +
     // 左侧短条表达焦点，强调色只做点到为止的着色。
     const ui::Palette& p = pal;
+    const float row_r = ui::radius::md;
+    // 选中与焦点是两套独立信息：
+    //   · 选中项始终保持强调色底 + 左侧短条（焦点移到别处也不会丢）
+    //   · 焦点只提亮一档 + 2px 强调色描边，不再把选中底色冲成普通行
     const NVGcolor idle_fill = selected_ ? ui::rgba(p.accent, 0.14f)
                                          : ui::mix(p.surface, p.bg, 0.22f);
-    const NVGcolor focus_fill = ui::mix(p.surfaceRaised, p.accent, 0.045f);
-    ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
+    const NVGcolor focus_fill = selected_ ? ui::rgba(p.accent, 0.22f)
+                                          : ui::mix(p.surfaceRaised, p.accent, 0.045f);
+    ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
                       ui::mix(idle_fill, focus_fill, fa));
 
-    // 细描边：未选中低对比界线，选中被强调色覆盖。
-    ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
+    // 普通行只留很淡的边界；选中行与聚焦行由强调色承担。
+    ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
                         ui::rgba(p.outline, 0.55f * (1.0f - fa)), 1.0f);
-
     if (selected_ && fa <= 0.01f) {
-        ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
-                            ui::rgba(p.accent, 0.32f), 1.0f);
+        ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
+                            ui::rgba(p.accent, 0.42f), 1.0f);
     }
-    if (selected_ || fa > 0.01f) {
-        const float bar_a = selected_ ? std::max(0.65f, fa) : fa;
+    // 左侧短条只标记「选中」；焦点不再额外复制一条竖条或外发光。
+    if (selected_) {
+        const float bar_a = std::max(0.75f, fa);
         const float bar_h = 26.0f * bar_a;
         ui::fillRoundRect(vg, card_x + 4.0f, y + height * 0.5f - bar_h * 0.5f,
                           3.0f, bar_h, 1.5f, ui::rgba(p.accent, bar_a));
     }
     if (fa > 0.01f) {
-        ui::drawFocusGlow(vg, card_x, card_y, card_w, card_h, ui::radius::lg,
-                          ui::rgba(p.accent, fa * 0.9f));
+        ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
+                            ui::rgba(p.accent, fa), 2.0f);
     }
 
     // 左侧：16:9 缩略图或类型图标块。

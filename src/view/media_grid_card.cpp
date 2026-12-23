@@ -41,7 +41,7 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
 
     const auto& pal = ui::palette();
     const bool focused = this->isFocused();
-    const float r = ui::radius::lg;
+    const float r = ui::radius::md;
 
     const float cx = x + INSET_X;
     const float cy = y + INSET_TOP;
@@ -64,7 +64,7 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
                                           ui::rgba(ui::hex(0x05080D), 0.92f));
         nvgBeginPath(vg);
         nvgRoundedRectVarying(vg, cx, cy + ch - scrim_h, cw, scrim_h,
-                              r, r, r, 0.0f);
+                              0.0f, 0.0f, r, r);
         nvgFillPaint(vg, fade);
         nvgFill(vg);
     }
@@ -97,8 +97,8 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
         const float by = cy + 10.0f;
         ui::fillRoundRect(vg, bx, by, bw, 22.0f, 11.0f, ui::hex(0x000000, 0.62f));
         ui::strokeRoundRect(vg, bx, by, bw, 22.0f, 11.0f,
-                            ui::rgba(pal.text, 0.16f), 1.0f);
-        ui::text(vg, bx + bw * 0.5f, by + 11.0f, ui::font::caption(), pal.text,
+                            ui::rgba(ui::hex(0xFFFFFF), 0.18f), 1.0f);
+        ui::text(vg, bx + bw * 0.5f, by + 11.0f, ui::font::caption(), ui::hex(0xFFFFFF),
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge_, ui::Weight::Strong);
     }
 

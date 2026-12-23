@@ -213,6 +213,20 @@ public:
     }
 };
 
+// 设置页根容器：默认焦点落在当前选中的左侧分类，而不是永远第一项。
+class SettingsRootBox : public brls::Box {
+public:
+    brls::View* getDefaultFocus() override {
+        if (focus_provider_) {
+            if (auto* v = focus_provider_()) {
+                if (v->isFocusable()) return v;
+            }
+        }
+        return brls::Box::getDefaultFocus();
+    }
+    std::function<brls::View*()> focus_provider_;
+};
+
 // 收集容器里的可聚焦控件（卡片装在行 Box 里，所以要下探两层）。
 // 列表重建后必须有人把焦点接过来：焦点一旦落在被删掉的子项上，
 // View 析构会把它置空，手柄按 A 就没有反应，ScrollingFrame 还会
@@ -2295,10 +2309,8 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
                                  info_fn();
                                  return true;
                              });
-        // 全宽：负边距 + 宽度补偿，让剧照铺满内容区（见原注释）。
-        hero->setMarginLeft(-CONTENT_SAFE_MARGIN);
-        hero->setWidthPercentage(
-            100.0f + (CONTENT_SAFE_MARGIN * 2.0f / 1184.0f) * 100.0f);
+        // 与下方媒体卡同宽（内容区 100%），使用圆角卡片而不是贴边全宽。
+        hero->setWidthPercentage(100.0f);
         library_list_->addView(hero);
         if (hero->isCompact()) {
             library_list_->addView(new SectionHeader(
@@ -2861,7 +2873,8 @@ brls::View* FileBrowserActivity::createSettingsView() {
             brls::Logger::info("自检：设置页打开分类 {}", cat);
         }
     }
-    auto* root = new brls::Box();
+    auto* settings_root = new SettingsRootBox();
+    auto* root = settings_root;
     root->setAxis(brls::Axis::ROW);
     root->setGrow(1.0f);
     root->setAlignItems(brls::AlignItems::STRETCH);
@@ -2900,6 +2913,17 @@ brls::View* FileBrowserActivity::createSettingsView() {
     root->addView(right);
 
     renderSettingsContent();
+    settings_root->focus_provider_ = [this]() -> brls::View* {
+        if (!settings_menu_) return nullptr;
+        int i = 0;
+        for (auto* child : settings_menu_->getChildren()) {
+            auto* cell = dynamic_cast<MediaCell*>(child);
+            if (!cell) continue;
+            if (i == settings_category_) return cell;
+            ++i;
+        }
+        return nullptr;
+    };
     return root;
 }
 

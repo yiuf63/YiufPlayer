@@ -61,7 +61,7 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     const float cw = width - INSET_X * 2.0f;
     const float ch = height - INSET_TOP - INSET_BOTTOM;
     const float thumbH = ch;   // 整图铺满，文字叠印在上面
-    const float r = ui::radius::lg;
+    const float r = ui::radius::md;
 
     // 底板只在没有缩略图时可见（有图时整图会盖住它）。
     // 保留是为了 n==0 的空目录仍有形体。
@@ -93,9 +93,11 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
         const float bw = std::max(24.0f, ui::textWidth(vg, ui::font::caption(), count) + 14.0f);
         const float bx = cx + cw - 10.0f - bw;
         const float by = cy + 10.0f;
-        ui::fillRoundRect(vg, bx, by, bw, 22.0f, 11.0f, ui::hex(0x000000, 0.58f));
-        ui::strokeRoundRect(vg, bx, by, bw, 22.0f, 11.0f, ui::rgba(pal.text, 0.16f), 1.0f);
-        ui::text(vg, bx + bw * 0.5f, by + 11.0f, ui::font::caption(), pal.text,
+        ui::fillRoundRect(vg, bx, by, bw, 22.0f, 11.0f, ui::hex(0x000000, 0.62f));
+        ui::strokeRoundRect(vg, bx, by, bw, 22.0f, 11.0f,
+                            ui::rgba(ui::hex(0xFFFFFF), 0.18f), 1.0f);
+        // 叠印在图片上的角标不随浅色主题反转为深字（黑底深字会看不见）。
+        ui::text(vg, bx + bw * 0.5f, by + 11.0f, ui::font::caption(), ui::hex(0xFFFFFF),
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, count, ui::Weight::Strong);
     }
 
@@ -113,7 +115,9 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
                                        nvgRGBAf(0, 0, 0, 0.0f),
                                        nvgRGBAf(0, 0, 0, 0.88f));
         nvgBeginPath(vg);
-        nvgRect(vg, cx, cy + ch - scrim_h, cw, scrim_h);
+        // 只给下方两个角倒角；整块矩形会盖住图片的圆角，露出黑色直角。
+        nvgRoundedRectVarying(vg, cx, cy + ch - scrim_h, cw, scrim_h,
+                              0.0f, 0.0f, r, r);
         nvgFillPaint(vg, g);
         nvgFill(vg);
     }

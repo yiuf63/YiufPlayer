@@ -92,10 +92,9 @@ bool ResumeHero::inInfoButton(float lx, float ly, float width, float height) con
         const float sy = height * 0.5f - 18.0f;
         return lx >= sx && lx <= sx + sw && ly >= sy && ly <= sy + 36.0f;
     }
-    constexpr float CONTENT_INSET = 48.0f;
-    const float left = CONTENT_INSET + ui::space::lg;
-    const float btnY = height * 0.76f;
-    const float btnH = height * 0.20f;
+    const float left = ui::space::lg;
+    const float btnY = height * 0.72f;
+    const float btnH = height * 0.19f;
     if (ly < btnY || ly > btnY + btnH) return false;
     const std::string primary = spec_.can_resume
         ? i18n::tr("resume.play", "继续播放") : i18n::tr("resume.play", "播放");
@@ -121,11 +120,9 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
     if (std::abs(target - focus_anim_) < 0.004f) focus_anim_ = target;
     const float fa = focus_anim_;
 
-    // 沉浸式：全宽时不要圆角。
-    //
-    // 设计稿的续播区是「剧照铺满到屏幕边缘」，圆角会在四角留出背景色，
-    // 立刻读成"一个卡片"，与沉浸感冲突。
-    const float r = 0.0f;
+    // 与下方媒体卡一致：18px 内的圆角卡片（v4 卡片体系 radius::md=14）。
+    // 四周与页面内容保持 48px 安全边距，不再贴屏幕边缘铺满。
+    const float r = ui::radius::md;
 
     if (has_art_) {
         // ── 有图：大卡 ──
@@ -163,7 +160,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                                             nvgRGBAf(0, 0, 0, 0.86f),
                                             nvgRGBAf(0, 0, 0, 0.0f));
         nvgBeginPath(vg);
-        nvgRect(vg, x, y, gradW, height);
+        nvgRoundedRect(vg, x, y, width, height, r);
         nvgFillPaint(vg, side_g);
         nvgFill(vg);
         // 前 40% 再补一层半透明压暗，把文字区的不透明度抬到 0.9 以上，
@@ -174,7 +171,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                                                nvgRGBAf(0, 0, 0, 0.50f),
                                                nvgRGBAf(0, 0, 0, 0.0f));
             nvgBeginPath(vg);
-            nvgRect(vg, x, y, solidW, height);
+            nvgRoundedRect(vg, x, y, width, height, r);
             nvgFillPaint(vg, solid);
             nvgFill(vg);
         }
@@ -188,30 +185,21 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                                              nvgRGBAf(0, 0, 0, 0.0f),
                                              nvgRGBAf(0, 0, 0, 0.55f));
             nvgBeginPath(vg);
-            nvgRect(vg, x, y + height - bh, width, bh);
+            nvgRoundedRect(vg, x, y, width, height, r);
             nvgFillPaint(vg, bot);
             nvgFill(vg);
         }
+        ui::strokeRoundRect(vg, x, y, width, height, r,
+                            ui::rgba(pal.outline, 0.55f), 1.0f);
 
         const float pad = ui::space::lg;
-        // 文案左边界。
-        //
-        // 续播区现在是全宽（用负边距突破了内容区的 48px 左右留白），
-        // 所以绘制时的 x 可能是负值。文字若直接按 x + 内边距 定位，
-        // 会被推出屏幕左缘 —— 实测 "Harbor" 显示成 "arbor"。
-        // 这里把「内容安全边距」补回来，让文字与原内容区左缘对齐。
-        constexpr float CONTENT_INSET = 48.0f;   // 与 CONTENT_SAFE_MARGIN 一致
-        const float left = std::max(x, 0.0f) + CONTENT_INSET + pad;
+        // 续播卡现在与内容区同宽，文案直接按卡内 16px 内边距定位。
+        const float left = x + pad;
 
-        // 时间条放在左上：设计稿里它是 eyebrow（小号、弱化）
+        // eyebrow 只保留季集号；剩余时间合并进下方元信息行，避免独占一行。
         std::string eyebrow;
         const std::string ep = resumeEpisodeLabel(spec_.season, spec_.episode);
         if (!ep.empty()) eyebrow = ep;
-        if (spec_.can_resume && spec_.duration > 0) {
-            if (!eyebrow.empty()) eyebrow += " · ";
-            const int64_t remain = spec_.duration - spec_.position;
-            eyebrow += i18n::tr("resume.remaining", "还剩 ") + resumeTimeLabel(remain > 0 ? remain : 0);
-        }
 
         const float ratio = (spec_.duration > 0)
             ? std::clamp(static_cast<float>(spec_.position) /
@@ -222,7 +210,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         const std::string title = spec_.title.empty() ? spec_.item.name : spec_.title;
         const float title_size = ui::font::display() * 1.35f;
         const float titleMaxW = width * 0.55f;
-        float baseline = y + height * 0.50f;
+        float baseline = y + height * 0.47f;
 
         // 有剧照时文字压在深色渐变上，固定使用浅色；
         // 否则浅色主题的深色文字会压在深色压暗层上，难以辨认。
@@ -232,7 +220,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         // eyebrow 在片名上方
         if (!eyebrow.empty()) {
-            ui::textClipped(vg, left, y + height * 0.24f, ui::font::body(),
+            ui::textClipped(vg, left, y + height * 0.19f, ui::font::body(),
                             ui::rgba(ui::hex(0xE6ECF2), 0.95f),
                             NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE, eyebrow, titleMaxW);
         }
@@ -254,8 +242,12 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             if (spec_.duration > 0) {
                 add(MediaScanner::formatDuration(spec_.duration));
             }
+            if (spec_.can_resume && spec_.duration > 0) {
+                const int64_t remain = spec_.duration - spec_.position;
+                add(i18n::tr("resume.remaining", "还剩 ") + resumeTimeLabel(remain > 0 ? remain : 0));
+            }
             if (!meta.empty()) {
-                ui::textClipped(vg, left, y + height * 0.585f,
+                ui::textClipped(vg, left, y + height * 0.59f,
                                 ui::font::detail(),
                                 ui::rgba(ui::hex(0xE6ECF2), 0.92f),
                                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta,
@@ -265,7 +257,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         // 进度条 + 百分比：设计稿是「细条 + 右端百分比」，在片名下方
         const float barW = width * 0.30f;
-        const float barY = y + height * 0.68f;
+        const float barY = y + height * 0.66f;
         ui::fillRoundRect(vg, left, barY, barW, 5.0f, 2.5f,
                           ui::rgba(ui::hex(0xFFFFFF), 0.22f));
         if (ratio > 0.0f) {
@@ -282,8 +274,8 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         // 两个按钮：主按钮（冰蓝填充）+ 次按钮（描边）
         // 设计稿里它们并排，是续播块的主要操作面。
         {
-            const float btnY = y + height * 0.76f;
-            const float btnH = height * 0.20f;
+            const float btnY = y + height * 0.72f;
+            const float btnH = height * 0.19f;
 
             const std::string primary = spec_.can_resume
                 ? i18n::tr("resume.play", "继续播放") : i18n::tr("resume.play", "播放");

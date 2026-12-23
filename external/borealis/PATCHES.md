@@ -742,3 +742,8 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 
 **兼容性**：默认字母布局/焦点流程不变；仅在绘制阶段按主题计算 Label 文字色，
 不影响手柄 A/B/X/Y、物理键盘输入、Shift/符号切换与提交/取消路径。
+
+
+## 28. 通知胶囊左侧图标避让与右侧安全边距
+
+`Notification` 左侧状态点固定在 x+16、半径 3.5，但 `Notification` 的 padding 之前四边相同（约 12px），文字从 x+12 起排，压住了状态点；`NotificationManager` 的 `translationX = ORIGINAL_WINDOW_WIDTH - width` 也让胶囊贴住屏幕右缘。现在把左内边距额外加 24px 让文字避开状态点，并把整体左移 28px 留出右侧安全边距（见 `library/lib/core/notification_manager.cpp`）。

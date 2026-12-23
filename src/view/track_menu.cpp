@@ -4,10 +4,15 @@
 #include <vector>
 #include "view/track_menu.hpp"
 #include "view/media_cell.hpp"
+#include "view/tool_button.hpp"
+#include "ui/design.hpp"
 #include "ui/icons.hpp"
 #include "utils/i18n.hpp"
+#include <borealis/core/application.hpp>
 #include <borealis/views/dialog.hpp>
+#include <borealis/views/label.hpp>
 #include <borealis/views/scrolling_frame.hpp>
+#include <cctype>
 
 namespace muvik {
 
@@ -16,9 +21,9 @@ namespace {
 // 对话框里的一行 = 卡片行（比主界面矮一档，这样 6~7 条能一屏看完）。
 constexpr float kDialogRowHeight = 64.0f;
 
-void addRow(brls::Box* list, ui::Icon icon, const std::string& title,
-            const std::string& subtitle, const std::string& badge,
-            std::function<void()> on_click) {
+MediaCell* addRow(brls::Box* list, ui::Icon icon, const std::string& title,
+                  const std::string& subtitle, const std::string& badge,
+                  std::function<void()> on_click) {
     auto* cell = new MediaCell(icon, title, subtitle);
     cell->setHeight(kDialogRowHeight);
     if (!badge.empty()) cell->setBadge(badge);
@@ -27,6 +32,57 @@ void addRow(brls::Box* list, ui::Icon icon, const std::string& title,
         return true;
     });
     list->addView(cell);
+    return cell;
+}
+
+// 常见语言代码 → 可读名称（避免列表里出现 chi / eng / aac · chi 这种元数据串）。
+std::string audioLangLabel(const std::string& lang) {
+    std::string l;
+    for (char c : lang) l.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    if (l == "chi" || l == "zho" || l == "zh") return i18n::tr("player.lang_zh", "中文");
+    if (l == "eng" || l == "en") return i18n::tr("player.lang_en", "英语");
+    if (l == "jpn" || l == "ja") return i18n::tr("player.lang_ja", "日语");
+    if (l == "kor" || l == "ko") return i18n::tr("player.lang_ko", "韩语");
+    if (l == "spa" || l == "es") return i18n::tr("player.lang_es", "西班牙语");
+    if (l == "fra" || l == "fre" || l == "fr") return i18n::tr("player.lang_fr", "法语");
+    if (l == "deu" || l == "ger" || l == "de") return i18n::tr("player.lang_de", "德语");
+    if (l == "rus" || l == "ru") return i18n::tr("player.lang_ru", "俄语");
+    if (l == "ita" || l == "it") return i18n::tr("player.lang_it", "意大利语");
+    if (l == "por" || l == "pt") return i18n::tr("player.lang_pt", "葡萄牙语");
+    if (l == "und") return {};
+    return lang;
+}
+
+std::string upperCodec(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// 音轨/字幕弹层的统一头部：标题在左、关闭 × 在右，不再用横跨整宽的底部返回按钮。
+brls::Box* makeDialogHeader(brls::Dialog* dialog, const std::string& title) {
+    const auto& pal = ui::palette();
+    auto* head = new brls::Box();
+    head->setAxis(brls::Axis::ROW);
+    head->setAlignItems(brls::AlignItems::CENTER);
+    head->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
+    head->setWidthPercentage(100.0f);
+    head->setMarginBottom(8.0f);
+    head->setPadding(0.0f, 14.0f, 0.0f, 14.0f);
+
+    auto* label = new brls::Label();
+    label->setText(title);
+    label->setFontSize(ui::font::title());
+    label->setTextColor(pal.text);
+    head->addView(label);
+
+    auto* close = new ToolButton("", ui::Icon::Close, 14.0f);
+    close->setCompact(true);
+    close->registerClickAction([dialog](brls::View*) {
+        dialog->close();
+        return true;
+    });
+    head->addView(close);
+    return head;
 }
 
 } // namespace
@@ -210,44 +266,70 @@ void TrackSelectionDialog::showAudioDialog(
 ) {
     brls::Box* container = new brls::Box();
     container->setAxis(brls::Axis::COLUMN);
-    container->setWidth(560);
+    container->setWidthPercentage(100.0f);
+    container->setAlignItems(brls::AlignItems::STRETCH);
 
     brls::ScrollingFrame* scroller = new brls::ScrollingFrame();
-    scroller->setHeight(dialogScrollMax());
+    scroller->setWidthPercentage(100.0f);
     styleScrollingFrame(scroller);
 
     brls::Box* list = new brls::Box();
     list->setAxis(brls::Axis::COLUMN);
-    list->setPaddingBottom(20.0f);
+    list->setWidthPercentage(100.0f);
+    list->setPaddingBottom(8.0f);
 
     brls::Dialog* dialog = new brls::Dialog(container);
-    list->addView(new SectionHeader(i18n::tr("player.audio_track", "音轨") + " · " +
-                                    std::to_string(audio_tracks.size()) + " " + i18n::tr("player.tracks_count", "条")));
+    container->addView(makeDialogHeader(
+        dialog, i18n::tr("player.audio_track", "音轨") + " · " +
+                    std::to_string(audio_tracks.size()) + " " +
+                    i18n::tr("player.tracks_count", "条轨道")));
 
+    MediaCell* focus_cell = nullptr;
     if (audio_tracks.empty()) {
-        addRow(list, ui::Icon::Info, i18n::tr("player.no_audio_tracks", "没有可切换的音轨"),
-               i18n::tr("player.no_audio_tracks_desc", "当前文件只包含一条音频或不含音频"), "", nullptr);
+        focus_cell = addRow(list, ui::Icon::Info,
+                            i18n::tr("player.no_audio_tracks", "没有可切换的音轨"),
+                            i18n::tr("player.no_audio_tracks_desc", "当前文件只包含一条音频或不含音频"),
+                            "", nullptr);
     } else {
         for (const auto& track : audio_tracks) {
-            std::string detail = track.codec.empty() ? i18n::tr("player.audio_track_label", "音频轨道") : track.codec;
-            if (!track.lang.empty()) detail += " · " + track.lang;
+            std::string title = track.title;
+            if (title.empty()) title = audioLangLabel(track.lang);
+            if (title.empty()) {
+                title = i18n::tr("player.audio_track_label", "音频轨道") + " #" +
+                        std::to_string(track.id);
+            }
+            std::string detail;
+            if (!track.codec.empty()) detail = upperCodec(track.codec);
+            if (!track.title.empty() && !track.lang.empty()) {
+                const std::string lang = audioLangLabel(track.lang);
+                if (!lang.empty()) {
+                    if (!detail.empty()) detail += " · ";
+                    detail += lang;
+                }
+            }
+            if (detail.empty()) detail = i18n::tr("player.audio_track_label", "音频轨道");
+
             const int tid = track.id;
-            addRow(list, ui::Icon::Audio, track.displayName(), detail,
-                   track.selected ? i18n::tr("player.in_use", "使用中") : "",
-                   [dialog, on_select_track, tid]() {
-                       if (on_select_track) on_select_track(tid);
-                       dialog->close();
-                   });
+            MediaCell* cell = addRow(
+                list, ui::Icon::Audio, title, detail,
+                track.selected ? i18n::tr("player.in_use", "使用中") : "",
+                [dialog, on_select_track, tid]() {
+                    if (on_select_track) on_select_track(tid);
+                    dialog->close();
+                });
+            if (!focus_cell || track.selected) focus_cell = cell;
         }
     }
 
     scroller->setContentView(list);
-    // 音轨多时（8 条以上）同样会超出 —— 用同一动态上限。
     scroller->setHeight(contentHeight(list, dialogScrollMax()));
     container->addView(scroller);
-
-    dialog->addButton(i18n::tr("common.back", "返回"), []() {});
     dialog->open();
+    // 焦点默认落在当前使用中的音轨，用户按 A 即可确认，不必先跳过「返回」按钮。
+    brls::sync([focus_cell]() {
+        if (focus_cell && !brls::Application::isViewDead(focus_cell))
+            brls::Application::giveFocus(focus_cell);
+    });
 }
 
 } // namespace muvik
