@@ -601,6 +601,27 @@ void MediaLibrary::load() {
                     item.first_indexed = item.modified;   // 旧缓存兜底
                     needs_upgrade = true;
                 }
+                // v4 才有外挂字幕列：第 8 列是数量，其后每列一条字幕路径。
+                // 旧缓存（v3 及更早）没有这些列：读回时 matched_subtitles
+                // 恒为空 —— 表现是「首次扫描列表有『含字幕』，重启后徽标
+                // 消失」（实测真实 mkv+ass 复现）。这里对旧缓存从磁盘重算
+                // 一次并回写，升级后无需重扫即可恢复。
+                if (f.size() >= 8) {
+                    int sub_count = 0;
+                    try { sub_count = std::stoi(f[7]); } catch (...) { sub_count = 0; }
+                    if (sub_count < 0) sub_count = 0;
+                    const int available = static_cast<int>(f.size()) - 8;
+                    for (int k = 0; k < sub_count && k < available; ++k) {
+                        item.matched_subtitles.push_back(f[8 + k]);
+                    }
+                    if (available < sub_count) needs_upgrade = true;
+                } else {
+                    if (item.is_video()) {
+                        item.matched_subtitles =
+                            MediaScanner::findMatchingSubtitles(item.path);
+                    }
+                    needs_upgrade = true;
+                }
                 items_.push_back(std::move(item));
             }
         }
@@ -648,14 +669,18 @@ void MediaLibrary::save() const {
     // 2) 媒体缓存（原子写入）
     {
         std::ostringstream cache;
-        cache << "# Yiuf Player library cache v3\n";
-        cache << "# path|name|type|size|ext|mtime|first_indexed\n";
+        cache << "# Yiuf Player library cache v4\n";
+        cache << "# path|name|type|size|ext|mtime|first_indexed|sub_count|sub_path...\n";
         for (const auto& item : items_snapshot) {
             const char* t = item.is_video() ? "v" : (item.is_audio() ? "a" : "u");
-            writePipeLine(cache, {item.path, item.name, t,
-                                  std::to_string(item.size), item.extension,
-                                  std::to_string(item.modified),
-                                  std::to_string(item.first_indexed)});
+            std::vector<std::string> fields = {
+                item.path, item.name, t,
+                std::to_string(item.size), item.extension,
+                std::to_string(item.modified),
+                std::to_string(item.first_indexed),
+                std::to_string(item.matched_subtitles.size())};
+            for (const auto& sub : item.matched_subtitles) fields.push_back(sub);
+            writePipeLine(cache, fields);
         }
         atomicWriteFile(cacheFilePath(), cache.str());
     }

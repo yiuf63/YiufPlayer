@@ -131,13 +131,13 @@ int main() {
     CHECK_EQ(lib.getAudios().size(), (size_t)2, "音乐不受影响");
     CHECK_FALSE(lib.removeFolder("/tmp/not_in_library"), "移除不存在的文件夹返回 false");
 
-    // ── 旧缓存升级（v2 无 first_indexed → v3 自动迁移）──
+    // ── 旧缓存升级（v2 无 first_indexed / 无外挂字幕 → v4 自动迁移）──
     //
     // 实测过的问题：只做内存兜底、不回写文件。塞一份 v2 缓存进去
     // 启动一次，文件仍是 v2 且第 7 列为空 —— 等于永远不升级，
     // 每次启动都要重新兜一次，而且用户看到的「最近添加」顺序
     // 在升级前后可能不一致。
-    TEST_BEGIN("媒体库 / 旧缓存自动升级到 v3");
+    TEST_BEGIN("媒体库 / 旧缓存自动升级到 v4");
     {
         const std::string cfgroot = "/tmp/muvik_test_library/yiufplayer";
         const std::string cache = cfgroot + "/library_cache.dat";
@@ -166,23 +166,102 @@ int main() {
         std::string header, cols;
         std::getline(in, header);
         std::getline(in, cols);
-        const bool v3 = header.find("v3") != std::string::npos;
-        CHECK_TRUE(v3, v3 ? "缓存版本已升到 v3" : "缓存未升级到 v3");
+        const bool v4 = header.find("v4") != std::string::npos;
+        CHECK_TRUE(v4, v4 ? "缓存版本已升到 v4" : "缓存未升级到 v4");
         CHECK_TRUE(cols.find("first_indexed") != std::string::npos,
                    "列头含 first_indexed");
+        CHECK_TRUE(cols.find("sub_count") != std::string::npos,
+                   "列头含外挂字幕列 sub_count");
 
-        // 旧条目缺入库时间时回退成 mtime，而不是「现在」
+        // 旧条目缺入库时间时回退成 mtime，而不是「现在」；
+        // 旧缓存没有外挂字幕列，升级时从磁盘重算（a.mp4 同目录有 a.srt）。
         std::string line;
         bool saw_a = false;
+        bool saw_b = false;
         while (std::getline(in, line)) {
             if (line.empty() || line[0] == '#') continue;
-            if (line.find("a.mp4") == std::string::npos) continue;
-            saw_a = true;
-            const bool ok_ep = line.find("|1546272000|1546272000") != std::string::npos;
-            CHECK_TRUE(ok_ep, ok_ep ? "a.mp4 的 first_indexed 回退成 mtime"
-                                    : "first_indexed 未回退成 mtime");
+            if (line.find("a.mp4") != std::string::npos) {
+                saw_a = true;
+                const bool ok_ep = line.find("|1546272000|1546272000") != std::string::npos;
+                CHECK_TRUE(ok_ep, ok_ep ? "a.mp4 的 first_indexed 回退成 mtime"
+                                        : "first_indexed 未回退成 mtime");
+                CHECK_TRUE(line.find("|1|") != std::string::npos &&
+                           line.find("a.srt") != std::string::npos,
+                           "旧缓存升级后重算并写入 a.mp4 的外挂字幕");
+            } else if (line.find("b.mp4") != std::string::npos) {
+                saw_b = true;
+                CHECK_TRUE(line.find("|0") != std::string::npos,
+                           "无字幕的 b.mp4 写入 sub_count=0");
+            }
         }
         CHECK_TRUE(saw_a, "a.mp4 仍在缓存里");
+        CHECK_TRUE(saw_b, "b.mp4 仍在缓存里");
+
+        // 确认缓存行写入了完整的外挂字幕路径（供下次启动直接读回）
+        {
+            std::ifstream check(cache);
+            std::string cl;
+            bool has_sub_path = false;
+            while (std::getline(check, cl)) {
+                if (cl.find("a.mp4") != std::string::npos &&
+                    cl.find("/tmp/muvik_test_media/media/a.srt") != std::string::npos) {
+                    has_sub_path = true;
+                }
+            }
+            CHECK_TRUE(has_sub_path, "v4 缓存行写入完整外挂字幕路径");
+        }
+    }
+
+    TEST_BEGIN("媒体库 / v4 缓存往返保留外挂字幕（重启后含字幕徽标不丢）");
+    {
+        const std::string root4 = "/tmp/muvik_test_subcache";
+        const std::string cfgroot = "/tmp/muvik_test_library/yiufplayer";
+        fs::remove_all(root4);
+        writeFile(root4 + "/film.mkv");
+        writeFile(root4 + "/film.zh.ass");
+        auto& lib4 = MediaLibrary::getInstance();
+        for (const auto& f : lib4.getFolders()) lib4.removeFolder(f.path);
+        lib4.clearCache();
+        CHECK_TRUE(lib4.addFolder(root4, "字幕缓存"), "添加字幕测试目录");
+        lib4.rebuild();
+        auto vids = lib4.getVideos();
+        CHECK_EQ(vids.size(), (size_t)1, "扫描到 1 个视频");
+        bool matched_now = !vids.empty() && !vids[0].matched_subtitles.empty();
+        CHECK_TRUE(matched_now, "首次扫描匹配到外挂字幕");
+        lib4.save();
+
+        // 读回原始缓存，确认写入了字幕路径
+        {
+            std::ifstream in(cfgroot + "/library_cache.dat");
+            std::string line;
+            bool found_sub = false;
+            while (std::getline(in, line)) {
+                if (line.find("/film.mkv|") != std::string::npos &&
+                    line.find("film.zh.ass") != std::string::npos) {
+                    found_sub = true;
+                }
+            }
+            CHECK_TRUE(found_sub, "缓存文件包含外挂字幕路径");
+        }
+
+        // 模拟重启：清掉内存（removeFolder 不落盘），再 load 读缓存
+        lib4.removeFolder(root4);
+        CHECK_EQ(lib4.getVideos().size(), (size_t)0, "移除后内存为空");
+        lib4.load();
+        auto reloaded = lib4.getVideos();
+        CHECK_EQ(reloaded.size(), (size_t)1, "从缓存读回 1 个视频");
+        if (!reloaded.empty()) {
+            CHECK_EQ(reloaded[0].matched_subtitles.size(), (size_t)1,
+                     "重启后仍保留 1 条外挂字幕");
+            bool path_ok = !reloaded[0].matched_subtitles.empty() &&
+                           reloaded[0].matched_subtitles[0].find("film.zh.ass") !=
+                               std::string::npos;
+            CHECK_TRUE(path_ok, "重启后字幕路径完整");
+        }
+        lib4.removeFolder(root4);
+        lib4.clearCache();
+        lib4.save();
+        fs::remove_all(root4);
     }
 
     // ── clearCache 必须落盘（第 248 轮）──
