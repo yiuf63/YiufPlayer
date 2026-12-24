@@ -15,6 +15,9 @@
 #elif defined(__linux__)
 #include <unistd.h>
 #include <limits.h>
+#elif defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -63,6 +66,25 @@ std::string ResourceLocator::executableDir() {
     if (len <= 0) return "";
     buf[len] = '\0';
     return fs::path(buf).parent_path().string();
+#elif defined(_WIN32)
+    std::vector<wchar_t> wbuf(1024);
+    for (;;) {
+        const DWORD n = GetModuleFileNameW(nullptr, wbuf.data(),
+                                           static_cast<DWORD>(wbuf.size()));
+        if (n == 0) return "";
+        if (n < wbuf.size() - 1) {
+            const int need = WideCharToMultiByte(
+                CP_UTF8, 0, wbuf.data(), static_cast<int>(n),
+                nullptr, 0, nullptr, nullptr);
+            if (need <= 0) return "";
+            std::string utf8(static_cast<size_t>(need), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), static_cast<int>(n),
+                                utf8.data(), need, nullptr, nullptr);
+            return fs::path(utf8).parent_path().string();
+        }
+        if (wbuf.size() >= 32768) return "";
+        wbuf.resize(wbuf.size() * 2);
+    }
 #else
     return "";
 #endif

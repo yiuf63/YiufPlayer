@@ -774,6 +774,7 @@
     "qr_desc": "在手机上长按粘贴 M3U/网盘配置、遥控掌机或上传插件",
     "qr_short": "手机扫码配置",
     "qr_hint": "手机连接同一 Wi-Fi 后扫码即可管理配置与插件\n",
+    "qr_unsupported_windows": "Windows 版本暂不支持局域网配置后台",
     "filter_empty": "当前筛选下没有条目",
     "filter_empty_desc": "换一个内容类型或筛选条件试试\n按 BACK 打开视图与排序",
     "no_media": "这些文件夹里还没有媒体文件",

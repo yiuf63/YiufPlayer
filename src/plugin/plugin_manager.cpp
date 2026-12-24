@@ -12,7 +12,41 @@
 #include "utils/url_redact.hpp"
 #include "plugin/plugin_config_store.hpp"
 #include <borealis/core/logger.hpp>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <cstdio>
+namespace {
+void* muvik_dlopen(const char* path) {
+    return reinterpret_cast<void*>(LoadLibraryA(path));
+}
+void* muvik_dlsym(void* handle, const char* name) {
+    return reinterpret_cast<void*>(reinterpret_cast<void*>(
+        GetProcAddress(reinterpret_cast<HMODULE>(handle), name)));
+}
+void muvik_dlclose(void* handle) {
+    if (handle) FreeLibrary(reinterpret_cast<HMODULE>(handle));
+}
+const char* muvik_dlerror() {
+    static thread_local char buf[64];
+    std::snprintf(buf, sizeof(buf), "LoadLibrary error %lu",
+                  static_cast<unsigned long>(GetLastError()));
+    return buf;
+}
+} // namespace
+#define dlopen(path, flags) muvik_dlopen(path)
+#define dlsym(handle, name) muvik_dlsym(handle, name)
+#define dlclose(handle) muvik_dlclose(handle)
+#define dlerror() muvik_dlerror()
+#ifndef RTLD_NOW
+#define RTLD_NOW 0
+#endif
+#ifndef RTLD_LOCAL
+#define RTLD_LOCAL 0
+#endif
+#else
 #include <dlfcn.h>
+#endif
 #if !defined(ANDROID)
 // libcurl 只在桌面平台可用。Android 上首版不提供网络源插件，
 // 见 host_http_request 的 stub 与 android/README.md 的“已知限制”。

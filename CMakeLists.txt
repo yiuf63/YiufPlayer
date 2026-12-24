@@ -350,6 +350,10 @@ elseif (ANDROID)
         android
     )
     message(STATUS "平台：Android（GLESv3 + EGL）")
+elseif (WIN32)
+    find_package(OpenGL REQUIRED)
+    set(PLATFORM_LIBS OpenGL::GL)
+    message(STATUS "平台：Windows (OpenGL)")
 else ()
     if (MUVIK_USE_GLES2 OR MUVIK_USE_GLES3)
         pkg_check_modules(GLES REQUIRED glesv2)
@@ -501,6 +505,13 @@ if (ANDROID)
 else ()
     add_executable(yiufplayer ${SRC_FILES})
     set_target_properties(yiufplayer PROPERTIES OUTPUT_NAME "yiufplayer")
+    if (WIN32)
+        option(MUVIK_WIN_CONSOLE "Build Windows console subsystem for debugging (shows a console window)" OFF)
+        if (NOT MUVIK_WIN_CONSOLE)
+            # 默认按 Windows GUI 子系统链接，避免启动时弹出命令行窗口。
+            set_target_properties(yiufplayer PROPERTIES WIN32_EXECUTABLE TRUE)
+        endif ()
+    endif ()
 endif ()
 
 # USE_LIBROMFS 宏必须在我们自己的 target 上也定义一次。
@@ -537,7 +548,7 @@ target_include_directories(yiufplayer SYSTEM PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/external/quickjs"
 )
 
-if (NOT APPLE)
+if (NOT APPLE AND NOT WIN32)
     target_include_directories(yiufplayer PRIVATE ${GL_INCLUDE_DIRS})
 endif ()
 
@@ -561,7 +572,7 @@ target_link_libraries(yiufplayer PRIVATE
     ${MPV_LIBRARIES}
     ${PLATFORM_LIBS}
     $<$<NOT:$<PLATFORM_ID:Android>>:pthread>
-    $<$<NOT:$<PLATFORM_ID:Android>>:dl>
+    $<$<AND:$<NOT:$<PLATFORM_ID:Android>>,$<NOT:$<PLATFORM_ID:Windows>>>:dl>
 )
 
 if (USE_SDL2 AND NOT ANDROID)
@@ -602,15 +613,28 @@ if (BUILD_TESTING)
 endif ()
 
 # 构建目录中提供 resources，并创建兼容软链 muvik -> yiufplayer
-add_custom_command(TARGET yiufplayer POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E create_symlink
-        "${CMAKE_CURRENT_SOURCE_DIR}/resources"
-        "$<TARGET_FILE_DIR:yiufplayer>/resources"
-    COMMAND ${CMAKE_COMMAND} -E create_symlink
-        "$<TARGET_FILE_NAME:yiufplayer>"
-        "$<TARGET_FILE_DIR:yiufplayer>/muvik"
-    COMMENT "Link resources and muvik compatibility alias into build directory"
-)
+if (WIN32)
+    # Windows 上普通用户创建符号链接需要特权，改为复制资源目录与兼容别名。
+    add_custom_command(TARGET yiufplayer POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources"
+            "$<TARGET_FILE_DIR:yiufplayer>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:yiufplayer>"
+            "$<TARGET_FILE_DIR:yiufplayer>/muvik.exe"
+        COMMENT "Copy resources and muvik compatibility alias into build directory"
+    )
+else ()
+    add_custom_command(TARGET yiufplayer POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E create_symlink
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources"
+            "$<TARGET_FILE_DIR:yiufplayer>/resources"
+        COMMAND ${CMAKE_COMMAND} -E create_symlink
+            "$<TARGET_FILE_NAME:yiufplayer>"
+            "$<TARGET_FILE_DIR:yiufplayer>/muvik"
+        COMMENT "Link resources and muvik compatibility alias into build directory"
+    )
+endif ()
 
 # 合规文档随安装包分发
 install(FILES

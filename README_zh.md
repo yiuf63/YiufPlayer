@@ -5,7 +5,7 @@
 **专为 Steam Deck、掌机与大屏设计的沉浸式手柄优先媒体播放器。**
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform: Linux | macOS | Android](https://img.shields.io/badge/Platform-SteamOS%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-green.svg)](RELEASE-BLOCKERS.md)
+[![Platform: SteamOS | Linux | macOS | Android | Windows](https://img.shields.io/badge/Platform-SteamOS%20%7C%20Linux%20%7C%20macOS%20%7C%20Android%20%7C%20Windows-green.svg)](docs/WINDOWS.md)
 [![C++17](https://img.shields.io/badge/Language-C%2B%2B17-orange.svg)](CMakeLists.txt)
 [![Binary Size](https://img.shields.io/badge/Binary-7.6MB-brightgreen.svg)](build-linux/yiufplayer)
 
@@ -176,6 +176,9 @@ brew install mpv ffmpeg fmt tinyxml2
 cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 ./build/yiufplayer
 ```
+
+### Windows (x64，MSYS2 UCRT64)
+使用 MSYS2 UCRT64 工具链（GCC / MinGW-w64、CMake、Ninja、pkgconf、libmpv、FFmpeg、libcurl）构建。依赖包、配置/编译命令、运行时 DLL 布局与当前限制（Windows 首版暂不支持局域网手机配置门户）见 [`docs/WINDOWS.md`](docs/WINDOWS.md)。
 
 ### Android (arm64-v8a)
 暂无预编译 APK，且 Android 版尚未在设备上验证。工具链要求见 `android/README.md`。

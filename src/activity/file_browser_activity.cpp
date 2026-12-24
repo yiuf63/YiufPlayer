@@ -1291,7 +1291,14 @@ void FileBrowserActivity::renderSourcesContent() {
             i18n::tr("lib.qr_desc", "在手机上长按粘贴 M3U/网盘配置、遥控掌机或上传插件"));
         web_portal_cell->setChevron(true);
         web_portal_cell->registerClickAction([](brls::View*) {
-            WebPortal::getInstance().start(8888);
+            // Windows 首版暂不支持 POSIX socket 的局域网门户，明确提示而不是
+            // 打开一个无法访问的二维码。
+            if (!WebPortal::getInstance().start(8888)) {
+                brls::Application::notify(i18n::tr(
+                    "lib.qr_unsupported_windows",
+                    "Windows 版本暂不支持局域网配置后台"));
+                return true;
+            }
             // **二维码必须用带令牌的地址。**
             //
             // 门户的 `/api/*` 全部要求令牌；前端从 `location.search` 的

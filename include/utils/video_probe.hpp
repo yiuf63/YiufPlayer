@@ -14,6 +14,7 @@
 // 编译器开关 MUVIK_HAVE_FFMPEG 关闭时返回空信息，调用方据此不显示标签。
 
 #include <string>
+#include <cstdint>
 
 namespace muvik {
 

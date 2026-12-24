@@ -265,7 +265,12 @@ std::vector<StorageSource> MediaScanner::getAvailableSources() {
     }
 
     // 4. 扫描用户 Home 常见目录 (Linux 与 macOS 深度兼容)
+#if defined(_WIN32)
+    const char* home_env = std::getenv("USERPROFILE");
+    if (!home_env || !*home_env) home_env = std::getenv("HOME");
+#else
     const char* home_env = std::getenv("HOME");
+#endif
     std::string home_dir = home_env ? home_env : "";
     if (!home_dir.empty()) {
         addSource("movies", i18n::tr("files.movies_dir", "电影目录") + " (Movies)",
@@ -286,8 +291,31 @@ std::vector<StorageSource> MediaScanner::getAvailableSources() {
     }
 
     // 5. 系统根存储 (/)：确保在任何 Linux 机器上用户都能导航到非标准路径（如 /data, /storage, /mnt）
+#if defined(_WIN32)
+    // Windows 没有 POSIX 根目录 /，改为列出存在的本地磁盘根（C:\、D:\ 等）。
+    {
+        const std::string root_label = i18n::tr("files.system_root", "系统根目录 (/)");
+        const size_t slash_pos = root_label.find("(/)");
+        for (char drive = 'C'; drive <= 'Z'; ++drive) {
+            std::string drive_root(1, drive);
+            drive_root += ":\\";
+            std::error_code drive_ec;
+            if (!fs::exists(drive_root, drive_ec) || drive_ec) continue;
+            std::string label = root_label;
+            const std::string disk = std::string("(") + drive + ":)";
+            if (slash_pos != std::string::npos) {
+                label.replace(slash_pos, 3, disk);
+            } else {
+                label += " " + disk;
+            }
+            addSource(std::string("drive_") + drive, label, drive_root,
+                      "storage", false, true);
+        }
+    }
+#else
     addSource("system_root", i18n::tr("files.system_root", "系统根目录 (/)"),
               "/", "storage", false, true);
+#endif
 
     return sources;
 }

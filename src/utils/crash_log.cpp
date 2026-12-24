@@ -83,7 +83,9 @@ extern "C" void crashHandler(int sig) {
     writeStr(fd, "\n========== 崩溃 ==========\n信号: ");
     switch (sig) {
         case SIGSEGV: writeStr(fd, "SIGSEGV (11) 段错误，通常是空指针或越界访问"); break;
+#ifdef SIGBUS
         case SIGBUS:  writeStr(fd, "SIGBUS (10) 总线错误，通常是内存映射文件被截断"); break;
+#endif
         case SIGFPE:  writeStr(fd, "SIGFPE (8) 算术异常，通常是整数除零"); break;
         case SIGILL:  writeStr(fd, "SIGILL (4) 非法指令"); break;
         case SIGABRT: writeStr(fd, "SIGABRT (6) 主动中止，通常是 std::terminate 或断言失败"); break;
@@ -168,13 +170,25 @@ std::string setupCrashLogging() {
     const std::time_t now = std::time(nullptr);
     char buf[64] = {};
     std::tm tm_buf{};
+#if defined(_WIN32)
+    localtime_s(&tm_buf, &now);
+#else
     localtime_r(&now, &tm_buf);
+#endif
     std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm_buf);
     std::fprintf(g_log_file, "===== Yiuf Player 启动 %s =====\n", buf);
     std::fflush(g_log_file);
 
     // SIGSEGV / SIGBUS / SIGFPE / SIGILL / SIGABRT 都接管。
+#ifdef SIGBUS
     const int sigs[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT};
+#else
+    const int sigs[] = {SIGSEGV, SIGFPE, SIGILL, SIGABRT};
+#endif
+#if defined(_WIN32)
+    // Windows CRT 没有 sigaction；使用 signal() 注册同一组崩溃信号。
+    for (int s : sigs) ::signal(s, crashHandler);
+#else
     for (int s : sigs) {
         struct sigaction sa {};
         sa.sa_handler = crashHandler;
@@ -183,6 +197,7 @@ std::string setupCrashLogging() {
         sa.sa_flags = SA_RESETHAND;
         sigaction(s, &sa, nullptr);
     }
+#endif
 
     // **SIGTERM / SIGINT 也要接管，但只置标志让主循环优雅退出。**
     //
@@ -200,6 +215,9 @@ std::string setupCrashLogging() {
     // 处理器里只写一个 sig_atomic_t，真正的退出在主循环里判断
     //（信号处理器里不能做 malloc / 加锁 / 抛异常）。
     const int quit_sigs[] = {SIGTERM, SIGINT};
+#if defined(_WIN32)
+    for (int s : quit_sigs) ::signal(s, quitHandler);
+#else
     for (int s : quit_sigs) {
         struct sigaction sa {};
         sa.sa_handler = quitHandler;
@@ -207,6 +225,7 @@ std::string setupCrashLogging() {
         sa.sa_flags = SA_RESTART;   // 别打断阻塞调用，交给主循环轮询
         sigaction(s, &sa, nullptr);
     }
+#endif
 
     return g_log_path;
 }
@@ -241,8 +260,13 @@ void closeCrashLogging() {
         g_log_file = nullptr;
     }
     // 恢复默认信号处理，避免退出阶段误触发我们的处理函数
+#ifdef SIGBUS
     const int sigs[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT,
                         SIGTERM, SIGINT};
+#else
+    const int sigs[] = {SIGSEGV, SIGFPE, SIGILL, SIGABRT,
+                        SIGTERM, SIGINT};
+#endif
     for (int s : sigs) ::signal(s, SIG_DFL);
 }
 

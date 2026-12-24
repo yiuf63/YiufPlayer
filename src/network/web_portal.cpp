@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cstdlib>
 
+#if !defined(_WIN32)
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -20,6 +21,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/time.h>
+#endif
 #include <cerrno>
 #include <cstdint>
 #include <random>
@@ -114,6 +116,13 @@ WebPortal::~WebPortal() {
 }
 
 bool WebPortal::start(int port) {
+#if defined(_WIN32)
+    // Windows 移植版：局域网配置门户依赖 POSIX socket/poll/mkstemps，
+    // 首版暂不启用（核心媒体库/播放功能不受影响）。
+    (void)port;
+    brls::Logger::warning("WebPortal：Windows 版本暂未实现局域网配置门户");
+    return false;
+#else
     if (running_.load()) return true;
 
     // 每次启动生成一个新的访问令牌。
@@ -173,9 +182,14 @@ bool WebPortal::start(int port) {
     brls::Logger::info("WebPortal 局域网配置服务已启动: {}", getPortalUrl());
     brls::Logger::info("访问令牌: {}（仅日志/调试可见，二维码只携带一次性令牌）", access_token_);
     return true;
+#endif
 }
 
 void WebPortal::stop() {
+#if defined(_WIN32)
+    running_.store(false);
+    return;
+#else
     if (!running_.load()) return;
     running_.store(false);
 
@@ -189,6 +203,7 @@ void WebPortal::stop() {
     }
     thread_.reset();
     brls::Logger::info("WebPortal 局域网配置服务已停止");
+#endif
 }
 
 std::string WebPortal::getPortalUrl() const {
@@ -341,6 +356,11 @@ bool WebPortal::bootstrapMatches(const std::string& candidate) const {
 
 
 bool WebPortal::sendAll(int fd, const std::string& data) {
+#if defined(_WIN32)
+    (void)fd;
+    (void)data;
+    return false;
+#else
     size_t sent = 0;
     while (sent < data.size()) {
         // MSG_NOSIGNAL：对端已关闭时返回 EPIPE 而不是投递 SIGPIPE。
@@ -359,9 +379,13 @@ bool WebPortal::sendAll(int fd, const std::string& data) {
         sent += static_cast<size_t>(n);
     }
     return true;
+#endif
 }
 
 void WebPortal::serverLoop() {
+#if defined(_WIN32)
+    return;
+#else
     while (running_.load()) {
         struct pollfd pfd{};
         pfd.fd = server_fd_;
@@ -390,9 +414,14 @@ void WebPortal::serverLoop() {
             close(client_fd);
         }
     }
+#endif
 }
 
 void WebPortal::handleClient(int client_fd) {
+#if defined(_WIN32)
+    (void)client_fd;
+    return;
+#else
     // 接收超时：防止「连上但不发完请求」的客户端把服务线程永久占住。
     //
     // 之前这里没有超时，recv 会一直阻塞在 serverLoop 里，
@@ -764,6 +793,7 @@ void WebPortal::handleClient(int client_fd) {
     }
 
     sendResponse(404, "text/plain", "Not Found");
+#endif
 }
 
 std::string WebPortal::buildIndexHtml() const {

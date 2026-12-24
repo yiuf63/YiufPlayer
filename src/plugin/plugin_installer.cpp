@@ -8,10 +8,15 @@
 #include <cstdlib>
 #include <array>
 #include <sstream>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 #include <cerrno>
 #include <cctype>
 
@@ -27,6 +32,167 @@ namespace {
 // 每个参数都单引号转义后拼成一条字符串交给 popen()，实际仍经由
 // /bin/sh 解析 —— 注释声称「不经过 shell」与事实不符，也意味着任何
 // 转义疏漏都会变成命令注入。现在完全消除 shell 这一层。
+#if defined(_WIN32)
+// Windows: 走 fork+exec 的等价物 CreateProcessW，不经过 cmd.exe / shell。
+// 不能使用 _popen：它会经过 cmd.exe，即使给参数加引号也会解释
+// & | < > ^ % 等元字符，用户提供的 zip 路径可被构造成命令注入。
+// 参数按 Windows C 运行时规则逐个加引号，lpApplicationName 直接给绝对路径。
+std::wstring winUtf8ToWide(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(),
+                                      static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring out(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
+                        out.data(), n);
+    return out;
+}
+
+
+std::wstring quoteWinArgW(const std::wstring& a) {
+    std::wstring out;
+    out.push_back(L'"');
+    size_t backslashes = 0;
+    for (wchar_t c : a) {
+        if (c == L'\\') {
+            ++backslashes;
+        } else if (c == L'"') {
+            out.append(backslashes * 2 + 1, L'\\');
+            out.push_back(L'"');
+            backslashes = 0;
+        } else {
+            out.append(backslashes, L'\\');
+            backslashes = 0;
+            out.push_back(c);
+        }
+    }
+    out.append(backslashes * 2, L'\\');
+    out.push_back(L'"');
+    return out;
+}
+
+bool isRegularWinFile(const std::wstring& path) {
+    if (path.empty()) return false;
+    const DWORD attr = GetFileAttributesW(path.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES &&
+           (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+std::wstring stripExtensionLower(std::wstring path) {
+    const size_t slash = path.find_last_of(L"\\/");
+    const size_t dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos ||
+        (slash != std::wstring::npos && dot < slash)) {
+        return {};
+    }
+    std::wstring ext = path.substr(dot);
+    for (auto& c : ext) {
+        if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+    }
+    return ext;
+}
+
+// 在 PATH 中解析可执行文件的完整路径；不启动 shell。
+bool resolveWinTool(const std::string& tool, std::wstring& out) {
+    const std::wstring w = winUtf8ToWide(tool);
+    if (w.empty()) return false;
+    if (tool.find('/') != std::string::npos ||
+        tool.find('\\') != std::string::npos) {
+        if (!isRegularWinFile(w)) return false;
+        wchar_t full[32768];
+        const DWORD n = GetFullPathNameW(w.c_str(), 32768, full, nullptr);
+        if (n > 0 && n < 32768) {
+            out.assign(full, static_cast<size_t>(n));
+            return true;
+        }
+        out = w;
+        return true;
+    }
+    // 只接受 PE 可执行文件；.cmd/.bat 必须经 cmd.exe 执行，会重新引入
+    // shell 注入面，因此不在这里支持。
+    for (const wchar_t* ext : {static_cast<const wchar_t*>(nullptr), L".exe"}) {
+        wchar_t buf[32768];
+        const DWORD n = SearchPathW(nullptr, w.c_str(), ext, 32768, buf, nullptr);
+        if (n == 0 || n >= 32768) continue;
+        const std::wstring found(buf, static_cast<size_t>(n));
+        if (!isRegularWinFile(found)) continue;
+        const std::wstring found_ext = stripExtensionLower(found);
+        if (found_ext != L".exe" && found_ext != L".com") continue;
+        out = found;
+        return true;
+    }
+    return false;
+}
+
+std::string runCommand(const std::vector<std::string>& argv, int& exit_code) {
+    exit_code = -1;
+    if (argv.empty()) return "";
+    std::wstring exe_w;
+    if (!resolveWinTool(argv[0], exe_w)) return "";
+
+    // 命令行按 Windows C 运行时规则逐个参数加引号；lpApplicationName
+    // 直接给绝对路径，不把命令交给 cmd.exe 解析。
+    std::wstring cmdline;
+    auto add_arg = [&cmdline](const std::wstring& a) {
+        if (!cmdline.empty()) cmdline.push_back(L' ');
+        cmdline += quoteWinArgW(a);
+    };
+    add_arg(exe_w);
+    for (size_t i = 1; i < argv.size(); ++i)
+        add_arg(winUtf8ToWide(argv[i]));
+
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE read_h = nullptr;
+    HANDLE write_h = nullptr;
+    if (!CreatePipe(&read_h, &write_h, &sa, 0)) return "";
+    SetHandleInformation(read_h, HANDLE_FLAG_INHERIT, 0);
+
+    HANDLE nul_h = CreateFileW(L"NUL", GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = write_h;
+    si.hStdError = write_h;
+    si.hStdInput = (nul_h != INVALID_HANDLE_VALUE)
+                       ? nul_h : GetStdHandle(STD_INPUT_HANDLE);
+
+    PROCESS_INFORMATION pi{};
+    std::vector<wchar_t> mutable_cmd(cmdline.begin(), cmdline.end());
+    mutable_cmd.push_back(L'\0');
+    const BOOL ok = CreateProcessW(exe_w.c_str(), mutable_cmd.data(),
+                                   nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                                   nullptr, nullptr, &si, &pi);
+    CloseHandle(write_h);
+    if (nul_h != INVALID_HANDLE_VALUE) CloseHandle(nul_h);
+    if (!ok) {
+        CloseHandle(read_h);
+        return "";
+    }
+
+    // 边读边等，避免子进程写满管道缓冲后与父进程互相等待。
+    std::string out;
+    std::array<char, 4096> buf{};
+    DWORD n = 0;
+    while (ReadFile(read_h, buf.data(), static_cast<DWORD>(buf.size()),
+                    &n, nullptr) && n > 0) {
+        out.append(buf.data(), static_cast<size_t>(n));
+    }
+    CloseHandle(read_h);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 0;
+    if (GetExitCodeProcess(pi.hProcess, &code)) {
+        exit_code = static_cast<int>(code);
+    }
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return out;
+}
+#else
 std::string runCommand(const std::vector<std::string>& argv, int& exit_code) {
     exit_code = -1;
     if (argv.empty()) return "";
@@ -80,6 +246,7 @@ std::string runCommand(const std::vector<std::string>& argv, int& exit_code) {
     exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     return out;
 }
+#endif
 
 bool endsWith(const std::string& s, const std::string& suffix) {
     return s.size() >= suffix.size() &&
@@ -112,6 +279,10 @@ struct UnzipTool {
 // 在 PATH 中查找可执行文件，不启动 shell。
 bool toolExists(const std::string& tool) {
     if (tool.empty()) return false;
+#if defined(_WIN32)
+    std::wstring resolved;
+    return resolveWinTool(tool, resolved);
+#else
     if (tool.find('/') != std::string::npos) {
         return access(tool.c_str(), X_OK) == 0;
     }
@@ -134,6 +305,7 @@ bool toolExists(const std::string& tool) {
         start = end + 1;
     }
     return false;
+#endif
 }
 
 std::string g_unzip_tool;   // 缓存：探测一次就够
@@ -291,6 +463,14 @@ bool PluginInstaller::validateZipEntries(const std::string& zip_path, std::strin
             err = "压缩包内含有可疑路径条目，已拒绝安装：" + entry;
             return false;
         }
+#if defined(_WIN32)
+        // Windows 上冒号可用于盘符绝对路径（C:/...）或 NTFS 数据流；
+        // 不同解压工具对它的处理不一致，直接拒绝以防路径逃逸。
+        if (entry.find(':') != std::string::npos) {
+            err = "压缩包内含有可疑路径条目（盘符/冒号），已拒绝安装：" + entry;
+            return false;
+        }
+#endif
         // 允许任何相对路径的 .js 入口（manifest.main 可指向 entry/main.js），
         // 不再只认根目录 main.js。真正加载时 JSPlugin 还会校验入口是
         // 插件目录内的相对路径。
