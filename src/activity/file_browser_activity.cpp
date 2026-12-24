@@ -1030,6 +1030,14 @@ brls::View* FileBrowserActivity::createContentView() {
                         i18n::tr("lib.qr_short", "手机扫码配置"), url,
                         i18n::tr("lib.qr_hint", "手机连接同一 Wi-Fi 后扫码即可管理配置与插件\n") +
                             WebPortal::getInstance().getPortalUrl());
+                } else if (kind == "webdav_url") {
+                    // 非搜索类文本输入（WebDAV 地址）软键盘：验证同一套
+                    // 底部停靠布局覆盖 openForText 的全部调用点。
+                    muvik::view::openForText(
+                        [](std::string) {},
+                        i18n::tr("net.enter_full_url", "请输入 WebDAV 完整地址"),
+                        i18n::tr("net.url_hint", "支持 http:// 或 https://，含端口与路径"),
+                        256, "https://nas.example.com/dav");
                 } else if (kind == "network") {
                     // 打开网络存储浏览页（WebDAV/NAS）。
                     // 此前**没有任何 UI 检查**打开过 `NetworkBrowserActivity`

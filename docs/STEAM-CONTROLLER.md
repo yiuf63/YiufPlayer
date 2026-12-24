@@ -11,7 +11,7 @@
 | 官方指标 | 审核准则 | 本项目状态 | 依据 |
 | :--- | :--- | :--- | :--- |
 | **1. 全程无需键鼠** | 从启动、导航、配置到播放退出，全程不得强制要求鼠标或实体键盘 | **代码层面已覆盖** | 所有可聚焦控件都在 borealis 焦点树内，方向键可到达；冒烟测试注入按键验证了「按 A 进文件夹 → 播放 → B 返回」全链路 |
-| **2. 虚拟键盘** | 任何文本输入场景必须支持纯手柄输入，不得卡在桌面输入法 | **已修复** | 原先用 borealis 的 `ImeManager`，桌面实现是 `std::getline(std::cin)`，Steam 游戏模式下会永久阻塞。统一改用 borealis 自带的手柄软键盘（`EditTextDialog`，已接线并修补焦点缺陷），**13 处输入点全部切换**（实测 `grep openForText src/` 为 13 处），并有守护脚本防回退 |
+| **2. 虚拟键盘** | 任何文本输入场景必须支持纯手柄输入，不得卡在桌面输入法 | **已修复** | 原先用 borealis 的 `ImeManager`，桌面实现是 `std::getline(std::cin)`，Steam 游戏模式下会永久阻塞。统一改用 borealis 自带的手柄软键盘（`EditTextDialog`，已接线并修补焦点缺陷），**14 处输入点全部切换**（实测 `grep openForText src/` 为 14 处），并有守护脚本防回退 |
 | **3. 按键图元提示** | 界面操作提示必须显示手柄图标，不得出现键鼠字样 | **已覆盖** | 底部 Hint 栏由 borealis 按当前输入设备自动切换图元；源码中无「按回车」「点击此处」等字样（全文搜索确认） |
 | **4. 开箱即用手柄布局** | 主流手柄无需玩家自查键位 | **部分** | `steam/gamepad_template.vdf` 已提供（括号平衡、顶层键齐全）。但**尚未在 Steam 里实际导入验证**，且只覆盖 Xbox 布局。第 172 轮核对：该文件还缺 `controller_type` / `export_type` / `revision` 等 Steam Input 用来匹配设备的字段 —— 直接当成官方配置上传可能不被接受，需要先在 Steam 里手工建一个再导出对照 |
 | **5. 控制器退出闭环** | 能仅用手柄退出应用回到 Steam | **已覆盖** | 主视图 B 键弹退出确认框（`file_browser_activity.cpp` 注册 BUTTON_B），设置页也有显式退出项 |
@@ -37,7 +37,7 @@
    - **不要调用 `Application::getImeManager()->openForText(...)`**：桌面平台的
      实现是 `std::getline(std::cin)`，Steam 游戏模式下永久阻塞。
      项目内统一用 `muvik::view::openForText(...)`，它走这个对话框。
-     目前 13 处调用点已全部切换，并有守护脚本
+     目前 14 处调用点已全部切换，并有守护脚本
      `scripts/check_no_blocking_ime.py` 防止回退（已接入 CI）；
    - 具备 3 种布局模式：
      - **Mode 0**：小写字母、数字、常用标点；

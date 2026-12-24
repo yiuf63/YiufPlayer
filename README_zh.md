@@ -37,7 +37,7 @@
 ### 🎮 手柄与掌机操控系统
 * **全手柄按键导航**：十字键、双摇杆、ABXY 动作键、肩键及线性扳机键（LT / RT）全链路自动焦点寻路。
 * **自适应按键图元**：根据连接的手柄类型自动切换 **Xbox / Steam Deck**、**PlayStation** 与 **Nintendo Switch** 提示图标。
-* **内置手柄软键盘**：在任意输入框按 A 键呼出屏幕键盘（borealis `EditTextDialog`）—— B 取消、X 退格、Y 空格、LB/RB 移光标、START 提交，三种布局（字母 / 大写 / 符号）。**全平台一致可用，不依赖 Steam 的 `steam://open/keyboard`**。
+* **内置手柄软键盘**：在任意输入框按 A 键呼出屏幕键盘（borealis `EditTextDialog`）—— **Steam Deck 风格底部停靠面板**固定贴底，输入栏保留在屏幕高处，两者互不重叠；B 取消、X 退格、Y 空格、LB/RB 移光标、START 提交，三种布局（字母 / 大写 / 符号）。**全平台一致可用，不依赖 Steam 的 `steam://open/keyboard`**。
   
   > 旧版 README 曾声称通过 `steam://open/keyboard?Mode=0` 呼出 SteamOS 原生键盘。那条路径在 borealis 的 `GLFWImeManager` 里，而我们**刻意不走 IME**（桌面 IME 在游戏模式下会阻塞在 `std::getline(std::cin)`）。此处已更正。
 

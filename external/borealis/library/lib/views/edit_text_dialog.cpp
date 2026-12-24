@@ -1,9 +1,14 @@
 #include <borealis/views/edit_text_dialog.hpp>
+#include <borealis/views/keyboard_layout.hpp>
 #include <borealis/core/i18n.hpp>
 #include <borealis/core/touch/tap_gesture.hpp>
 #include <borealis/core/application.hpp>
 #include <borealis/core/logger.hpp>
 #include <borealis/core/theme.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 
 #ifdef __PSV__
 #define EDIT_TEXT_DIALOG_POP_ANIMATION TransitionAnimation::NONE
@@ -34,6 +39,11 @@ NVGcolor themeColorOr(const char* key, NVGcolor fallback)
     }
 }
 
+float keyboardLayoutHeight(float screenH)
+{
+    return keyboard_layout::dockHeight(screenH);
+}
+
 // Muvik 补丁：屏幕键盘按键。
 //
 // 原实现是裸 Box + 固定 `brls/text` 的 Label。焦点高亮由 borealis 画
@@ -53,8 +63,8 @@ class CloseCircle : public Box
     {
         this->setFocusable(true);
         this->setHideHighlight(true);
-        this->setWidth(40.0f);
-        this->setHeight(40.0f);
+        this->setWidth(44.0f);
+        this->setHeight(44.0f);
         this->registerAction("hints/ok"_i18n, BUTTON_A, [this](View*) {
             if (on_click_) on_click_();
             return true;
@@ -146,9 +156,17 @@ class KeyboardKey : public Box
                 label_->setTextColor(themeColorOr("brls/text", nvgRGB(255, 255, 255)));
         }
 
-        if (debugFocus_ && isFocused() && !focusLogged_)
+        const bool rect_changed = std::fabs(x - lastFocusX_) > 0.5f ||
+                                  std::fabs(y - lastFocusY_) > 0.5f ||
+                                  std::fabs(width - lastFocusW_) > 0.5f ||
+                                  std::fabs(height - lastFocusH_) > 0.5f;
+        if (debugFocus_ && isFocused() && (!focusLogged_ || rect_changed))
         {
             focusLogged_ = true;
+            lastFocusX_ = x;
+            lastFocusY_ = y;
+            lastFocusW_ = width;
+            lastFocusH_ = height;
             Logger::info("软键盘焦点键: {} x={:.0f} y={:.0f} w={:.0f} h={:.0f}",
                          text_, x, y, width, height);
         }
@@ -167,13 +185,26 @@ class KeyboardKey : public Box
             hoverLogged_ = false;
         }
 
+        if (!enabled_)
+        {
+            // 禁用键（如无匹配时的「查看结果」）：覆盖禁用底色。
+            NVGcolor fill = themeColorOr(
+                primary_ ? "brls/button/primary_disabled_background"
+                         : "brls/button/default_disabled_background",
+                nvgRGBA(42, 52, 63, 255));
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x, y, width, height, 8.0f);
+            nvgFillColor(vg, fill);
+            nvgFill(vg);
+        }
+
         Box::draw(vg, x, y, width, height, style, ctx);
-        if (hovered && !isFocused())
+        if (hovered && !isFocused() && enabled_)
         {
             // 鼠标悬停 1.5dp 强调色描边（不改变焦点）。
             NVGcolor accent = themeColorOr("brls/highlight/color1", nvgRGB(111, 199, 255));
             nvgBeginPath(vg);
-            nvgRoundedRect(vg, x + 0.75f, y + 0.75f, width - 1.5f, height - 1.5f, 6.0f);
+            nvgRoundedRect(vg, x + 0.75f, y + 0.75f, width - 1.5f, height - 1.5f, 8.0f);
             nvgStrokeColor(vg, accent);
             nvgStrokeWidth(vg, 1.5f);
             nvgStroke(vg);
@@ -186,6 +217,10 @@ class KeyboardKey : public Box
     bool debugFocus_ = false;
     bool focusLogged_ = false;
     bool hoverLogged_ = false;
+    float lastFocusX_ = -1.0f;
+    float lastFocusY_ = -1.0f;
+    float lastFocusW_ = -1.0f;
+    float lastFocusH_ = -1.0f;
     bool enabled_ = true;
     Label* label_ = nullptr;
 };
@@ -195,116 +230,168 @@ class KeyboardKey : public Box
     const std::string editTextDialogXML = R"xml(
     <brls:Box
         id="brls/container"
-        width="auto"
-        height="auto"
+        width="100%"
+        height="100%"
         axis="column"
-        justifyContent="center"
+        justifyContent="flexStart"
         alignItems="center"
-        paddingTop="24"
-        paddingBottom="24"
         focusable="false"
-        hideHighlight="true"
-        backgroundColor="@theme/brls/backdrop">
+        hideHighlight="true">
 
         <brls:Box
-            id="brls/dialog/applet"
-            width="720"
-            cornerRadius="18"
-            alignItems="center"
+            id="brls/dialog/top_area"
+            width="100%"
+            height="auto"
             axis="column"
-            backgroundColor="@theme/brls/dialog/background">
-
-            <brls:Label
-                id="brls/dialog/header"
-                width="680"
-                horizontalAlign="left"
-                fontSize="24"
-                marginTop="24"
-                marginBottom="16"
-                textColor="@theme/brls/text"/>
+            alignItems="center"
+            paddingTop="24"
+            paddingLeft="48"
+            paddingRight="48"
+            focusable="false"
+            hideHighlight="true">
 
             <brls:Box
-                id="brls/dialog/input"
-                width="680"
-                height="64"
-                axis="row"
-                alignItems="center"
-                cornerRadius="10"
+                id="brls/dialog/applet"
+                width="100%"
+                height="auto"
+                cornerRadius="18"
                 borderThickness="1"
                 borderColor="@theme/brls/header/border"
-                backgroundColor="@theme/brls/sidebar/background"
-                marginTop="4"
-                marginBottom="4"
-                paddingLeft="18"
-                paddingRight="18">
+                backgroundColor="@theme/brls/dialog/background"
+                axis="column"
+                alignItems="center"
+                paddingTop="12"
+                paddingBottom="10"
+                paddingLeft="20"
+                paddingRight="20"
+                focusable="false"
+                hideHighlight="true">
 
-                <brls:Label
-                    id="brls/dialog/label"
-                    grow="1"
-                    width="auto"
-                    height="auto"
-                    cursor="-1"
-                    minHeight="32"
-                    autoAnimate="false"
-                    verticalAlign="center"/>
+                <brls:Box
+                    id="brls/dialog/header_row"
+                    width="100%"
+                    height="44"
+                    axis="row"
+                    alignItems="center"
+                    focusable="false"
+                    hideHighlight="true">
 
-                <brls:Label
-                    id="brls/dialog/count"
-                    width="auto"
-                    horizontalAlign="right"
-                    fontSize="14"
-                    textColor="@theme/brls/header/subtitle"
-                    marginLeft="12"/>
+                    <brls:Label
+                        id="brls/dialog/header"
+                        grow="1"
+                        width="0"
+                        horizontalAlign="left"
+                        fontSize="24"
+                        textColor="@theme/brls/text"/>
+                </brls:Box>
+
+                <brls:Box
+                    id="brls/dialog/input"
+                    width="100%"
+                    height="64"
+                    axis="row"
+                    alignItems="center"
+                    cornerRadius="12"
+                    borderThickness="1"
+                    borderColor="@theme/brls/header/border"
+                    backgroundColor="@theme/brls/sidebar/background"
+                    marginTop="6"
+                    paddingLeft="20"
+                    paddingRight="16">
+
+                    <brls:Label
+                        id="brls/dialog/label"
+                        grow="1"
+                        width="auto"
+                        height="auto"
+                        cursor="-1"
+                        minHeight="40"
+                        fontSize="24"
+                        autoAnimate="false"
+                        verticalAlign="center"/>
+
+                    <brls:Label
+                        id="brls/dialog/count"
+                        width="64"
+                        horizontalAlign="right"
+                        fontSize="14"
+                        textColor="@theme/brls/header/subtitle"
+                        marginLeft="12"/>
+                </brls:Box>
+
+                <brls:Box
+                    id="brls/dialog/status"
+                    width="100%"
+                    height="34"
+                    axis="row"
+                    alignItems="center"
+                    marginTop="4"
+                    paddingLeft="4"
+                    paddingRight="4"
+                    focusable="false"
+                    hideHighlight="true">
+
+                    <brls:Label
+                        id="brls/dialog/status_count"
+                        width="auto"
+                        horizontalAlign="left"
+                        fontSize="14"
+                        textColor="@theme/brls/highlight/color1"
+                        marginRight="10"
+                        singleLine="true"/>
+
+                    <brls:Label
+                        id="brls/dialog/status_title"
+                        grow="1"
+                        width="0"
+                        horizontalAlign="left"
+                        fontSize="14"
+                        textColor="@theme/brls/text"
+                        singleLine="true"/>
+                </brls:Box>
             </brls:Box>
+        </brls:Box>
+
+        <brls:Box
+            id="brls/dialog/spacer"
+            width="100%"
+            height="auto"
+            grow="1"
+            focusable="false"
+            hideHighlight="true"/>
+
+        <brls:Box
+            id="brls/dialog/keyboard_panel"
+            width="100%"
+            height="376"
+            axis="column"
+            alignItems="center"
+            focusable="false"
+            hideHighlight="true">
 
             <brls:Box
-                id="brls/dialog/status"
-                width="680"
-                height="38"
-                axis="row"
-                alignItems="center"
-                marginTop="6"
-                marginBottom="6"
-                paddingLeft="4"
-                paddingRight="4"
-                focusable="false">
-
-                <brls:Label
-                    id="brls/dialog/status_count"
-                    width="auto"
-                    horizontalAlign="left"
-                    fontSize="14"
-                    textColor="@theme/brls/highlight/color1"
-                    marginRight="10"
-                    singleLine="true"/>
-
-                <brls:Label
-                    id="brls/dialog/status_title"
-                    grow="1"
-                    width="0"
-                    horizontalAlign="left"
-                    fontSize="14"
-                    textColor="@theme/brls/text"
-                    singleLine="true"/>
-            </brls:Box>
+                width="100%"
+                height="1"
+                backgroundColor="@theme/brls/sidebar/separator"
+                focusable="false"
+                hideHighlight="true"/>
 
             <brls:Box
                 id="brls/dialog/keyboard"
-                width="688"
+                width="100%"
                 axis="column"
                 alignItems="center"
-                marginBottom="8"/>
+                marginTop="8"/>
 
             <brls:Hints
                 allowAButtonTouch="true"
                 forceShown="true"
                 addBaseAction="false"
-                marginBottom="12"
-                marginRight="10"
                 width="auto"
-                height="auto"/>
+                height="36"
+                marginTop="4"
+                marginBottom="8"/>
         </brls:Box>
-
     </brls:Box>
     )xml";
 
@@ -312,14 +399,23 @@ class KeyboardKey : public Box
     {
         this->inflateFromXMLString(editTextDialogXML);
 
-        // 右上角 40dp 圆形关闭按钮（距面板上/右边缘 16dp）。
-        if (auto* panel = dynamic_cast<brls::Box*>(this->getView("brls/dialog/applet")))
+        // 输入区卡片右上角 44×44 关闭按钮（与标题同一行）。
+        if (headerRow)
         {
             auto* close = new CloseCircle([this]() { this->requestCancel(); });
-            close->setPositionType(PositionType::ABSOLUTE);
-            close->setPositionTop(16.0f);
-            close->setPositionRight(16.0f);
-            panel->addView(close);
+            headerRow->addView(close);
+        }
+
+        // 根布局子项顺序：输入区 / 弹性间隔 / 键盘面板。
+        // 默认焦点固定落在键盘字母区（g），不因标题栏加入关闭按钮而漂移。
+        this->setDefaultFocusedIndex(2);
+
+        // 初始按当前逻辑屏高设置底部键盘面板高度；窗口大小变化时再重排。
+        if (keyboardPanel)
+        {
+            const float h = Application::contentHeight > 0.0f
+                                ? Application::contentHeight : 720.0f;
+            keyboardPanel->setHeight(keyboardLayoutHeight(h));
         }
 
         this->buildKeyboard();
@@ -492,22 +588,33 @@ class KeyboardKey : public Box
         if (!this->keyboardBox) return;
         this->keyboardBox->clearViews();
 
-        auto makeKey = [this](const std::string& text, float width, bool primary,
-                              std::function<void()> cb) -> KeyboardKey* {
+        const float screenW = Application::contentWidth > 0.0f
+                                  ? Application::contentWidth : 1280.0f;
+        const float screenH = Application::contentHeight > 0.0f
+                                  ? Application::contentHeight : 720.0f;
+        const float rowH = keyboard_layout::keyRowHeight(screenH);
+        const float rowGap = keyboard_layout::kRowGap;
+        const float keyGap = std::clamp(screenW * 0.0065f, 6.0f, 10.0f);
+        const float sidePad = std::clamp(screenW * 0.025f, 16.0f, 32.0f);
+        const float rowInnerW = std::max(320.0f, screenW - sidePad * 2.0f);
+        const float keyFont = std::clamp(rowH * 0.30f, 16.0f, 20.0f);
+
+        auto makeKey = [&](const std::string& text, float width, bool primary,
+                           std::function<void()> cb) -> KeyboardKey* {
             auto* key = new KeyboardKey(text, primary, debugKeyFocus);
             key->setFocusable(true);
             key->setWidth(width);
-            key->setHeight(36.0f);
-            key->setMarginLeft(2.0f);
-            key->setMarginRight(2.0f);
-            key->setCornerRadius(6.0f);
+            key->setHeight(rowH);
+            key->setMarginLeft(keyGap * 0.5f);
+            key->setMarginRight(keyGap * 0.5f);
+            key->setCornerRadius(8.0f);
             key->setJustifyContent(JustifyContent::CENTER);
             key->setAlignItems(AlignItems::CENTER);
             key->setBackgroundColor(Application::getTheme().getColor("brls/sidebar/separator"));
 
             auto* lbl = new Label();
             lbl->setText(text);
-            lbl->setFontSize(13.0f);
+            lbl->setFontSize(keyFont);
             lbl->setTextColor(Application::getTheme().getColor("brls/text"));
             lbl->setHorizontalAlign(HorizontalAlign::CENTER);
             lbl->setVerticalAlign(VerticalAlign::CENTER);
@@ -551,76 +658,85 @@ class KeyboardKey : public Box
             };
         }
 
+        auto weightOf = [](const std::string& k) -> float {
+            if (k == "Shift" || k == "小写" || k == "退格") return 1.5f;
+            if (k == "符号" || k == "字母") return 1.4f;
+            if (k == "空格") return 5.2f;
+            if (k == "清空") return 1.5f;
+            if (k == "完成") return 2.0f;
+            if (k == "http://") return 1.8f;
+            if (k == "https://") return 2.0f;
+            if (k == ".com") return 1.3f;
+            if (k == ".cn") return 1.2f;
+            return 1.0f;
+        };
+
         for (size_t r = 0; r < layout.size(); r++) {
             auto* rowBox = new Box();
             rowBox->setAxis(Axis::ROW);
             rowBox->setJustifyContent(JustifyContent::CENTER);
             rowBox->setAlignItems(AlignItems::CENTER);
-            rowBox->setMarginBottom(4.0f);
+            rowBox->setWidthPercentage(100.0f);
+            rowBox->setHeight(rowH);
+            if (r + 1 < layout.size())
+                rowBox->setMarginBottom(rowGap);
+
+            float totalWeight = 0.0f;
+            for (const auto& k : layout[r]) totalWeight += weightOf(k);
+            const float usable = std::max(120.0f,
+                rowInnerW - keyGap * static_cast<float>(layout[r].size()));
+            const float unit = usable / std::max(0.01f, totalWeight);
 
             for (size_t c = 0; c < layout[r].size(); c++) {
                 const std::string& keyStr = layout[r][c];
-                float w = 48.0f;
+                float w = unit * weightOf(keyStr);
                 std::function<void()> onClick;
 
                 if (keyStr == "Shift") {
-                    w = 68.0f;
                     onClick = [this]() {
                         this->keyboardMode = 1;
                         this->buildKeyboard();
                     };
                 } else if (keyStr == "小写") {
-                    w = 68.0f;
                     onClick = [this]() {
                         this->keyboardMode = 0;
                         this->buildKeyboard();
                     };
                 } else if (keyStr == "符号") {
-                    w = 70.0f;
                     onClick = [this]() {
                         this->keyboardMode = 2;
                         this->buildKeyboard();
                     };
                 } else if (keyStr == "字母") {
-                    w = 70.0f;
                     onClick = [this]() {
                         this->keyboardMode = 0;
                         this->buildKeyboard();
                     };
                 } else if (keyStr == "退格") {
-                    w = 68.0f;
                     onClick = [this]() {
                         this->backspaceEvent.fire();
                     };
                 } else if (keyStr == "空格") {
-                    w = 260.0f;
                     onClick = [this]() {
                         this->insertTextEvent.fire(" ");
                     };
                 } else if (keyStr == "清空") {
-                    w = 70.0f;
                     onClick = [this]() {
                         this->clearEvent.fire();
                     };
                 } else if (keyStr == "完成") {
-                    w = 110.0f;
                     onClick = [this]() {
                         this->requestSubmit();
                     };
                 } else if (keyStr == "http://") {
-                    w = 88.0f;
                     onClick = [this]() { this->insertTextEvent.fire("http://"); };
                 } else if (keyStr == "https://") {
-                    w = 94.0f;
                     onClick = [this]() { this->insertTextEvent.fire("https://"); };
                 } else if (keyStr == ".com") {
-                    w = 62.0f;
                     onClick = [this]() { this->insertTextEvent.fire(".com"); };
                 } else if (keyStr == ".cn") {
-                    w = 54.0f;
                     onClick = [this]() { this->insertTextEvent.fire(".cn"); };
                 } else {
-                    if (layout[r].size() <= 12) w = 52.0f;
                     std::string s = keyStr;
                     onClick = [this, s]() {
                         this->insertTextEvent.fire(s);
@@ -634,7 +750,6 @@ class KeyboardKey : public Box
                     k->setBackgroundColor(Application::getTheme().getColor("brls/button/primary_enabled_background"));
                     submit_key_ = k;
                 }
-
                 rowBox->addView(k);
             }
 
@@ -644,6 +759,7 @@ class KeyboardKey : public Box
             this->keyboardBox->addView(rowBox);
         }
 
+        this->keyboardBox->setHeight(keyboard_layout::keyboardHeight(screenH));
         this->keyboardBox->setDefaultFocusedIndex(2);
     }
 
@@ -737,6 +853,134 @@ class KeyboardKey : public Box
         submit_enabled_ = enabled;
         if (submit_key_)
             static_cast<KeyboardKey*>(submit_key_)->setKeyEnabled(enabled);
+    }
+
+    void EditTextDialog::startDockAnimation()
+    {
+        slide_started_ = true;
+        slide_reduced_ = reducedMotion_;
+        slide_duration_ms_ = keyboard_layout::slideMs(slide_reduced_);
+        if (slide_duration_ms_ <= 0.0f)
+        {
+            slide_progress_ = 1.0f;
+            slide_animating_ = false;
+        }
+        else
+        {
+            slide_progress_ = 0.0f;
+            slide_animating_ = true;
+            slide_t0_ = std::chrono::steady_clock::now();
+        }
+    }
+
+    void EditTextDialog::willAppear(bool resetState)
+    {
+        Box::willAppear(resetState);
+        if (!slide_started_)
+            startDockAnimation();
+    }
+
+    void EditTextDialog::onWindowSizeChanged()
+    {
+        Box::onWindowSizeChanged();
+        if (keyboardPanel)
+        {
+            const float h = Application::contentHeight > 0.0f
+                                ? Application::contentHeight : 720.0f;
+            keyboardPanel->setHeight(keyboardLayoutHeight(h));
+        }
+        if (init)
+            this->buildKeyboard();
+        last_layout_sig_.clear();
+    }
+
+    void EditTextDialog::logLayoutIfSettled(float width, float height)
+    {
+        if (slide_progress_ < 0.999f || !inputCard || !inputBox || !keyboardPanel)
+            return;
+        auto rectOf = [](View* v) -> keyboard_layout::Rect {
+            if (!v) return {};
+            const Rect f = v->getFrame();
+            return { f.origin.x, f.origin.y, f.size.width, f.size.height };
+        };
+        const keyboard_layout::Rect card = rectOf(inputCard);
+        const keyboard_layout::Rect box = rectOf(inputBox);
+        const keyboard_layout::Rect panel = rectOf(keyboardPanel);
+        const float keyGap = std::clamp(width * 0.0065f, 6.0f, 10.0f);
+        const float rowH = keyboard_layout::keyRowHeight(height);
+        const float animMs = keyboard_layout::slideMs(slide_reduced_);
+        const std::string sig = fmt::format(
+            "{:.1f}x{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}",
+            width, height, card.x, card.y, card.w, card.h,
+            box.x, box.y, box.w, box.h, panel.x, panel.y, panel.w, panel.h);
+        if (sig == last_layout_sig_)
+            return;
+        last_layout_sig_ = sig;
+        Logger::info(
+            "软键盘布局: 屏幕={:.1f}x{:.1f} 输入区=x{:.1f} y{:.1f} w{:.1f} h{:.1f} 输入框=x{:.1f} y{:.1f} w{:.1f} h{:.1f} 键盘面板=x{:.1f} y{:.1f} w{:.1f} h{:.1f} 底部={:.1f} 键高={:.1f} 键距={:.1f} 动画={:.0f}ms",
+            width, height,
+            card.x, card.y, card.w, card.h,
+            box.x, box.y, box.w, box.h,
+            panel.x, panel.y, panel.w, panel.h,
+            panel.y + panel.h, rowH, keyGap, animMs);
+    }
+
+    void EditTextDialog::draw(NVGcontext* vg, float x, float y, float width, float height,
+                              Style style, FrameContext* ctx)
+    {
+        const float dockH = keyboard_layout::dockHeight(height);
+        if (slide_animating_)
+        {
+            const float elapsed = std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - slide_t0_).count();
+            const float t = slide_duration_ms_ > 0.0f
+                                ? std::clamp(elapsed / slide_duration_ms_, 0.0f, 1.0f)
+                                : 1.0f;
+            slide_progress_ = keyboard_layout::easeOut(t);
+            if (t >= 1.0f)
+            {
+                slide_progress_ = 1.0f;
+                slide_animating_ = false;
+            }
+        }
+        const float p = std::clamp(slide_progress_, 0.0f, 1.0f);
+        const float panelOffset = (1.0f - p) * dockH;
+
+        if (keyboardPanel)
+            keyboardPanel->setTranslationY(panelOffset);
+        if (topArea)
+            topArea->setTranslationY(-(1.0f - p) * 12.0f);
+
+        // 轻微压暗底层页面：保留上下文而不是整屏遮死。
+        NVGcolor scrim = themeColorOr("brls/backdrop", nvgRGBA(0, 0, 0, 190));
+        scrim.a = 0.38f * p;
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, width, height);
+        nvgFillColor(vg, scrim);
+        nvgFill(vg);
+
+        // 底部键盘面板：通栏贴底，顶部 20dp 圆角，上方一层柔和阴影。
+        const float panelY = y + height - dockH + panelOffset;
+        if (panelY > y)
+        {
+            const float shadowH = std::min(20.0f, panelY - y);
+            NVGpaint shadow = nvgLinearGradient(vg, 0.0f, panelY - shadowH, 0.0f, panelY,
+                                                nvgRGBA(0, 0, 0, 0), nvgRGBA(0, 0, 0, 90));
+            nvgBeginPath(vg);
+            nvgRect(vg, x, panelY - shadowH, width, shadowH);
+            nvgFillPaint(vg, shadow);
+            nvgFill(vg);
+        }
+        const NVGcolor panelBg = themeColorOr("brls/dialog/background", nvgRGB(26, 36, 48));
+        nvgBeginPath(vg);
+        nvgRoundedRectVarying(vg, x, panelY, width, dockH,
+                              keyboard_layout::kTopRadius, keyboard_layout::kTopRadius, 0.0f, 0.0f);
+        nvgFillColor(vg, panelBg);
+        nvgFill(vg);
+
+        Box::draw(vg, x, y, width, height, style, ctx);
+        if (!slide_animating_)
+            logLayoutIfSettled(width, height);
     }
 
     bool EditTextDialog::isTranslucent()

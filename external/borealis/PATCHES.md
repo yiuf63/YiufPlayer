@@ -799,3 +799,27 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
   避免压住焦点行。媒体库 / 文件 / 历史 / 插件管理页启用。
 - 底部 `Hint` 掌机可读性：键帽最小 24×22、键帽/文案 14dp、间隔 6dp、
   左右边距 9dp（操作组间距 18dp）、高度 36dp；底部提示整体不再偏小。
+
+
+## 32. 软键盘改为底部停靠：顶部输入卡片 + 固定底部键盘面板
+
+**文件**：`library/include/borealis/views/edit_text_dialog.hpp`、
+`library/lib/views/edit_text_dialog.cpp`、
+`library/include/borealis/views/keyboard_layout.hpp`（新增纯几何头文件）、
+`library/lib/views/hint.cpp`
+
+**修改**：
+- `EditTextDialog` XML 从「垂直居中 720 卡片」改为三段式根布局：
+  顶部输入卡片（左右 48、顶部 24；标题 24dp + 44×44 关闭、64dp 高 24dp 字号输入框、
+  64dp 宽计数、34dp 状态行）→ `grow=1` 间隔 → 底部键盘面板（通栏贴底，
+  `height = clamp(屏高×47%, 300, 440)`；顶部 20dp 圆角 + 1dp 分隔线）。
+- `buildKeyboard()` 改为按行权重铺满键盘宽度：键距约 8dp、行间距 6dp、
+  键高由 `keyboard_layout::keyRowHeight()` 等分面板剩余高度（含 36dp 提示栏），
+  字号在 16–20dp 间随键高缩放；保留 Shift/大小写/符号/退格/清空/完成、默认焦点 g 与全部原有视觉修复。
+- `EditTextDialog::draw` 自绘 38% scrim、键盘面板背景与上沿阴影，提供 180ms 缓出上滑 +
+  scrim 淡入；`MUVIK_REDUCED_MOTION=1` 时降级为 0ms。布局稳定后输出
+  `软键盘布局: ...` 日志（屏幕、输入区、输入框、键盘面板、底部、键高、键距、动画），供 UI 自动测试断言。
+- 增加 `MUVIK_OPEN_DIALOG=webdav_url` 自检入口，验证非搜索输入复用同一布局。
+- `Hint::draw` 去掉绘制期基于 `nvgTextBounds` 的二次截断（窗口缩放下 `nvgTextBounds`
+  会随变换比例变化，900×600 会把完整文案误截成「查看…」），直接绘制构造期已实测宽度的完整文案。
+- `EditTextDialog` 关闭按钮从绝对定位改为标题行内 44×44；输入标签字号 24dp。

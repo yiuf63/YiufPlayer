@@ -163,41 +163,15 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgFillColor(vg, keyFg);
     nvgText(vg, x + keyW * 0.5f, cy + 0.5f, key.c_str(), nullptr);
 
-    // 文案超宽时按字符截断（避免 Yoga 宽度与实际文字不符时溢出邻近提示）。
+    // Hint 的视图宽度已在构造时按完整文案实测；绘制期不再用 nvgTextBounds
+    // 二次裁剪 —— 那是在 nvgScale(windowScale) 已生效的帧内调用，非 1.0 缩放下
+    // 会把正常文案误判为超宽而截成「查看…」（900×600 实测复现）。
     nvgFontSize(vg, txtFont);
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     nvgFillColor(vg, textFg);
-    const float maxW = std::max(0.0f, width - keyW - 6.0f);
-    if (!label.empty() && maxW > 4.0f)
+    if (!label.empty())
     {
-        nvgTextBounds(vg, 0, 0, label.c_str(), nullptr, bounds);
-        if (bounds[2] - bounds[0] <= maxW)
-        {
-            nvgText(vg, x + keyW + 6.0f, cy + 0.5f, label.c_str(), nullptr);
-        }
-        else
-        {
-            // 逐 UTF-8 码点裁到宽度以内，末尾补省略号。
-            std::string out;
-            const std::string ell = "\xE2\x80\xA6";
-            float ellW = 0.0f;
-            nvgTextBounds(vg, 0, 0, ell.c_str(), nullptr, bounds);
-            ellW = bounds[2] - bounds[0];
-            const float limit = std::max(0.0f, maxW - ellW);
-            for (size_t i = 0; i < label.size();)
-            {
-                unsigned char c = static_cast<unsigned char>(label[i]);
-                size_t len = (c < 0x80) ? 1 : ((c >> 5) == 0x6) ? 2 : ((c >> 4) == 0xE) ? 3 : 4;
-                std::string piece = label.substr(i, len);
-                std::string trial = out + piece;
-                nvgTextBounds(vg, 0, 0, trial.c_str(), nullptr, bounds);
-                if (bounds[2] - bounds[0] > limit) break;
-                out = trial;
-                i += len;
-            }
-            out += ell;
-            nvgText(vg, x + keyW + 6.0f, cy + 0.5f, out.c_str(), nullptr);
-        }
+        nvgText(vg, x + keyW + 6.0f, cy + 0.5f, label.c_str(), nullptr);
     }
 }
 

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
@@ -245,6 +246,12 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
             });
             state->charSubscribed = true;
         }
+    }
+
+    // reduced motion：关闭键盘上滑过渡（0ms 直接显示）。
+    if (const char* rm = std::getenv("MUVIK_REDUCED_MOTION")) {
+        if (*rm && std::strcmp(rm, "0") != 0)
+            dialog->setReducedMotion(true);
     }
 
     // 自检/截图钩子：在打开前切换屏幕键盘布局（0=字母 / 1=大写 / 2=符号）

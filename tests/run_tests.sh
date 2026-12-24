@@ -195,6 +195,7 @@ TESTS=(
     "playback_history|tests/unit/test_playback_history.cpp|src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|"
     "display_mode|tests/unit/test_display_mode.cpp|src/utils/display_mode.cpp src/utils/app_paths.cpp src/utils/i18n.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|-DTESTING_WITHOUT_BOREALIS"
     "pc_input|tests/unit/test_pc_input.cpp|src/utils/pc_input.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"
+    "keyboard_layout|tests/unit/test_keyboard_layout.cpp||$BOREALIS_INC"
     "input_settings|tests/unit/test_input_settings.cpp|src/utils/input_settings.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|-DTESTING_WITHOUT_BOREALIS"
     "keymap|tests/unit/test_keymap.cpp|src/utils/keymap.cpp src/utils/input_settings.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/i18n.cpp src/utils/atomic_file.cpp|-DTESTING_WITHOUT_BOREALIS"
     "i18n|tests/unit/test_i18n.cpp|src/utils/i18n.cpp src/utils/app_paths.cpp src/utils/resource_locator.cpp src/utils/atomic_file.cpp|$BOREALIS_INC -DTESTING_WITHOUT_BOREALIS"

@@ -1,4 +1,6 @@
 #pragma once
+#include <chrono>
+#include <string>
 #include <borealis/core/box.hpp>
 #include <borealis/views/label.hpp>
 #include <borealis/core/bind.hpp>
@@ -34,6 +36,8 @@ class EditTextDialog : public Box
     // 软键盘「完成」按钮都走这里），保证文本输入态及时释放。
     void requestSubmit();
     void requestCancel();
+    // Muvik 补丁：reduced motion 时关闭键盘上滑动效（由调用方读取环境/系统设置传入）。
+    void setReducedMotion(bool reduced) { reducedMotion_ = reduced; }
     // Muvik 补丁：切换屏幕键盘布局（0=字母 / 1=大写 / 2=符号）。
     // 供测试与截图钩子使用；切换后重建按键并回到该布局的默认焦点行。
     void setKeyboardMode(int mode);
@@ -41,6 +45,11 @@ class EditTextDialog : public Box
     void setDebugKeyFocus(bool enabled);
     bool isTranslucent() override;
     void onLayout() override;
+    // Muvik 补丁：键盘顶部面板贴底 + 输入区在上方的过渡/重排/绘制。
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              Style style, FrameContext* ctx) override;
+    void willAppear(bool resetState) override;
+    void onWindowSizeChanged() override;
     Event<Point>* getLayoutEvent();
     Event<>* getBackspaceEvent();
     Event<>* getCancelEvent();
@@ -62,6 +71,8 @@ class EditTextDialog : public Box
     bool init = false;
 
     void buildKeyboard();
+    void startDockAnimation();
+    void logLayoutIfSettled(float width, float height);
     void releaseTextInput();
     bool textInputCaptured = false;
     bool closing = false;
@@ -69,7 +80,22 @@ class EditTextDialog : public Box
     Box* submit_key_ = nullptr;
     bool submit_enabled_ = true;
 
+    // 底部停靠动画（180ms 上滑；MUVIK_REDUCED_MOTION=1 时 0ms）
+    bool slide_started_ = false;
+    bool reducedMotion_ = false;
+    bool slide_reduced_ = false;
+    bool slide_animating_ = false;
+    float slide_progress_ = 1.0f;
+    float slide_duration_ms_ = 180.0f;
+    std::chrono::steady_clock::time_point slide_t0_{};
+    std::string last_layout_sig_;
+
     BRLS_BIND(brls::Label, header, "brls/dialog/header");
+    BRLS_BIND(brls::Box, topArea, "brls/dialog/top_area");
+    BRLS_BIND(brls::Box, inputCard, "brls/dialog/applet");
+    BRLS_BIND(brls::Box, inputBox, "brls/dialog/input");
+    BRLS_BIND(brls::Box, headerRow, "brls/dialog/header_row");
+    BRLS_BIND(brls::Box, keyboardPanel, "brls/dialog/keyboard_panel");
     BRLS_BIND(brls::Label, label, "brls/dialog/label");
     BRLS_BIND(brls::Label, count, "brls/dialog/count");
     BRLS_BIND(brls::Box, status_box, "brls/dialog/status");
