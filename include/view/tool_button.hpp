@@ -27,6 +27,10 @@ public:
 
     void setText(std::string text);
     void setIcon(ui::Icon icon);
+    // 扩大纵向命中区（视觉 34/36dp，热区 ≥40dp）。
+    brls::View* hitTest(brls::Point point) override;
+    // 禁用态（如字幕偏移为零时的「重置」）：动作不可触发、文字变暗。
+    void setEnabled(bool enabled) { enabled_ = enabled; this->setActionAvailable(brls::BUTTON_A, enabled); }
     // 选中态：强调色底 + 强调色文字
     void setActive(bool active);
     // 右侧一个 > 箭头，表示「点了会展开一个面板」
@@ -34,6 +38,8 @@ public:
 
     // 紧凑档：菜单里的选项用（高 34、内边距更小）
     void setCompact(bool compact);
+    // 单独调整字号并重算按钮宽度（首页工具栏按钮 14dp/36 高）。
+    void setFontSize(float fontSize);
     // 选项 chip 模式：已选中且聚焦时保持浅蓝底 + 额外 2dp 白色描边，
     // 不再整块翻成实心强调色（与「主操作按钮」区分）。
     void setChipMode(bool chip) { chip_mode_ = chip; }
@@ -46,10 +52,12 @@ private:
     std::string text_;
     ui::Icon icon_;
     float font_size_;
+    float base_font_size_ = 14.0f;
     bool active_ = false;
     bool chevron_ = false;
     bool compact_ = false;
     bool chip_mode_ = false;
+    bool enabled_ = true;
 
 public:
     // 按文字估算宽度（中文按 1 个字宽，ASCII 按 0.55）。构造按钮前先算宽。

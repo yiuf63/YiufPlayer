@@ -89,21 +89,21 @@ Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch)
     {
         float bounds[4] = {0, 0, 0, 0};
         nvgFontFaceId(vg, Application::getDefaultFont());
-        nvgFontSize(vg, 12.5f);
+        nvgFontSize(vg, 14.0f);
         nvgTextBounds(vg, 0, 0, key.c_str(), nullptr, bounds);
-        const float keyW = std::max(22.0f, bounds[2] - bounds[0] + 10.0f);
-        nvgFontSize(vg, 13.5f);
+        const float keyW = std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
+        nvgFontSize(vg, 14.0f);
         nvgTextBounds(vg, 0, 0, label.c_str(), nullptr, bounds);
         const float textW = std::max(0.0f, bounds[2] - bounds[0]);
-        this->setWidth(keyW + 5.0f + textW + 4.0f);
+        this->setWidth(keyW + 6.0f + textW + 4.0f);
     }
     else
     {
         this->setWidth(90.0f);
     }
-    this->setHeight(34.0f);
-    this->setMarginLeft(8.0f);
-    this->setMarginRight(8.0f);
+    this->setHeight(36.0f);
+    this->setMarginLeft(9.0f);
+    this->setMarginRight(9.0f);
 }
 
 // Muvik 补丁：底栏提示自绘（紧凑、低对比、跟随主题）。
@@ -140,13 +140,13 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgFontFaceId(vg, Application::getDefaultFont());
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
-    const float keyFont = 12.5f;
-    const float txtFont = 13.5f;
+    const float keyFont = 14.0f;
+    const float txtFont = 14.0f;
     nvgFontSize(vg, keyFont);
     float bounds[4] = {0, 0, 0, 0};
     nvgTextBounds(vg, 0, 0, key.c_str(), nullptr, bounds);
-    const float keyW = std::max(22.0f, bounds[2] - bounds[0] + 10.0f);
-    const float keyH = 20.0f;
+    const float keyW = std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
+    const float keyH = 22.0f;
 
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, 5.0f);
@@ -167,13 +167,13 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgFontSize(vg, txtFont);
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     nvgFillColor(vg, textFg);
-    const float maxW = std::max(0.0f, width - keyW - 5.0f);
+    const float maxW = std::max(0.0f, width - keyW - 6.0f);
     if (!label.empty() && maxW > 4.0f)
     {
         nvgTextBounds(vg, 0, 0, label.c_str(), nullptr, bounds);
         if (bounds[2] - bounds[0] <= maxW)
         {
-            nvgText(vg, x + keyW + 5.0f, cy + 0.5f, label.c_str(), nullptr);
+            nvgText(vg, x + keyW + 6.0f, cy + 0.5f, label.c_str(), nullptr);
         }
         else
         {
@@ -196,7 +196,7 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
                 i += len;
             }
             out += ell;
-            nvgText(vg, x + keyW + 5.0f, cy + 0.5f, out.c_str(), nullptr);
+            nvgText(vg, x + keyW + 6.0f, cy + 0.5f, out.c_str(), nullptr);
         }
     }
 }

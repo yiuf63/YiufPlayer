@@ -143,8 +143,11 @@ brls::View* SeriesActivity::createContentView() {
               has_still_(has_still), sg_(sg) {
             this->setAxis(brls::Axis::COLUMN);
             this->setWidthPercentage(100.0f);
-            this->setMinHeight(156.0f);
-            this->setPadding(16.0f, 24.0f, 16.0f, 24.0f);
+            // 无背景图时内容自适应（最小 128dp，顶 14 / 底 18）；
+            // 有背景图时保留 156dp 主视觉高度（顶 16 / 底 16）。
+            this->setMinHeight(has_still ? 156.0f : 128.0f);
+            this->setPadding(has_still ? 16.0f : 14.0f, 24.0f,
+                             has_still ? 16.0f : 18.0f, 24.0f);
             this->setFocusable(false);
 
             const auto& pal = ui::palette();
@@ -161,7 +164,7 @@ brls::View* SeriesActivity::createContentView() {
                      ? static_cast<float>(brls::Application::contentWidth)
                      : 1280.0f) - 96.0f - 48.0f);
             NVGcontext* vg = brls::Application::getNVGContext();
-            const float title_size = 29.0f * ui::font::scale();
+            const float title_size = 28.0f * ui::font::scale();
             const std::string wrapped_title = wrapToLines(
                 vg, title, title_size, content_w * 0.97f, 2);
 
@@ -173,7 +176,7 @@ brls::View* SeriesActivity::createContentView() {
             title_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
             title_lbl->setVerticalAlign(brls::VerticalAlign::TOP);
             title_lbl->setSingleLine(false);
-            title_lbl->setMarginBottom(6.0f);
+            title_lbl->setMarginBottom(4.0f);
             this->addView(title_lbl);
 
             auto* meta_lbl = new brls::Label();
@@ -183,7 +186,7 @@ brls::View* SeriesActivity::createContentView() {
             meta_lbl->setTextColor(meta_color);
             meta_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
             meta_lbl->setSingleLine(true);
-            meta_lbl->setMarginBottom(overview_.empty() ? 14.0f : 8.0f);
+            meta_lbl->setMarginBottom(overview_.empty() ? 12.0f : 8.0f);
             this->addView(meta_lbl);
 
             if (!overview_.empty()) {
@@ -196,7 +199,7 @@ brls::View* SeriesActivity::createContentView() {
                 ov_lbl->setTextColor(overview_color);
                 ov_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
                 ov_lbl->setSingleLine(false);
-                ov_lbl->setMarginBottom(14.0f);
+                ov_lbl->setMarginBottom(12.0f);
                 this->addView(ov_lbl);
             }
 
@@ -303,7 +306,7 @@ brls::View* SeriesActivity::createContentView() {
     const std::string title = series_.title.empty()
         ? i18n::tr("media.series_detail", "剧集详情") : series_.title;
     auto* hero = new SeriesHero(title, meta, overview, has_still, &series_);
-    hero->setMarginBottom(24.0f);
+    hero->setMarginBottom(10.0f);   // + SectionHeader 内部留白 ≈ 头部到标题 22dp
     root->addView(hero);
 
     // ── 主操作行（在头部容器内，随内容纵向排列）──
@@ -443,7 +446,27 @@ void SeriesActivity::refreshEpisodeList() {
     if (ThumbnailCache::getInstance().enabled()) {
         std::vector<std::string> paths;
         for (const auto& ep : series_.episodes) paths.push_back(ep.path);
-        ThumbnailCache::getInstance().requestBatch(paths, []() {});
+        auto alive_t = std::make_shared<std::atomic<bool>>(true);
+        alive_flags_.push_back(alive_t);
+        const CancellationToken cancel_t = tasks_.token();
+        ThumbnailCache::getInstance().requestBatch(paths, [this, alive_t, cancel_t]() {
+            if (cancel_t.cancelled() || !alive_t->load()) return;
+            std::string focus_id;
+            if (auto* cur = brls::Application::getCurrentFocus()) {
+                if (auto* cell = dynamic_cast<MediaCell*>(cur))
+                    focus_id = cell->identity();
+            }
+            refreshEpisodeList();
+            if (!focus_id.empty() && episode_list_) {
+                for (auto* child : episode_list_->getChildren()) {
+                    auto* cell = dynamic_cast<MediaCell*>(child);
+                    if (cell && cell->identity() == focus_id) {
+                        brls::Application::giveFocus(cell);
+                        break;
+                    }
+                }
+            }
+        }, cancel_t);
     }
 
     // 从文件名里提取「分集标题」：去掉剧名、季集编号、技术标签后剩下的部分。
@@ -542,6 +565,26 @@ void SeriesActivity::refreshEpisodeList() {
             if (row_title.empty()) row_title = item.displayTitle();
         } else {
             row_title = base_titles[i];
+        }
+        // 纯编号短名（S01E01 / E01 / 01）不当作主标题重复展示：
+        // 季号 > 1 时写「第 N 季」，否则隐藏主标题（集号已在左侧 64dp 字段）。
+        {
+            static const std::regex re_code_only(
+                R"(^(?:[sS](\d{1,2})[\s._\-]*[eE]\d{1,4}|[eE][pP]?\s*\d{1,4}|\d{1,4})$)");
+            std::smatch m;
+            if (std::regex_match(row_title, m, re_code_only)) {
+                int season = 0;
+                if (m[1].matched) {
+                    try { season = std::stoi(m[1].str()); } catch (...) {}
+                }
+                if (season > 1) {
+                    row_title = i18n::tr("series.season_prefix", "第 ") +
+                                std::to_string(season) +
+                                i18n::tr("series.season_suffix", " 季");
+                } else {
+                    row_title.clear();
+                }
+            }
         }
 
         const VideoProbe probe = probeVideo(item.path);

@@ -189,7 +189,7 @@
     "cancel_scan": "取消扫描",
     "scan_cancelled": "已取消扫描",
     "search_hint_pinyin": "片名 / 文件名 / 拼音或首字母",
-    "search_no_results": "没有找到匹配项",
+    "search_no_results": "未找到匹配媒体",
     "search_found": "找到 ",
     "search_items": " 项",
     "search_more": " 等"
@@ -492,7 +492,14 @@
     "sub_offset": "字幕偏移",
     "sub_advance_short": "-0.5s",
     "sub_delay_short": "+0.5s",
-    "sub_reset": "重置"
+    "sub_reset": "重置",
+    "sub_advance_btn": "提前 0.5 秒",
+    "sub_delay_btn": "延后 0.5 秒",
+    "osd_tip_more": "播放设置",
+    "osd_tip_playlist": "播放列表",
+    "osd_tip_speed": "倍速",
+    "osd_tip_subtitle": "字幕",
+    "sub_seconds_unit": " 秒"
   },
   "plugins": {
     "title": "插件管理",
@@ -616,7 +623,9 @@
     "from_start": "从头播放",
     "resume_generic": "继续播放",
     "resume_prefix": "续播 ",
-    "has_sub_plain": "含字幕"
+    "has_sub_plain": "含字幕",
+    "season_prefix": "第 ",
+    "season_suffix": " 季"
   },
   "nav": {
     "prev_tab": "上一页",

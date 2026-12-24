@@ -20,10 +20,13 @@
 #include <borealis/core/touch/tap_gesture.hpp>
 #include <borealis/views/scrolling_frame.hpp>
 
+#include <chrono>
+#include <cmath>
+
 namespace brls
 {
 
-#define SCROLLING_INDICATOR_WIDTH 4
+#define SCROLLING_INDICATOR_WIDTH 3
 
 ScrollingFrame::ScrollingFrame()
 {
@@ -101,9 +104,9 @@ ScrollingFrame::ScrollingFrame()
 void ScrollingFrame::setupScrollingIndicator()
 {
     Theme theme        = Application::getTheme();
-    scrollingIndicator = new Rectangle(theme["brls/text"]);
+    scrollingIndicator = new Rectangle(nvgRGBA(255, 255, 255, 255));
     scrollingIndicator->setSize(Size(SCROLLING_INDICATOR_WIDTH, 0));
-    scrollingIndicator->setCornerRadius(SCROLLING_INDICATOR_WIDTH / 2);
+    scrollingIndicator->setCornerRadius(SCROLLING_INDICATOR_WIDTH / 2.0f);
     scrollingIndicator->detach();
     Box::addView(scrollingIndicator);
 }
@@ -119,11 +122,22 @@ void ScrollingFrame::updateScrollingIndicatior()
         return;
     }
 
-    scrollingIndicator->setAlpha(contentHeight <= viewHeight ? 0 : 0.3f);
-    scrollingIndicator->setHeight(viewHeight / contentHeight * viewHeight);
+    const float offset = getContentOffsetY();
+    const uint64_t now = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+    if (lastIndicatorOffset_ < 0.0f || std::abs(offset - lastIndicatorOffset_) > 0.5f) {
+        lastIndicatorOffset_ = offset;
+        lastIndicatorMoveUs_ = now;
+    }
+    const bool scrolling = lastIndicatorMoveUs_ > 0 &&
+                           now - lastIndicatorMoveUs_ < 500000ULL;
+    // 默认白色 18%，滚动时提升到 42%
+    scrollingIndicator->setAlpha(scrolling ? 0.42f : 0.18f);
+    scrollingIndicator->setHeight(std::max(24.0f, viewHeight / contentHeight * viewHeight));
 
-    float scrollViewOffset = getContentOffsetY() / contentHeight * getHeight();
-    scrollingIndicator->setDetachedPosition(getWidth() - 14 - SCROLLING_INDICATOR_WIDTH, scrollViewOffset);
+    const float scrollViewOffset = offset / contentHeight * getHeight();
+    scrollingIndicator->setDetachedPosition(getWidth() - 6.0f, scrollViewOffset);
 }
 
 void ScrollingFrame::draw(NVGcontext* vg, float x, float y, float width, float height, Style style, FrameContext* ctx)
@@ -143,6 +157,35 @@ void ScrollingFrame::draw(NVGcontext* vg, float x, float y, float width, float h
 
     // Draw children
     Box::draw(vg, x, y, width, height, style, ctx);
+
+    // Muvik 补丁：未滚到底时，内容视口末端 16dp 渐隐到页面背景色。
+    const float contentHeight = getContentHeight();
+    const float viewHeight = getHeight();
+    if (bottomFade && contentHeight > viewHeight + 1.0f &&
+        getContentOffsetY() + viewHeight < contentHeight - 1.0f)
+    {
+        bool focusNearBottom = false;
+        View* cf = Application::getCurrentFocus();
+        if (cf && !Application::isViewDead(cf))
+        {
+            bool inside = false;
+            for (View* p = cf; p; p = p->getParent())
+                if (p == this) { inside = true; break; }
+            if (inside && cf->getFrame().getMaxY() > y + height - 16.0f)
+                focusNearBottom = true;
+        }
+        if (!focusNearBottom)
+        {
+            NVGcolor fadeStart = bottomFadeColor_;
+            fadeStart.a = 0.0f;
+            NVGpaint fade = nvgLinearGradient(vg, 0, y + height - 16.0f, 0, y + height,
+                                              fadeStart, bottomFadeColor_);
+            nvgBeginPath(vg);
+            nvgRect(vg, x, y + height - 16.0f, width, 16.0f);
+            nvgFillPaint(vg, fade);
+            nvgFill(vg);
+        }
+    }
 
     //Disable scissoring
     nvgRestore(vg);

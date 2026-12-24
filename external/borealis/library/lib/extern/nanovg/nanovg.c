@@ -2654,8 +2654,19 @@ float nvgTextWithCursor(NVGcontext* ctx, float x, float y, const char* string, c
 	nvg__renderText(ctx, verts, nverts);
 
 	if (cursor >= 0) {
+		// 用当前字体 ascent/descent 定位光标（旧实现从 y 起画 fontSize 高，
+		// 在垂直居中 Label 里会让光标整体下移半行，底端低于字符基线）。
+		float asc = 0.0f, desc = 0.0f;
+		nvgTextMetrics(ctx, &asc, &desc, NULL);
+		float caret_h = asc + desc;
+		if (caret_h < 1.0f) caret_h = state->fontSize;
+		float caret_top = y - asc;
+		if (caret_h < 23.0f) {
+			caret_top -= (23.0f - caret_h) * 0.5f;
+			caret_h = 23.0f;
+		}
 		nvgBeginPath(ctx);
-		nvgRect(ctx, cursorX / scale, y, 1, state->fontSize);
+		nvgRect(ctx, cursorX / scale, caret_top, 1.5f, caret_h);
 		nvgFill(ctx);
 	}
 

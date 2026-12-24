@@ -76,6 +76,10 @@ public:
     void setIdentity(std::string id) { spec_.item.path = std::move(id); }
     const std::string& identity() const { return spec_.item.path; }
 
+    // 宽图缓存生成完成：换上新图并在 160ms 内淡入，不改变卡片高度/焦点。
+    // 新图仅一张，若不替换就保持原图（例如列表缩略图兜底）。
+    void refreshArt();
+
     // 两个独立动作：主按钮继续播放、次按钮查看详情。
     // 旧实现整卡只有一个 click 回调，视觉上的「影片信息」按钮实际也触发播放 ——
     // 第 104 轮评审指出的假按钮问题。
@@ -85,7 +89,10 @@ public:
 private:
     ResumeHeroSpec spec_;
     ui::SceneSpec art_;
+    ui::SceneSpec prev_art_;
     bool has_art_ = false;
+    bool art_fading_ = false;
+    std::chrono::steady_clock::time_point art_fade_t0_{};
 
     bool inInfoButton(float lx, float ly, float width, float height) const;
 

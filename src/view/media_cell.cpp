@@ -48,77 +48,59 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     if (width < 60.0f || height < 24.0f) return;
 
     const auto& pal = ui::palette();
-    const bool focused = this->isFocused();
+    // 鼠标模式下隐藏旧的导航焦点环（逻辑焦点保留），只画 1dp 悬停描边；
+    // 下一次方向键/手柄输入自动恢复焦点环。
+    const bool focused = ui::showFocusRing(this);
     const bool hovered = ui::isMouseHovered(this);
     const bool active = focused || hovered;
 
-    // ── 焦点过渡插值 ──
-    //
-    // focus_anim_ 是 0..1 的「选中程度」，所有选中态视觉都乘它，
-    // 这样底色、光晕、图标颜色会一起渐变，而不是各自跳变。
-    //
-    // 起点重算的条件是「选中态变了」。用上一帧的 focus_last_ 比较，
-    // 而不是自己存一个定时器：视图被重建时（切标签、重新扫描）会得到
-    // 一个新对象，动画自然从头开始，不会残留半截状态。
     if (active != focus_last_) {
         focus_last_ = active;
-        focus_from_ = focus_anim_;              // 从当前值继续，支持中途反向
+        focus_from_ = focus_anim_;
+        focus_dur_ = focused ? 80.0f : 100.0f;   // 焦点 80ms / 悬停 100ms
         focus_t0_   = std::chrono::steady_clock::now();
     }
     if (focus_anim_ != (active ? 1.0f : 0.0f)) {
         const float elapsed = std::chrono::duration<float, std::milli>(
             std::chrono::steady_clock::now() - focus_t0_).count();
-        const float t = std::clamp(elapsed / 120.0f, 0.0f, 1.0f);
+        const float t = std::clamp(elapsed / std::max(1.0f, focus_dur_), 0.0f, 1.0f);
         focus_anim_ = focus_from_ + ((active ? 1.0f : 0.0f) - focus_from_) * ui::easeOut(t);
     }
     const float fa = focus_anim_;
 
-    // 卡片：左右各留 14，上下各留 6 —— 相邻两行之间有 12px 空隙，
-    // 卡片才会「浮」起来，而不是像表格一样贴在一起。
     const float card_x = x + horizontal_inset_;
     const float card_y = y + 6.0f;
     const float card_w = width - horizontal_inset_ * 2.0f;
     const float card_h = height - 12.0f;
 
-    // 选中态背景：提亮一档并融入 8% 主题色。旧版混 16% 强调色在深色底上
-    // 偏蓝发灰，选中行像一块「被染色的塑料」；新视觉靠表面明度 + 描边 +
-    // 左侧短条表达焦点，强调色只做点到为止的着色。
     const ui::Palette& p = pal;
     const float row_r = ui::radius::md;
-    // 选中与焦点是两套独立信息：
-    //   · 选中项始终保持强调色底 + 左侧短条（焦点移到别处也不会丢）
-    //   · 焦点只提亮一档 + 2px 强调色描边，不再把选中底色冲成普通行
-    const NVGcolor idle_fill = playing_ ? ui::rgba(p.accent, 0.13f)
-                             : selected_ ? ui::rgba(p.accent, 0.14f)
-                             : ui::mix(p.surface, p.bg, 0.22f);
-    const NVGcolor focus_fill = playing_ ? ui::rgba(p.accent, 0.19f)
-                              : selected_ ? ui::rgba(p.accent, 0.22f)
-                              : ui::mix(p.surfaceRaised, p.accent, 0.045f);
-    ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
-                      ui::mix(idle_fill, focus_fill, fa));
+    const NVGcolor focus_ring = ui::hex(0x73CEFA);
+    const NVGcolor hover_ring = ui::hex(0x4E829D);
 
-    // 普通行只留很淡的边界；选中行与聚焦行由强调色承担。
+    const NVGcolor idle_fill = playing_ ? ui::rgba(p.accent, 0.11f)
+                             : selected_ ? ui::mix(p.surfaceRaised, p.accent, 0.10f)
+                             : ui::mix(p.surface, p.bg, 0.22f);
+    const NVGcolor focus_fill = playing_ ? ui::rgba(p.accent, 0.17f)
+                              : selected_ ? ui::mix(p.surfaceRaised, p.accent, 0.16f)
+                              : ui::mix(p.surfaceRaised, p.accent, 0.045f);
+    NVGcolor fill = ui::mix(idle_fill, focus_fill, fa);
+    if (hovered && !focused) fill = ui::mix(fill, ui::hex(0xFFFFFF), 0.05f);
+    ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, row_r, fill);
+
     ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
                         ui::rgba(p.outline, 0.55f * (1.0f - fa)), 1.0f);
-    if ((selected_ || playing_) && fa <= 0.01f) {
-        ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
-                            ui::rgba(p.accent, playing_ ? 0.28f : 0.42f), 1.0f);
-    }
-    // 左侧短条只标记「选中」；焦点不再额外复制一条竖条或外发光。
+    // 选中/播放状态不叠加静态描边：选中靠填充+左侧 3dp 竖线，
+    // 播放靠浅蓝填充+右侧播放图标；焦点/悬停才画描边。
     if (selected_) {
-        const float bar_a = std::max(0.75f, fa);
+        const float bar_a = std::max(0.82f, fa);
         const float bar_h = 26.0f * bar_a;
         ui::fillRoundRect(vg, card_x + 4.0f, y + height * 0.5f - bar_h * 0.5f,
                           3.0f, bar_h, 1.5f, ui::rgba(p.accent, bar_a));
     }
-    // 左侧：16:9 缩略图或类型图标块。
-    // 缩略图的宽度固定 96（16:9 → 54 高），行高 76 里放得下；
-    // 不用百分比 —— 列表在窄窗口下会让缩略图缩到认不出的尺寸。
+
     float content_x = 0.0f;
     if (has_thumb_) {
-        // 16:9 缩略图按卡片可用高度自适应：行高 76 时约 100×56，
-        // 剧集页等更矮的行不会把缩略图顶出卡片上下边界。
-        // 显式尺寸（播放列表抽屉 80×45）优先。
         float tw, th;
         if (thumb_w_ > 0.0f && thumb_h_ > 0.0f) {
             tw = thumb_w_;
@@ -131,40 +113,29 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         const float tx = card_x + 14.0f;
         const float ty = card_y + (card_h - th) * 0.5f;
         ui::drawScene(vg, tx, ty, tw, th, 8.0f, 8.0f, 8.0f, 8.0f, thumb_);
-        // 不再给缩略图单独画焦点框：外层行卡已有 2px 强调色描边，
-        // 两层蓝框在历史/剧集列表里会显得像重复渲染。
         content_x = tx + tw + 16.0f;
     } else {
-        // 类型图标块：随行高自适应（对话框里的行更矮，图标也要跟着收）。
-        // 用「圆角方形 + 极淡表面」而不是彩色块：设置/文件页一屏十几行，
-        // 每行一块彩色方块会变成糖果盒。
         const float tile = std::clamp(height - 26.0f, 30.0f, 42.0f);
         const float tile_x = card_x + 16.0f;
         const float tile_y = y + height * 0.5f - tile * 0.5f;
         ui::fillRoundRect(vg, tile_x, tile_y, tile, tile, 10.0f,
                           ui::mix(ui::rgba(p.surfaceRaised, 0.95f),
-                                  ui::rgba(p.accentSoft.r > 0 ? p.accent : p.accent, 0.16f), fa));
+                                  ui::rgba(p.accent, 0.16f), fa));
         ui::drawIcon(vg, icon_, tile_x + tile * 0.5f, tile_y + tile * 0.5f, tile * 0.48f,
-                     ui::mix(ui::rgba(p.textDim, 0.86f), p.accent, fa),
+                     ui::mix(ui::rgba(p.textDim, 0.95f), p.accent, fa),
                      1.8f + 0.2f * fa);
         content_x = tile_x + tile + 14.0f;
     }
 
-    // 固定宽度的前导字段（剧集集号等）：64dp 独立列，不随标题长度漂移。
     if (!leading_.empty()) {
         const float lw = 64.0f;
         ui::textClipped(vg, content_x, y + height * 0.5f, ui::font::detail(),
-                        ui::mix(ui::rgba(pal.textDim, 0.95f), pal.accent, fa * 0.65f),
+                        ui::mix(pal.textDim, p.accent, fa * 0.65f),
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, leading_, lw - 4.0f,
                         ui::Weight::Strong);
         content_x += lw;
     }
 
-    // 勾选框：放在最右，比角标更靠外。
-    //
-    // 只在多选场景显示（check_state_ >= 0）。位置固定在右端而不是紧贴标题，
-    // 是因为一列里各条标题长度差别很大 —— 贴着标题会让勾选框参差不齐，
-    // 扫一眼看不出哪些勾了。
     const float check_w = 26.0f;
     const float right_edge = card_x + card_w - 18.0f;
     const float check_x = right_edge - check_w;
@@ -175,13 +146,10 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         const float by = cy - box * 0.5f;
         if (check_state_ > 0) {
             ui::fillRoundRect(vg, bx, by, box, box, 5.0f,
-                              ui::mix(pal.surfaceSunken, pal.accent,
-                                      0.35f + 0.45f * fa));
+                              ui::mix(pal.surfaceSunken, pal.accent, 0.35f + 0.45f * fa));
             ui::drawIcon(vg, ui::Icon::Check, bx + box * 0.5f, cy, 6.5f,
                          pal.accentInk, 2.4f);
         } else {
-            // 未勾选：只画描边。用 surfaceSunken 打底与背景分离，
-            // 否则纯描边在深色卡片上几乎看不见。
             ui::fillRoundRect(vg, bx, by, box, box, 5.0f,
                               ui::rgba(pal.surfaceSunken, 0.9f));
             ui::strokeRoundRect(vg, bx, by, box, box, 5.0f,
@@ -189,12 +157,10 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         }
     }
 
-    // 右侧：当前播放图标 + 当前值（强调色/次级色）+ 状态 badge + 指示箭头
     const float right = card_x + card_w - 16.0f;
     float content_right = right - (chevron_ ? 22.0f : 0.0f)
                               - (check_state_ >= 0 ? check_w : 0.0f);
     if (playing_) {
-        // 当前播放只留右侧 14dp 冰蓝播放图标，不再堆长文案或左侧蓝条。
         ui::drawIcon(vg, ui::Icon::Play, content_right - 7.0f,
                      y + height * 0.5f, 14.0f, pal.accent, 2.0f);
         content_right -= 14.0f + 16.0f;
@@ -202,8 +168,7 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     if (!value_.empty()) {
         const float vw = ui::textWidth(vg, ui::font::detail(), value_);
         ui::text(vg, content_right, y + height * 0.5f, ui::font::detail(),
-                 value_accent_ ? ui::rgba(p.accent, 0.95f)
-                               : ui::rgba(pal.textDim, 0.95f),
+                 value_accent_ ? ui::rgba(p.accent, 0.95f) : pal.textDim,
                  NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, value_);
         content_right -= vw + 18.0f;
     }
@@ -226,59 +191,64 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     }
     if (chevron_) {
         ui::drawIcon(vg, ui::Icon::ChevronRight, right - 7.0f, y + height * 0.5f, 16.0f,
-                     ui::mix(ui::rgba(pal.textMute, 0.8f), pal.accent, fa), 1.8f);
+                     ui::mix(pal.textMute, pal.accent, fa), 1.8f);
     }
 
-    // 文字区
     const float text_x = content_x;
     const float text_right = content_right - 16.0f;
     const float text_max = std::max(40.0f, text_right - text_x);
     const bool has_progress = progress_ >= 0.0f;
     const bool has_subtitle = !subtitle_.empty();
+    const bool title_empty = title_.empty();
+    const float centerY = y + height * 0.5f;
 
-    const float title_y = has_subtitle
-        ? (y + height * 0.5f - (has_progress ? 12.0f : 9.0f))
-        : (y + height * 0.5f);
-
-    if (!title_.empty()) {
-        ui::textClipped(vg, text_x, title_y,
-                        ui::font::body(), pal.text,
+    if (!title_empty) {
+        const float title_y = has_subtitle
+            ? centerY - (has_progress ? 11.0f : 10.0f)
+            : centerY;
+        ui::textClipped(vg, text_x, title_y, ui::font::body(), pal.text,
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
                         title_, text_max, ui::Weight::Strong);
     }
     if (has_subtitle) {
-        ui::textClipped(vg, text_x, y + height * 0.5f + (has_progress ? 12.0f : 15.0f),
-                        ui::font::caption(), ui::rgba(pal.textDim, 0.86f),
+        const float sub_y = title_empty
+            ? centerY
+            : centerY + (has_progress ? 12.0f : 14.0f);
+        ui::textClipped(vg, text_x, sub_y, ui::font::detail(), pal.textDim,
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, text_max);
     }
 
-    // 续播进度：贴卡片底部内侧，细到不抢文字，但一眼能看到「看了多少」
     if (has_progress) {
         const float pw = std::max(0.0f, text_right - text_x);
-        // 进度条距卡片底边 9（1.5x 截图约 13.5px），不再贴边。
-        const float py = card_y + card_h - 9.0f;
+        const float py = (title_empty || !has_subtitle)
+            ? (card_y + card_h - 6.0f)
+            : (centerY + 12.0f + 7.0f + 5.0f);
         ui::fillRoundRect(vg, text_x, py, pw, 3.0f, 1.5f,
                           ui::rgba(pal.text, 0.12f));
         ui::fillRoundRect(vg, text_x, py, pw * std::clamp(progress_, 0.0f, 1.0f), 3.0f,
-                          1.5f, ui::rgba(pal.accent, 0.95f));
+                          1.5f, ui::rgba(p.accent, 0.95f));
     }
-    // 焦点描边最后画，保证不被缩略图/文字/进度条盖住。
-    // 鼠标悬停 1.5dp 蓝色边框；键盘/手柄焦点 2dp 高亮描边。
+
     if (fa > 0.01f) {
         ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
-                            ui::rgba(p.accent, fa), focused ? 2.0f : 1.5f);
+                            ui::rgba(focused ? focus_ring : hover_ring, fa),
+                            focused ? 2.0f : 1.0f);
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────
 
-void styleScrollingFrame(brls::ScrollingFrame* scroller) {
+void styleScrollingFrame(brls::ScrollingFrame* scroller, bool bottom_fade) {
     if (!scroller) return;
     // 指示器是 ScrollingFrame 在构造时加进去的唯一一个 Rectangle 子视图。
+    // 颜色保持纯白，透明度由 ScrollingFrame 自己按 18%/42% 控制。
     for (auto* child : scroller->getChildren()) {
         if (auto* rect = dynamic_cast<brls::Rectangle*>(child)) {
-            rect->setColor(nvgRGBA(255, 255, 255, 24));
+            rect->setColor(nvgRGBA(255, 255, 255, 255));
         }
+    }
+    if (bottom_fade) {
+        scroller->setBottomFade(true, ui::palette().bg);
     }
 }
 
@@ -304,9 +274,9 @@ void SectionHeader::draw(NVGcontext* vg, float x, float y, float width, float he
                       ui::rgba(pal.accent, 0.9f));
     nvgFontFaceId(vg, brls::Application::getDefaultFont());
     nvgTextLetterSpacing(vg, 0.4f);
-    ui::textClipped(vg, x + 10.0f, baseline, 15.0f, title_color,
+    ui::textClipped(vg, x + 10.0f, baseline, 16.0f, title_color,
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_,
-                    std::max(40.0f, width - 40.0f));
+                    std::max(40.0f, width - 40.0f), ui::Weight::Strong);
     nvgTextLetterSpacing(vg, 0.0f);
 }
 

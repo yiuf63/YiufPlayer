@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cctype>
 #include <memory>
 #include <string>
@@ -169,13 +171,37 @@ void finishShell(TrackDialogShell& shell) {
     shell.dialog->open();
 }
 
-// 字幕偏移单行：字幕偏移  [-0.5s]  0 ms  [+0.5s]  重置
+// 字幕偏移单行：字幕偏移 | 提前 0.5 秒 | 0.0 秒 | 延后 0.5 秒 | 重置
+class DelayValueView : public brls::Box {
+public:
+    DelayValueView() {
+        this->setWidth(76.0f);
+        this->setHeight(36.0f);
+        this->setFocusable(false);
+    }
+    void setValueText(std::string t) { text_ = std::move(t); }
+    void setDim(bool dim) { dim_ = dim; }
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              brls::Style style, brls::FrameContext* ctx) override {
+        const auto& pal = ui::palette();
+        ui::text(vg, x + width * 0.5f, y + height * 0.5f, 15.0f,
+                 dim_ ? ui::rgba(pal.textMute, 0.65f) : pal.accent,
+                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, text_, ui::Weight::Strong);
+        brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+private:
+    std::string text_;
+    bool dim_ = false;
+};
+
 class DelayRow : public brls::Box {
 public:
     DelayRow(float current_delay,
-             std::function<void(float)> on_adjust_delay)
+             std::function<void(float)> on_adjust_delay,
+             bool subtitles_enabled)
         : delay_(std::make_shared<float>(current_delay)),
-          on_adjust_(std::move(on_adjust_delay)) {
+          on_adjust_(std::move(on_adjust_delay)),
+          row_enabled_(subtitles_enabled) {
         this->setAxis(brls::Axis::ROW);
         this->setAlignItems(brls::AlignItems::CENTER);
         this->setWidthPercentage(100.0f);
@@ -198,51 +224,49 @@ public:
         spacer->setFocusable(false);
         this->addView(spacer);
 
-        auto* minus = new ToolButton(i18n::tr("player.sub_advance_short", "-0.5s"),
-                                     ui::Icon::None, 13.0f);
-        minus->setCompact(true);
-        minus->setHeight(36.0f);
-        minus->setMarginRight(6.0f);
-        minus->registerClickAction([this](brls::View*) {
-            applyDelta(-0.5f);
+        minus_ = new ToolButton(i18n::tr("player.sub_advance_btn", "提前 0.5 秒"),
+                                ui::Icon::None, 13.0f);
+        minus_->setCompact(true);
+        minus_->setWidth(96.0f);
+        minus_->setHeight(36.0f);
+        minus_->setMarginRight(8.0f);
+        minus_->registerClickAction([this](brls::View*) {
+            if (row_enabled_) applyDelta(-0.5f);
             return true;
         });
-        this->addView(minus);
+        this->addView(minus_);
 
-        auto* val = new brls::Label();
-        val->setText(delayText());
-        val->setFontSize(ui::font::detail());
-        val->setTextColor(pal.accent);
-        val->setHorizontalAlign(brls::HorizontalAlign::CENTER);
-        val->setVerticalAlign(brls::VerticalAlign::CENTER);
-        val->setWidth(72.0f);
-        val->setSingleLine(true);
-        value_ = val;
-        this->addView(val);
+        value_ = new DelayValueView();
+        value_->setValueText(delayText());
+        this->addView(value_);
 
-        auto* plus = new ToolButton(i18n::tr("player.sub_delay_short", "+0.5s"),
-                                    ui::Icon::None, 13.0f);
-        plus->setCompact(true);
-        plus->setHeight(36.0f);
-        plus->setMarginLeft(6.0f);
-        plus->setMarginRight(8.0f);
-        plus->registerClickAction([this](brls::View*) {
-            applyDelta(0.5f);
+        plus_ = new ToolButton(i18n::tr("player.sub_delay_btn", "延后 0.5 秒"),
+                               ui::Icon::None, 13.0f);
+        plus_->setCompact(true);
+        plus_->setWidth(96.0f);
+        plus_->setHeight(36.0f);
+        plus_->setMarginLeft(8.0f);
+        plus_->setMarginRight(8.0f);
+        plus_->registerClickAction([this](brls::View*) {
+            if (row_enabled_) applyDelta(0.5f);
             return true;
         });
-        this->addView(plus);
+        this->addView(plus_);
 
-        auto* reset = new ToolButton(i18n::tr("player.sub_reset", "重置"),
-                                     ui::Icon::None, 13.0f);
-        reset->setCompact(true);
-        reset->setHeight(36.0f);
-        reset->registerClickAction([this](brls::View*) {
+        reset_ = new ToolButton(i18n::tr("player.sub_reset", "重置"),
+                                ui::Icon::None, 13.0f);
+        reset_->setCompact(true);
+        reset_->setWidth(60.0f);
+        reset_->setHeight(36.0f);
+        reset_->registerClickAction([this](brls::View*) {
+            if (!row_enabled_ || std::fabs(*delay_) < 0.001f) return true;
             *delay_ = 0.0f;
             refreshValue();
             if (on_adjust_) on_adjust_(0.0f);
             return true;
         });
-        this->addView(reset);
+        this->addView(reset_);
+        refreshValue();
     }
 
     void draw(NVGcontext* vg, float x, float y, float width, float height,
@@ -258,10 +282,25 @@ public:
 
 private:
     std::string delayText() const {
-        return std::to_string(static_cast<int>(*delay_ * 1000.0f)) + " ms";
+        const float d = *delay_;
+        const std::string unit = i18n::tr("player.sub_seconds_unit", " 秒");
+        char buf[32];
+        if (std::fabs(d) < 0.05f) {
+            std::snprintf(buf, sizeof(buf), "0.0");
+        } else if (d > 0.0f) {
+            std::snprintf(buf, sizeof(buf), "+%.1f", d);
+        } else {
+            std::snprintf(buf, sizeof(buf), "\xE2\x88\x92%.1f", -d);
+        }
+        return std::string(buf) + unit;
     }
     void refreshValue() {
-        if (value_) value_->setText(delayText());
+        if (value_) value_->setValueText(delayText());
+        const bool can_reset = row_enabled_ && std::fabs(*delay_) >= 0.001f;
+        if (minus_) minus_->setEnabled(row_enabled_);
+        if (plus_) plus_->setEnabled(row_enabled_);
+        if (reset_) reset_->setEnabled(can_reset);
+        if (value_) value_->setDim(!row_enabled_);
     }
     void applyDelta(float d) {
         *delay_ += d;
@@ -271,7 +310,11 @@ private:
 
     std::shared_ptr<float> delay_;
     std::function<void(float)> on_adjust_;
-    brls::Label* value_ = nullptr;
+    bool row_enabled_ = true;
+    ToolButton* minus_ = nullptr;
+    ToolButton* plus_ = nullptr;
+    ToolButton* reset_ = nullptr;
+    DelayValueView* value_ = nullptr;
 };
 
 } // namespace
@@ -386,8 +429,12 @@ void TrackSelectionDialog::showSubtitleDialog(
                });
     }
 
-    // 4. 字幕偏移单行：[−0.5s] 0 ms [+0.5s] 重置
-    shell.list->addView(new DelayRow(current_delay, on_adjust_delay));
+    // 4. 字幕偏移单行：提前 0.5 秒 / 0.0 秒 / 延后 0.5 秒 / 重置
+    bool subs_enabled = false;
+    for (const auto& t : sub_tracks) {
+        if (t.selected) { subs_enabled = true; break; }
+    }
+    shell.list->addView(new DelayRow(current_delay, on_adjust_delay, subs_enabled));
 
     finishShell(shell);
     if (!focus_cell) {

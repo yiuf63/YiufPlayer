@@ -12,9 +12,18 @@
 
 namespace muvik {
 
-inline ui::SceneSpec sceneSpecFor(const MediaItem& item) {
+inline ui::SceneSpec sceneSpecFor(const MediaItem& item, bool backdrop = false) {
     ui::SceneSpec spec;
-    spec.thumb_path = ThumbnailCache::getInstance().filePath(item.path);
+    if (backdrop) {
+        // 续播主视觉优先用 1280 宽图；高清图未就绪时退回列表缩略图，
+        // 保持卡片高度不变，等高清图完成后由 ResumeHero::refreshArt 淡入。
+        spec.thumb_path = ThumbnailCache::getInstance().backdropPath(item.path);
+        if (spec.thumb_path.empty()) {
+            spec.thumb_path = ThumbnailCache::getInstance().filePath(item.path);
+        }
+    } else {
+        spec.thumb_path = ThumbnailCache::getInstance().filePath(item.path);
+    }
     spec.seed = ui::hashString(item.path);
     spec.audio = item.is_audio();
     return spec;

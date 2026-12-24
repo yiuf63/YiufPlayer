@@ -35,17 +35,28 @@ public:
     // 每帧要做十几次 open(2)。
     std::string filePath(const std::string& media_path) const;
 
+    // 续播主视觉专用宽图缓存（目标宽度 1280，不与 320 列表缩略图共用）。
+    // 取帧时间避开列表代表帧至少 10 秒，避免首页两个区域出现同一画面。
+    std::string backdropPath(const std::string& media_path) const;
+
     // 让记忆失效。抽帧完成、清空缓存之后必须调用，
     // 否则列表会一直显示占位画面。
     void invalidateMemo();
 
     bool has(const std::string& media_path) const { return !filePath(media_path).empty(); }
+    bool hasBackdrop(const std::string& media_path) const { return !backdropPath(media_path).empty(); }
 
     // 后台批量生成。回调在主线程执行（用于让列表重绘一次）。
     // 已在队列里的路径不会重复排队。
     void requestBatch(const std::vector<std::string>& media_paths,
                       std::function<void()> on_done = nullptr,
                       CancellationToken cancel = CancellationToken());
+
+    // 生成续播宽图。seek_hint_sec > 0 时优先取当前播放位置附近的帧；
+    // 若与列表代表帧（时长 18%）相距不足 10 秒，自动错开。
+    void requestBackdrop(const std::string& media_path, double seek_hint_sec,
+                         std::function<void()> on_done = nullptr,
+                         CancellationToken cancel = CancellationToken());
 
     // 清空所有缩略图（设置页「清空缓存」连带调用）
     void clear();

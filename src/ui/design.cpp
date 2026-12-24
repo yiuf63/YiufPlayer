@@ -45,8 +45,8 @@ constexpr Palette kDark = {
     /* outline       */ c8(0x2A, 0x37, 0x46),
     /* outlineStrong */ c8(0x3A, 0x4D, 0x63),
     /* text          */ c8(0xF2, 0xF5, 0xF7),
-    /* textDim       */ c8(0xA8, 0xB3, 0xBF),
-    /* textMute      */ c8(0x73, 0x82, 0x93),
+    /* textDim       */ c8(0xAA, 0xB8, 0xC6),
+    /* textMute      */ c8(0x94, 0xA4, 0xB5),
     /* accent        */ c8(0x78, 0xCD, 0xFB),
     /* accentInk     */ c8(0x07, 0x16, 0x21),
     /* accentSoft    */ c8(0x78, 0xCD, 0xFB, 0.14f),
@@ -65,8 +65,8 @@ constexpr Palette kOled = {
     /* outline       */ c8(0x28, 0x28, 0x28),
     /* outlineStrong */ c8(0x3A, 0x3A, 0x3A),
     /* text          */ c8(0xF2, 0xF5, 0xF7),
-    /* textDim       */ c8(0xA8, 0xB3, 0xBF),
-    /* textMute      */ c8(0x73, 0x82, 0x93),
+    /* textDim       */ c8(0xAA, 0xB8, 0xC6),
+    /* textMute      */ c8(0x94, 0xA4, 0xB5),
     /* accent        */ c8(0x78, 0xCD, 0xFB),
     /* accentInk     */ c8(0x07, 0x16, 0x21),
     /* accentSoft    */ c8(0x78, 0xCD, 0xFB, 0.14f),
@@ -163,6 +163,16 @@ void setPalette(const Palette& p) {
 
 void resetPalette() {
     g_paletteInitialized = false;
+}
+
+bool showFocusRing(brls::View* view) {
+#ifndef TESTING_WITHOUT_BOREALIS
+    if (!view || !view->isFocused()) return false;
+    return brls::Application::getInputType() != brls::InputType::MOUSE;
+#else
+    (void)view;
+    return false;
+#endif
 }
 
 bool isMouseHovered(const brls::View* view) {

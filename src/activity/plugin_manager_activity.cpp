@@ -48,13 +48,15 @@ MediaCell* makeRow(ui::Icon icon, std::string title, std::string subtitle,
 brls::View* PluginManagerActivity::createContentView() {
     list_ = new brls::Box();
     list_->setAxis(brls::Axis::COLUMN);
-    list_->setPaddingBottom(28.0f);
+    list_->setPaddingRight(18.0f);
+    list_->setPaddingBottom(28.0f + 16.0f);
 
     scroller_ = new brls::ScrollingFrame();
     scroller_->setGrow(1.0f);
-    scroller_->setMarginRight(48.0f);
+    scroller_->setMarginRight(30.0f);
     scroller_->setMarginLeft(48.0f);
-    styleScrollingFrame(scroller_);
+    scroller_->setMarginBottom(8.0f);   // 视口底边距页脚 8dp
+    styleScrollingFrame(scroller_, true);
     scroller_->setContentView(list_);
 
     frame_ = new brls::AppletFrame(scroller_);

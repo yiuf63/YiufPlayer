@@ -52,6 +52,10 @@ const Palette& palette();
 // 当前是否处于「鼠标悬停」状态（InputType::MOUSE 且 Application 记录的
 // hover 目标就是该视图）。与 isFocused() 分离：悬停不改变导航焦点。
 bool isMouseHovered(const brls::View* view);
+
+// 是否绘制键盘/手柄焦点环。鼠标模式下只显示悬停描边（1dp），
+// 隐藏旧的导航焦点环，但逻辑焦点保持不变；下一次方向键/手柄输入恢复。
+bool showFocusRing(brls::View* view);
 void setPalette(const Palette& p);
 void resetPalette();
 

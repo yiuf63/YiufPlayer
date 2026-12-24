@@ -27,6 +27,8 @@ class EditTextDialog : public Box
     void setSearchStatus(const std::string& countText, const std::string& titleText);
     // Muvik 补丁：动态改写主提交键（完成 / 查看结果（N））。
     void setSubmitLabel(const std::string& label);
+    // Muvik 补丁：无匹配时禁用提交（保留继续编辑能力）。
+    void setSubmitEnabled(bool enabled);
     void setCursor(int cursor);
     // Muvik 补丁：提交 / 取消统一入口（手柄 START/B、键盘 Enter/Esc、
     // 软键盘「完成」按钮都走这里），保证文本输入态及时释放。
@@ -65,6 +67,7 @@ class EditTextDialog : public Box
     bool closing = false;
     std::string submit_label_ = "\xE5\xAE\x8C\xE6\x88\x90"; // 完成
     Box* submit_key_ = nullptr;
+    bool submit_enabled_ = true;
 
     BRLS_BIND(brls::Label, header, "brls/dialog/header");
     BRLS_BIND(brls::Label, label, "brls/dialog/label");

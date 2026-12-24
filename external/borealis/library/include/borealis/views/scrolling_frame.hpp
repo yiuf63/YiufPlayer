@@ -93,6 +93,14 @@ class ScrollingFrame : public Box
         showScrollingIndicator = visible;
     }
 
+    // Muvik 补丁：内容视口末端的 16dp 背景渐隐（滚动未到底时绘制；
+    // 焦点落在底部 16dp 内时不画，避免压住焦点行）。
+    void setBottomFade(bool enabled, NVGcolor color)
+    {
+        bottomFade       = enabled;
+        bottomFadeColor_ = color;
+    }
+
     // Muvik 补丁：公开内容总高度（测试判断列表是否可滚动 / 滚轮是否生效）。
     float getContentHeight();
 
@@ -105,6 +113,10 @@ class ScrollingFrame : public Box
     bool updateScrollingOnNextFrame = false;
     bool childFocused               = false;
     bool showScrollingIndicator     = true;
+    bool bottomFade                 = false;
+    NVGcolor bottomFadeColor_       = nvgRGBA(9, 12, 17, 255);
+    float lastIndicatorOffset_      = -1.0f;
+    uint64_t lastIndicatorMoveUs_   = 0;
 
     float middleY = 0; // y + height/2
     float bottomY = 0; // y + height

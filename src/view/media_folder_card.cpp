@@ -79,7 +79,7 @@ MediaFolderCard::MediaFolderCard(std::string name, std::string path,
 }
 
 bool MediaFolderCard::menuShown() {
-    return this->isFocused() || ui::isMouseHovered(this);
+    return ui::showFocusRing(this) || ui::isMouseHovered(this);
 }
 
 bool MediaFolderCard::hitMenu(float lx, float ly) {
@@ -99,7 +99,7 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     if (width < 96.0f || height < 96.0f) return;
 
     const auto& pal = ui::palette();
-    const bool focused = this->isFocused();
+    const bool focused = ui::showFocusRing(this);
     const bool hovered = ui::isMouseHovered(this);
 
     const float cx = x + inset_left_;
@@ -112,8 +112,8 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     // 底板只在没有缩略图时可见（有图时整图会盖住它）。
     // 保留是为了 n==0 的空目录仍有形体。
     ui::fillRoundRect(vg, cx, cy, cw, ch, r,
-                      focused ? ui::mix(pal.surfaceRaised, pal.accent, 0.16f)
-                              : (hovered ? ui::mix(pal.surfaceRaised, pal.accent, 0.06f)
+                      focused ? ui::mix(pal.surfaceRaised, pal.accent, 0.12f)
+                              : (hovered ? ui::mix(pal.surface, ui::hex(0xFFFFFF), 0.05f)
                                          : pal.surface));
 
     const size_t n = covers_.size();
@@ -165,12 +165,12 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     if (sub.empty()) sub = i18n::tr("common.empty", "空文件夹");
 
     // 副标题在下、主标题在上，都贴卡片底部
-    const float sub_y = cy + ch - 16.0f;
-    const float title_y = sub_y - 22.0f;
+    const float sub_y = cy + ch - 17.0f;
+    const float title_y = sub_y - 24.0f;
 
     // 叠印在图片上的副标题固定浅色，不随浅色主题反转成深字。
-    ui::textClipped(vg, tx, sub_y, ui::font::caption(),
-                    ui::rgba(ui::hex(0xE6ECF2), 0.92f),
+    ui::textClipped(vg, tx, sub_y, ui::font::detail(),
+                    ui::hex(0xE6ECF2, 0.92f),
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, sub, maxW);
 
     ui::textClipped(vg, tx, title_y, ui::font::title(),
@@ -182,10 +182,10 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     // + 克制的柔光。旧版聚焦光晕过强，近看像一圈发光灯带。
     if (focused) {
         ui::drawFocusGlow(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.9f));
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.95f), 2.0f);
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0x73CEFA), 2.0f);
     } else if (hovered) {
-        // 鼠标悬停：1.5dp 蓝色边框（不抢导航焦点）。
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.85f), 1.5f);
+        // 鼠标悬停：1dp #4E829D 描边（不抢导航焦点）。
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0x4E829D), 1.0f);
     } else {
         ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.55f), 1.0f);
     }

@@ -199,6 +199,8 @@ private:
         Lock,                  // 防误触锁
         Playlist,              // 播放列表 / 选集
         More,                  // 更多设置
+        VolumeMute,            // 扬声器图标：静音切换
+        VolumeSlider,          // 展开后的音量滑杆：点击定位
         Back                   // 退出播放页
     };
     struct HitRect { float x, y, w, h; TouchAction action; };
@@ -384,6 +386,21 @@ private:
     brls::Point last_mouse_pos_{};
     bool has_last_mouse_pos_ = false;
     void updateMouseInteraction();
+
+    // OSD 悬停提示 / 时间气泡 / 音量滑杆
+    OsdFocusItem osd_hover_item_ = OsdFocusItem::None;
+    std::chrono::steady_clock::time_point osd_hover_t0_{};
+    OsdFocusItem osd_focus_seen_ = OsdFocusItem::None;
+    std::chrono::steady_clock::time_point osd_focus_t0_{};
+    bool osd_bar_hover_ = false;
+    float osd_volume_anim_ = 0.0f;
+    float osd_volume_from_ = 0.0f;
+    bool osd_volume_target_ = false;
+    std::chrono::steady_clock::time_point osd_volume_t0_{};
+    float osd_volume_slider_x_ = 0.0f;
+    float osd_volume_slider_y_ = 0.0f;
+    float osd_volume_slider_w_ = 0.0f;
+    float osd_volume_slider_h_ = 0.0f;
     std::string hud_icon_;
     std::string hud_text_;
     float hud_progress_ = -1.0f;

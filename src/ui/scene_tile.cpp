@@ -17,26 +17,6 @@ namespace muvik::ui {
 
 namespace {
 
-struct TilePalette {
-    unsigned int skyTop;
-    unsigned int skyBottom;
-    unsigned int sun;
-};
-
-// 八套「天空 → 地面」配色。同一屏里 8 张卡共 32 格，靠这里的色相
-// 和下面按哈希取的太阳位置拉开差异，不会读成一片同色色块。
-const TilePalette kPalettes[] = {
-    {0x3A5566, 0x16232C, 0xFFEBC6},  // 海港黄昏
-    {0x2B3340, 0x11161D, 0xFFCF9B},  // 城市傍晚
-    {0x24402F, 0x0E1A14, 0xD7F0B8},  // 林间晨光
-    {0x43536B, 0x1A222E, 0xE8F1FF},  // 雪原
-    {0x241E33, 0x0D0A14, 0xC9B6FF},  // 夜山
-    {0x5A4A34, 0x221A12, 0xFFD9A0},  // 沙滩
-    {0x2A2036, 0x100B17, 0xFF9F69},  // 都市霓虹
-    {0x1D3A44, 0x08161B, 0x9FE6F0},  // 深海
-};
-constexpr int kPaletteCount = static_cast<int>(sizeof(kPalettes) / sizeof(kPalettes[0]));
-
 // 图像句柄缓存。nanoVG 的图片按 context 创建，但同一个 backend 下句柄可复用；
 // 窗口重建会换 context，所以缓存里同时记 path，句柄失效时（画不出来）重载。
 std::unordered_map<std::string, int> g_images;
@@ -73,64 +53,19 @@ int imageHandle(NVGcontext* vg, const std::string& path) {
     return handle;
 }
 
-// 一道山脊剪影。
-//
-// 这是「像画面」的关键：渐变 + 圆点只能读成色斑，人眼认画面靠的是
-// **轮廓**。一条不规则的深色山脊压在渐变的天空上，缩到 80×70 也还是
-// 「落日下的山」，而同样尺寸下纯渐变只是一块发光的雾。
-void hillShape(NVGcontext* vg, float x, float y, float w, float h,
-               float baseY, float amp, float phase01, NVGcolor color) {
-    const float p1 = 0.18f + phase01 * 0.34f;
-    const float p2 = p1 + 0.30f;
-    nvgBeginPath(vg);
-    nvgMoveTo(vg, x, baseY + amp * 0.20f);
-    nvgBezierTo(vg, x + w * p1 * 0.60f, baseY + amp * 0.10f,
-                x + w * (p1 - 0.08f), baseY - amp * 0.90f,
-                x + w * p1, baseY - amp);
-    nvgBezierTo(vg, x + w * (p1 + 0.12f), baseY - amp * 1.05f,
-                x + w * (p2 - 0.10f), baseY - amp * 0.25f,
-                x + w * p2, baseY - amp * 0.35f);
-    nvgBezierTo(vg, x + w * (p2 + 0.12f), baseY - amp * 0.15f,
-                x + w * 0.92f, baseY - amp * 0.55f,
-                x + w, baseY - amp * 0.30f);
-    nvgLineTo(vg, x + w, y + h);
-    nvgLineTo(vg, x, y + h);
-    nvgClosePath(vg);
-    nvgFillColor(vg, color);
-    nvgFill(vg);
-}
-
 void drawPlaceholder(NVGcontext* vg, float x, float y, float w, float h,
-                     float tl, float tr, float br, float bl, uint32_t seed) {
-    const TilePalette& p = kPalettes[seed % kPaletteCount];
-    const float jitter = static_cast<float>((seed >> 9) % 100) / 100.0f;
-    const float jitter2 = static_cast<float>((seed >> 17) % 100) / 100.0f;
-
-    NVGpaint sky = nvgLinearGradient(vg, x, y, x, y + h,
-                                     hex(p.skyTop), hex(p.skyBottom));
+                     float tl, float tr, float br, float bl, bool audio) {
+    // 抽帧失败 / 尚未就绪：深蓝灰底 #1B2632 + 居中类型图标。
+    // 不再使用与真实内容无关的彩色风景占位（会让人误以为是真实剧照）。
+    NVGpaint bg = nvgLinearGradient(vg, x, y, x, y + h,
+                                    hex(0x1F2B38), hex(0x1B2632));
     nvgBeginPath(vg);
     nvgRoundedRectVarying(vg, x, y, w, h, tl, tr, br, bl);
-    nvgFillPaint(vg, sky);
+    nvgFillPaint(vg, bg);
     nvgFill(vg);
-
-    // 落日：压在远山后面，别放在画面正中
-    const float sunR = std::max(3.0f, h * 0.13f);
-    const float sunX = x + w * (0.30f + jitter * 0.42f);
-    const float sunY = y + h * (0.50f + jitter2 * 0.10f);
-    NVGpaint glow = nvgRadialGradient(vg, sunX, sunY, sunR * 0.5f, sunR * 3.6f,
-                                      rgba(hex(p.sun), 0.75f),
-                                      rgba(hex(p.sun), 0.0f));
-    nvgBeginPath(vg);
-    nvgCircle(vg, sunX, sunY, sunR * 3.6f);
-    nvgFillPaint(vg, glow);
-    nvgFill(vg);
-    fillCircle(vg, sunX, sunY, sunR, hex(p.sun, 0.92f));
-
-    // 远山 / 近山：远山更接近天空色，形成空气透视
-    const NVGcolor far = mix(hex(p.skyBottom), hex(0x000000), 0.35f);
-    const NVGcolor near = mix(hex(p.skyBottom), hex(0x000000), 0.70f);
-    hillShape(vg, x, y, w, h, y + h * 0.68f, h * 0.26f, jitter, far);
-    hillShape(vg, x, y, w, h, y + h * 0.88f, h * 0.16f, jitter2, near);
+    const float s = std::clamp(std::min(w, h) * 0.30f, 14.0f, 30.0f);
+    drawIcon(vg, audio ? Icon::Music : Icon::Video, x + w * 0.5f, y + h * 0.5f,
+             s, hex(0xD7E2EE, 0.24f), 1.8f);
 }
 
 } // namespace
@@ -177,6 +112,7 @@ void drawScene(NVGcontext* vg, float x, float y, float w, float h,
     // 真实帧优先：等比例铺满 + 圆角裁剪。
     // 抽帧的宽高比与卡片不一定一致（16:9 的帧放进 16:9.4 的格子），
     // 用 cover 语义裁掉多出来的部分，而不是压扁。
+    bool drew = false;
     if (!spec.thumb_path.empty()) {
         const int img = imageHandle(vg, spec.thumb_path);
         if (img > 0) {
@@ -197,10 +133,12 @@ void drawScene(NVGcontext* vg, float x, float y, float w, float h,
                 nvgRoundedRectVarying(vg, x, y, w, h, tl, tr, br, bl);
                 nvgFillPaint(vg, paint);
                 nvgFill(vg);
+                drew = true;
             }
         }
-    } else {
-        drawPlaceholder(vg, x, y, w, h, tl, tr, br, bl, spec.seed);
+    }
+    if (!drew) {
+        drawPlaceholder(vg, x, y, w, h, tl, tr, br, bl, spec.audio);
     }
 
     // 音频角标：音频没有「画面」，光靠配色分不出来

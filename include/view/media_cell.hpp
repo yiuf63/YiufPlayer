@@ -129,6 +129,7 @@ private:
     bool focus_last_ = false;                           // 上一帧是否选中
     std::chrono::steady_clock::time_point focus_t0_{};  // 本次过渡起点
     float focus_from_ = 0.0f;                           // 过渡起点的值
+    float focus_dur_ = 100.0f;                          // 80ms 焦点 / 100ms 悬停
 };
 
 // 分组标题：小号大写感 + 大留白，负责把列表切成「段落」。
@@ -149,7 +150,7 @@ private:
 // 列表只有一屏多时，它的高度约等于整屏高，看上去就像一条来路不明的
 // 分割线。这里把它调成几乎不可见的提示色——列表本身有卡片半露，
 // 已经足够暗示「还能往下滚」。
-void styleScrollingFrame(brls::ScrollingFrame* scroller);
+void styleScrollingFrame(brls::ScrollingFrame* scroller, bool bottom_fade = false);
 
 // 空状态：图标 + 主文案 + 说明。比一行灰字更像「软件」而不是「报错」。
 class EmptyState : public brls::Box {

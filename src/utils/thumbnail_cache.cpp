@@ -70,6 +70,22 @@ std::string filePathUnlocked(const std::string& media_path) {
     return p;
 }
 
+std::string backdropRawPath(const std::string& media_path) {
+    if (media_path.empty()) return {};
+    return thumbDir() + "/" + hashName(media_path + "#backdrop");
+}
+
+std::string backdropPathUnlocked(const std::string& media_path) {
+    if (media_path.empty()) return {};
+    const std::string p = backdropRawPath(media_path);
+    std::ifstream f(p, std::ios::binary);
+    if (!f.is_open()) return {};
+    char magic[4] = {0};
+    f.read(magic, 4);
+    if (std::memcmp(magic, kMagic, 4) != 0) return {};
+    return p;
+}
+
 // 并发保护：后台线程写缓存、UI 线程读 filePath。
 std::mutex g_mutex;
 std::set<std::string> g_in_flight;
@@ -83,6 +99,7 @@ std::set<std::string> g_failed;
 // 查询记忆：媒体路径 → 缩略图路径（空串表示「还没有」）。
 // 绘制层每帧都会问一次，不记忆就是一屏十几张卡每帧十几次 open(2)。
 std::unordered_map<std::string, std::string> g_memo;
+std::unordered_map<std::string, std::string> g_memo_bd;
 
 #ifdef MUVIK_HAVE_FFMPEG
 
@@ -99,7 +116,8 @@ bool writeRgba(const std::string& out, int w, int h, const uint8_t* rgba) {
     return f.good();
 }
 
-bool extractFrame(const std::string& media, const std::string& out) {
+bool extractFrame(const std::string& media, const std::string& out,
+                  int target_w, int max_h, double ratio, double seek_hint_sec) {
     AVFormatContext* fmt = nullptr;
     if (avformat_open_input(&fmt, media.c_str(), nullptr, nullptr) < 0) return false;
     if (avformat_find_stream_info(fmt, nullptr) < 0) {
@@ -142,10 +160,28 @@ bool extractFrame(const std::string& media, const std::string& out) {
         // 对它 seek 可能失败或跳过唯一一帧，直接从头解码即可。
         const bool attached_pic = (st->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0;
         if (!attached_pic) {
-            int64_t target = 10LL * AV_TIME_BASE;
-            if (fmt->duration > 0) target = fmt->duration / 10;
-            const int64_t cap = 120LL * AV_TIME_BASE;
-            if (target > cap) target = cap;
+            const double dur_s = fmt->duration > 0
+                ? static_cast<double>(fmt->duration) / AV_TIME_BASE : 0.0;
+            double target_s = 10.0;
+            if (dur_s > 0.0) {
+                // 列表代表帧：取时长 18%（落在 15%~25% 推荐区间）。
+                const double list_t = std::min(dur_s * 0.18, 120.0);
+                if (seek_hint_sec > 0.0) {
+                    target_s = std::clamp(seek_hint_sec, 0.0, std::max(0.0, dur_s - 1.0));
+                    // 与列表代表帧至少错开 10 秒（短片按比例缩减）。
+                    const double min_gap = std::min(10.0, dur_s * 0.20);
+                    if (std::abs(target_s - list_t) < min_gap) {
+                        const double plus = list_t + min_gap;
+                        const double minus = list_t - min_gap;
+                        if (plus < dur_s - 1.0) target_s = plus;
+                        else if (minus > 0.0) target_s = minus;
+                        else target_s = std::min(dur_s * 0.5, std::max(0.0, dur_s - 1.0));
+                    }
+                } else {
+                    target_s = std::min(dur_s * ratio, 600.0);
+                }
+            }
+            const int64_t target = static_cast<int64_t>(target_s * AV_TIME_BASE);
             if (av_seek_frame(fmt, -1, target, AVSEEK_FLAG_BACKWARD) < 0) {
                 // 有些容器不支持 seek：退回从头读
                 av_seek_frame(fmt, -1, 0, AVSEEK_FLAG_BACKWARD);
@@ -171,10 +207,10 @@ bool extractFrame(const std::string& media, const std::string& out) {
         const int sh = frm->height;
         if (sw <= 0 || sh <= 0) break;
 
-        int tw = kThumbW;
+        int tw = target_w;
         int th = static_cast<int>(static_cast<double>(sh) * tw / sw);
-        if (th > kMaxThumbH) {
-            th = kMaxThumbH;
+        if (th > max_h) {
+            th = max_h;
             tw = static_cast<int>(static_cast<double>(sw) * th / sh);
         }
         if (tw < 16 || th < 9) break;
@@ -202,7 +238,8 @@ bool extractFrame(const std::string& media, const std::string& out) {
 
 #else
 
-bool extractFrame(const std::string&, const std::string&) { return false; }
+bool extractFrame(const std::string&, const std::string&,
+                  int, int, double, double) { return false; }
 
 #endif // MUVIK_HAVE_FFMPEG
 
@@ -244,9 +281,23 @@ std::string ThumbnailCache::filePath(const std::string& media_path) const {
     return found;
 }
 
+std::string ThumbnailCache::backdropPath(const std::string& media_path) const {
+    if (media_path.empty()) return {};
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        auto it = g_memo_bd.find(media_path);
+        if (it != g_memo_bd.end()) return it->second;
+    }
+    std::string found = backdropPathUnlocked(media_path);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_memo_bd[media_path] = found;
+    return found;
+}
+
 void ThumbnailCache::invalidateMemo() {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_memo.clear();
+    g_memo_bd.clear();
 }
 
 void ThumbnailCache::requestBatch(const std::vector<std::string>& media_paths,
@@ -289,7 +340,8 @@ void ThumbnailCache::requestBatch(const std::vector<std::string>& media_paths,
                 continue;
             }
             const std::string out = thumbDir() + "/" + hashName(media);
-            if (!extractFrame(media, out)) failed.push_back(media);
+            if (!extractFrame(media, out, kThumbW, kMaxThumbH, 0.18, -1.0))
+                failed.push_back(media);
             std::lock_guard<std::mutex> lock(g_mutex);
             g_in_flight.erase(media);
         }
@@ -304,10 +356,43 @@ void ThumbnailCache::requestBatch(const std::vector<std::string>& media_paths,
     }).detach();
 }
 
+void ThumbnailCache::requestBackdrop(const std::string& media_path,
+                                     double seek_hint_sec,
+                                     std::function<void()> on_done,
+                                     CancellationToken cancel) {
+    if (media_path.empty()) return;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!backdropPathUnlocked(media_path).empty()) return;
+        if (g_in_flight.count(media_path + "#backdrop")) return;
+        if (g_failed.count(media_path + "#backdrop")) return;
+        g_in_flight.insert(media_path + "#backdrop");
+    }
+    if (!AppPaths::ensureDir(thumbDir())) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_in_flight.erase(media_path + "#backdrop");
+        return;
+    }
+    std::thread([media_path, seek_hint_sec, on_done, cancel]() {
+        const std::string out = backdropRawPath(media_path);
+        const bool ok = !cancel.cancelled() &&
+                        extractFrame(media_path, out, 1280, 720, 0.45, seek_hint_sec);
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_in_flight.erase(media_path + "#backdrop");
+            if (!ok) g_failed.insert(media_path + "#backdrop");
+        }
+        if (cancel.cancelled()) return;
+        ThumbnailCache::getInstance().invalidateMemo();
+        if (ok && on_done) brls::sync([on_done]() { on_done(); });
+    }).detach();
+}
+
 void ThumbnailCache::clear() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_memo.clear();
+        g_memo_bd.clear();
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     const std::string dir = thumbDir();

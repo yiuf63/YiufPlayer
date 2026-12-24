@@ -96,8 +96,8 @@ constexpr float FONT_HUD_ICON = 24.0f;  // HUD 图标
 constexpr float TOP_H          = 112.0f;  // 顶部压边高度
 constexpr float BOTTOM_H       = 168.0f; // 底部压边高度
 constexpr float BAR_H          = 5.0f;   // 进度条可视高度（细条更接近电视端）
-constexpr float BAR_HIT_H      = 46.0f;  // 触摸判定高度（触屏下限）
-constexpr float KNOB_R_DRAG    = 7.5f;   // 拖动时的滑块半径（静止不画滑块）
+constexpr float BAR_HIT_H      = 32.0f;  // 进度条命中带高度（上下各 16dp）
+constexpr float KNOB_R_DRAG    = 7.0f;   // 悬停/聚焦/拖动时滑块半径（直径 14）
 constexpr float TRANSPORT_D    = 64.0f;  // 播放/暂停主按钮直径
 [[maybe_unused]] constexpr float SIDE_D = 46.0f;  // 快退/快进按钮直径
 constexpr float SKIP_D         = 40.0f;  // 上一集/下一集按钮直径
@@ -116,6 +116,24 @@ inline float toolCenterY(float y, float h) { return y + h - 126.0f; }
 // 主控块：居中于画面中轴线（播放/暂停及前后跳过按钮水平居中）
 inline float transportCenterX(float x, float width) { return x + width * 0.5f; }
 } // namespace osd
+
+// 仅响应鼠标滚轮的识别器（触屏/按键路径完全不受影响）。
+// 用于播放器：每格调整音量 5%。
+class MouseWheelGesture : public brls::GestureRecognizer {
+public:
+    explicit MouseWheelGesture(std::function<void(float)> on_wheel)
+        : on_wheel_(std::move(on_wheel)) {}
+    brls::GestureState recognitionLoop(brls::TouchState touch, brls::MouseState mouse,
+                                       brls::View*, brls::Sound*) override {
+        if (touch.phase != brls::TouchPhase::NONE) return brls::GestureState::FAILED;
+        if (mouse.scroll.x == 0.0f && mouse.scroll.y == 0.0f)
+            return brls::GestureState::FAILED;
+        if (on_wheel_) on_wheel_(mouse.scroll.y);
+        return brls::GestureState::STAY;
+    }
+private:
+    std::function<void(float)> on_wheel_;
+};
 
 // 把 showHUD() 的历史字符串键映射到矢量图标。
 // 以前这个参数根本没被使用（HUD 只画文字），现在图标是信息主体之一。
@@ -300,6 +318,12 @@ MPVPlayerView::MPVPlayerView() {
         // 必须再按一次。冒烟测试「按 B 之后返回了上一页」因此长期失败。
         // 现在自动显示的控制栏不拦 B —— 直接退出播放页。
         if (osd_user_invoked_ && isOsdActive()) {
+            // 时间轴获得焦点时，B/Esc 先退出时间轴操作，再按一次才收控制栏。
+            if (osd_focus_ == OsdFocusItem::ProgressBar) {
+                osd_focus_ = OsdFocusItem::PlayPause;
+                last_user_action_time_ = std::chrono::steady_clock::now();
+                return true;
+            }
             showOSD(false);
             return true;
         }
@@ -520,6 +544,15 @@ MPVPlayerView::MPVPlayerView() {
     brls::Application::postDrawHook = [this]() {
         this->renderMPV();
     };
+
+    // 鼠标滚轮：每格调整音量 5%（触屏路径不经过这里）。
+    this->addGestureRecognizer(new MouseWheelGesture([this](float dy) {
+        if (touch_locked_) return;
+        const int step = dy > 0.0f ? 5 : -5;
+        setVolume(volume_ + step);
+        if (!osd_visible_) osd_visible_ = true;
+        last_user_action_time_ = std::chrono::steady_clock::now();
+    }));
 
     // 手势自检：设置 MUVIK_GESTURE_TEST=1 后自动注入触摸序列，
     // 用于在无人交互的环境下验证手势是否真的生效。
@@ -1128,6 +1161,8 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     const float top_slide = (1.0f - a) * -18.0f;
     const float bot_slide = (1.0f - a) *  18.0f;
     const float m = osd::marginFor(width);
+    const brls::Point mp = brls::Application::getMousePosition();
+    const bool mouse_mode = brls::Application::getInputType() == brls::InputType::MOUSE;
 
     // ═══════════════ 顶部：返回 + 片名 + 技术信息 ═══════════════
     ui::scrimTop(vg, x, y + top_slide, width, osd::TOP_H, a);
@@ -1192,23 +1227,28 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     // 进度条两端让出时间显示区域，时间与进度条位于同一垂直中心线
     const float bar_x   = x + m + time_w + kTimeGap;
     const float bar_w   = width - (m + time_w + kTimeGap) * 2.0f;
-    const float bar_top = bar_cy - osd::BAR_H * 0.5f;
+    const bool bar_hover = mouse_mode && a > 0.5f &&
+                           mp.y >= bar_cy - 16.0f && mp.y <= bar_cy + 16.0f &&
+                           mp.x >= bar_x - 8.0f && mp.x <= bar_x + bar_w + 8.0f;
+    osd_bar_hover_ = bar_hover;
+    const bool is_bar_focused = (osd_focus_ == OsdFocusItem::ProgressBar && a > 0.05f);
+    const bool bar_active = seek_dragging_ || is_bar_focused || bar_hover;
+
+    const float track_h = bar_active ? 8.0f : osd::BAR_H;
+    const float bar_top = bar_cy - track_h * 0.5f;
 
     seek_bar_.x     = bar_x;
     seek_bar_.y     = bar_top;
     seek_bar_.w     = bar_w;
-    seek_bar_.h     = osd::BAR_H;
+    seek_bar_.h     = track_h;
     seek_bar_.hit_h = osd::BAR_HIT_H;
     seek_bar_.hit_y = bar_cy - osd::BAR_HIT_H * 0.5f;
 
-    const bool is_bar_focused = (osd_focus_ == OsdFocusItem::ProgressBar && a > 0.05f);
-
-    const float track_h = osd::BAR_H;
     const float track_top = bar_cy - track_h * 0.5f;
 
-    // 进度条槽底色（去除整个长条的外发光蓝框，聚焦时仅高亮进度圆点）
+    // 进度条槽底色
     ui::fillRoundRect(vg, bar_x, track_top, bar_w, track_h, track_h * 0.5f,
-                      nvgRGBA(255, 255, 255, (int)(52 * a)));
+                      nvgRGBA(255, 255, 255, (int)((bar_active ? 70 : 52) * a)));
 
     float knob_x = bar_x;
     if (shown_total > 0) {
@@ -1220,8 +1260,7 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
                           track_h, track_h * 0.5f,
                           nvgRGBA(111, 199, 255, (int)(255 * a)));
 
-        // 滑块原点：普通状态为细腻白点；手柄聚焦或拖动时原点放大并带光晕指示
-        if (seek_dragging_ || is_bar_focused) {
+        if (bar_active) {
             ui::fillCircle(vg, knob_x, bar_cy, osd::KNOB_R_DRAG + 5.0f,
                            nvgRGBA(111, 199, 255, (int)(110 * a)));
             ui::fillCircle(vg, knob_x, bar_cy, osd::KNOB_R_DRAG + 2.5f,
@@ -1229,25 +1268,34 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
             ui::fillCircle(vg, knob_x, bar_cy, osd::KNOB_R_DRAG,
                            nvgRGBA(255, 255, 255, (int)(255 * a)));
         } else {
+            // 常态滑块直径 8dp；悬停/聚焦/拖动时扩大到 14dp。
             ui::fillCircle(vg, knob_x, bar_cy, 4.0f,
                            nvgRGBA(255, 255, 255, (int)(220 * a)));
         }
     }
 
-    // 拖动或手柄聚焦进度条时，在滑块上方显示精致紧凑的目标时间胶囊，
-    // 高度与位置严格经过几何计算，绝不与上方主控按钮重叠遮挡。
-    if (seek_dragging_ || is_bar_focused) {
-        const std::string label = MediaScanner::formatDuration((int64_t)shown_pos);
-        const float tw = ui::tabularTextWidth(vg, 12.0f, label);
-        const float pw = tw + 16.0f;
-        const float ph = 22.0f;
-        float px = std::clamp(knob_x - pw * 0.5f, x + m, x + width - m - pw);
-        const float py = bar_cy - 33.0f;
+    // 时间气泡：拖动、手柄聚焦或鼠标悬停时显示目标时间。
+    // 字号 14dp、内边距 10×6dp、位于时间轴上方 12dp，两端限制在安全区。
+    if (seek_dragging_ || is_bar_focused || bar_hover) {
+        const bool hover_preview = bar_hover && !seek_dragging_ && !is_bar_focused;
+        double bubble_pos = shown_pos;
+        float anchor_x = knob_x;
+        if (hover_preview) {
+            const float mx = std::clamp(mp.x, bar_x, bar_x + bar_w);
+            bubble_pos = seekBarTimeAt(mx);
+            anchor_x = mx;
+        }
+        const std::string label = MediaScanner::formatDuration((int64_t)bubble_pos);
+        const float tw = ui::tabularTextWidth(vg, 14.0f, label);
+        const float pw = tw + 20.0f;
+        const float ph = 26.0f;
+        float px = std::clamp(anchor_x - pw * 0.5f, x + m, x + width - m - pw);
+        const float py = bar_cy - track_h * 0.5f - 12.0f - ph;
         ui::fillRoundRect(vg, px, py, pw, ph, ph * 0.5f,
                           nvgRGBA(11, 14, 19, (int)(240 * a)));
         ui::strokeRoundRect(vg, px, py, pw, ph, ph * 0.5f,
-                          nvgRGBA(111, 199, 255, (int)(180 * a)));
-        ui::tabularText(vg, px + pw * 0.5f, py + ph * 0.5f, 12.0f,
+                            nvgRGBA(111, 199, 255, (int)(180 * a)));
+        ui::tabularText(vg, px + pw * 0.5f, py + ph * 0.5f, 14.0f,
                         nvgRGBA(255, 255, 255, (int)(255 * a)),
                         NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, label);
     }
@@ -1305,6 +1353,9 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     const NVGcolor white = nvgRGBA(255, 255, 255, 255);
     const float m = osd::marginFor(width);
     const float top_slide = (1.0f - a) * -18.0f;
+    const auto now = std::chrono::steady_clock::now();
+    const brls::Point mp = brls::Application::getMousePosition();
+    const bool mouse_mode = brls::Application::getInputType() == brls::InputType::MOUSE;
 
     auto pressed = [this](TouchAction ac) {
         return has_locked_action_ && locked_action_ == ac;
@@ -1324,13 +1375,15 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     auto ghost = [&](float cx, float cy, float d, ui::Icon ic, float iconSize,
                      TouchAction ac, OsdFocusItem f_item = OsdFocusItem::None) {
         const bool p = pressed(ac);
-        const bool f = (osd_focus_ == f_item);
+        const bool hov = mouse_mode && std::abs(mp.x - cx) <= d * 0.5f + 4.0f &&
+                         std::abs(mp.y - cy) <= d * 0.5f + 4.0f;
+        const bool f = (osd_focus_ == f_item) && !mouse_mode;
 
         NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
-                        : nvgRGBA(8, 10, 14, (int)((p ? 214 : 156) * a));
+                        : nvgRGBA(8, 10, 14, (int)((p ? 214 : (hov ? 190 : 156)) * a));
         NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
-                            : nvgRGBA(111, 199, 255, (int)((p ? 200 : 40) * a));
-        float stroke_w = f ? 2.5f : (p ? 1.6f : 1.0f);
+                            : nvgRGBA(150, 216, 255, (int)((p ? 200 : (hov ? 150 : 40)) * a));
+        float stroke_w = f ? 2.5f : ((p || hov) ? 1.6f : 1.0f);
 
         if (f) {
             ui::strokeCircle(vg, cx, cy, d * 0.5f + 3.0f,
@@ -1346,7 +1399,7 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         const float cx = x + m + 19.0f;
         const float cy = y + 44.0f + top_slide;
         const bool p = pressed(TouchAction::Back);
-        const bool f = (osd_focus_ == OsdFocusItem::Back);
+        const bool f = (osd_focus_ == OsdFocusItem::Back) && !mouse_mode;
 
         NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
                         : nvgRGBA(8, 10, 14, (int)((p ? 214 : 156) * a));
@@ -1376,7 +1429,7 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     // 播放/暂停：整屏唯一的实心强调色，视线自然落在它上面
     {
         const bool p = pressed(TouchAction::PlayPause);
-        const bool f = (osd_focus_ == OsdFocusItem::PlayPause);
+        const bool f = (osd_focus_ == OsdFocusItem::PlayPause) && !mouse_mode;
         const NVGcolor fill = p ? nvgRGBA(150, 216, 255, (int)(255 * a))
                                 : nvgRGBA(111, 199, 255, (int)(255 * a));
 
@@ -1395,32 +1448,90 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     ghost(tcx + 108.0f, tcy, osd::SKIP_D, ui::Icon::Next, 20.0f,
           TouchAction::Next, OsdFocusItem::Next);
 
-    // 左侧音量读数（信息展示，不是按钮）
+    // 左侧音量：悬停/聚焦时向右展开 120dp 滑杆（140ms）；点击扬声器静音。
     {
         const int vol = std::clamp(getVolume(), 0, 100);
-        std::string vbuf = vol <= 0 ? i18n::tr("player.muted", "已静音")
-                                    : std::to_string(vol) + "%";
-        ui::drawIcon(vg, ui::Icon::Volume, x + m + 10.0f, tcy, 19.0f,
+        const float vol_left = x + m;
+        const bool vol_hover = mouse_mode && a > 0.5f &&
+                               mp.x >= vol_left && mp.x <= vol_left + 240.0f &&
+                               mp.y >= tcy - 22.0f && mp.y <= tcy + 22.0f;
+        if (vol_hover != osd_volume_target_) {
+            osd_volume_target_ = vol_hover;
+            osd_volume_from_ = osd_volume_anim_;
+            osd_volume_t0_ = now;
+        }
+        if (osd_volume_anim_ != (osd_volume_target_ ? 1.0f : 0.0f)) {
+            const float elapsed = std::chrono::duration<float, std::milli>(
+                now - osd_volume_t0_).count();
+            const float t = std::clamp(elapsed / 140.0f, 0.0f, 1.0f);
+            osd_volume_anim_ = osd_volume_from_ +
+                ((osd_volume_target_ ? 1.0f : 0.0f) - osd_volume_from_) * ui::easeOut(t);
+        }
+        const float anim = osd_volume_anim_;
+        const float icon_cx = x + m + 12.0f;
+        ui::drawIcon(vg, ui::Icon::Volume, icon_cx, tcy, 19.0f,
                      nvgRGBA(255, 255, 255, (int)(220 * a)), 1.8f);
-        ui::text(vg, x + m + 26.0f, tcy + 0.5f, 14.0f,
-                 nvgRGBA(255, 255, 255, (int)(225 * a)),
-                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, vbuf);
+        hit_rects_.push_back({icon_cx - 22.0f, tcy - 22.0f, 44.0f, 44.0f,
+                              TouchAction::VolumeMute});
+
+        auto volText = [&]() {
+            return vol <= 0 ? i18n::tr("player.muted", "已静音")
+                            : std::to_string(vol) + "%";
+        };
+        if (anim <= 0.02f) {
+            ui::text(vg, x + m + 28.0f, tcy + 0.5f, 14.0f,
+                     nvgRGBA(255, 255, 255, (int)(225 * a)),
+                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, volText());
+        } else {
+            const float sx = x + m + 34.0f;
+            const float sw = 120.0f * anim;
+            const float alpha = a * anim;
+            ui::fillRoundRect(vg, sx, tcy - 2.0f, sw, 4.0f, 2.0f,
+                              nvgRGBA(255, 255, 255, (int)(54 * alpha)));
+            const float fw = sw * vol / 100.0f;
+            if (fw > 0.5f) {
+                ui::fillRoundRect(vg, sx, tcy - 2.0f, fw, 4.0f, 2.0f,
+                                  nvgRGBA(111, 199, 255, (int)(255 * alpha)));
+            }
+            ui::fillCircle(vg, sx + fw, tcy, 6.0f,
+                           nvgRGBA(255, 255, 255, (int)(240 * alpha)));
+            ui::text(vg, sx + 120.0f + 10.0f, tcy + 0.5f, 14.0f,
+                     nvgRGBA(255, 255, 255, (int)(225 * alpha)),
+                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, volText());
+            osd_volume_slider_x_ = sx;
+            osd_volume_slider_y_ = tcy - 14.0f;
+            osd_volume_slider_w_ = 120.0f;
+            osd_volume_slider_h_ = 28.0f;
+            if (anim > 0.5f) {
+                hit_rects_.push_back({sx, tcy - 22.0f, 120.0f, 44.0f,
+                                      TouchAction::VolumeSlider});
+            }
+        }
+        if (anim < 0.98f) {
+            osd_volume_slider_w_ = 0.0f;
+        }
     }
 
     // ── 设置块：右对齐 w − m，与主控块同一条轴 ──
     const float scy = tcy;
     float right = x + width - m;
 
-    auto place = [&](ui::Icon ic, TouchAction ac, float iconSize, OsdFocusItem f_item) {
+    struct RightTip { OsdFocusItem item; float cx; float w; std::string text; };
+    std::vector<RightTip> right_tips;
+    auto place = [&](ui::Icon ic, TouchAction ac, float iconSize, OsdFocusItem f_item,
+                     const std::string& tip) {
         const float cx = right - osd::SETTINGS_D * 0.5f;
         ghost(cx, scy, osd::SETTINGS_D, ic, iconSize, ac, f_item);
+        right_tips.push_back({f_item, cx, osd::SETTINGS_D, tip});
         right = cx - osd::SETTINGS_D * 0.5f - 12.0f;
     };
 
     // 更多（低频设置：A-B / 睡眠 / 字幕样式 / 音轨 / 画面 / 锁定）
-    place(ui::Icon::Sliders, TouchAction::More, 19.0f, OsdFocusItem::More);
+    place(ui::Icon::Sliders, TouchAction::More, 19.0f, OsdFocusItem::More,
+          i18n::tr("player.osd_tip_more", "播放设置"));
     // 选集（播放列表抽屉）
-    place(ui::Icon::Playlist, TouchAction::Playlist, 19.0f, OsdFocusItem::Playlist);
+    place(ui::Icon::Playlist, TouchAction::Playlist, 19.0f, OsdFocusItem::Playlist,
+          i18n::tr("player.osd_tip_playlist", "播放列表"));
 
     // 倍速胶囊：数值本身就是信息，做成胶囊比做成图标更直观
     {
@@ -1435,13 +1546,15 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         const float pill_h = 34.0f;
         const float px = right - pill_w;
         const bool p = pressed(TouchAction::Speed);
-        const bool f = (osd_focus_ == OsdFocusItem::Speed);
+        const bool hov = mouse_mode && mp.x >= px - 4.0f && mp.x <= px + pill_w + 4.0f &&
+                         std::abs(mp.y - scy) <= 22.0f;
+        const bool f = (osd_focus_ == OsdFocusItem::Speed) && !mouse_mode;
 
         NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
-                        : nvgRGBA(8, 10, 14, (int)((p ? 214 : 156) * a));
+                        : nvgRGBA(8, 10, 14, (int)((p ? 214 : (hov ? 190 : 156)) * a));
         NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
-                            : nvgRGBA(111, 199, 255, (int)((p ? 200 : 90) * a));
-        float stroke_w = f ? 2.5f : 1.0f;
+                            : nvgRGBA(150, 216, 255, (int)((p ? 200 : (hov ? 150 : 90)) * a));
+        float stroke_w = f ? 2.5f : ((p || hov) ? 1.6f : 1.0f);
 
         if (f) {
             ui::strokeRoundRect(vg, px - 3.0f, scy - pill_h * 0.5f - 3.0f,
@@ -1467,11 +1580,62 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         hit_rects_.push_back({px - 4.0f, scy - pill_h * 0.5f - hit_pad,
                               pill_w + 8.0f, hit_h, TouchAction::Speed});
         right = px - 12.0f;
+        right_tips.push_back({OsdFocusItem::Speed, px + pill_w * 0.5f, pill_w,
+                              i18n::tr("player.osd_tip_speed", "倍速")});
     }
 
     const bool subs_on = selected_sid_ > 0;
     place(subs_on ? ui::Icon::Subtitles : ui::Icon::SubtitlesOff,
-          TouchAction::SubtitleTrack, 19.0f, OsdFocusItem::SubtitleTrack);
+          TouchAction::SubtitleTrack, 19.0f, OsdFocusItem::SubtitleTrack,
+          i18n::tr("player.osd_tip_subtitle", "字幕"));
+
+    // 右侧四个入口的文字提示：鼠标悬停 350ms / 手柄聚焦 250ms。
+    OsdFocusItem hovered = OsdFocusItem::None;
+    if (mouse_mode && a > 0.5f) {
+        for (const auto& t : right_tips) {
+            if (std::abs(mp.x - t.cx) <= t.w * 0.5f + 4.0f &&
+                std::abs(mp.y - scy) <= 22.0f) {
+                hovered = t.item;
+                break;
+            }
+        }
+    }
+    if (hovered != osd_hover_item_) {
+        osd_hover_item_ = hovered;
+        osd_hover_t0_ = now;
+    }
+    if (osd_focus_ != osd_focus_seen_) {
+        osd_focus_seen_ = osd_focus_;
+        osd_focus_t0_ = now;
+    }
+    OsdFocusItem tip_item = OsdFocusItem::None;
+    if (osd_hover_item_ != OsdFocusItem::None &&
+        now - osd_hover_t0_ >= std::chrono::milliseconds(350)) {
+        tip_item = osd_hover_item_;
+    } else if (!mouse_mode && osd_hover_item_ == OsdFocusItem::None &&
+               now - osd_focus_t0_ >= std::chrono::milliseconds(250)) {
+        for (const auto& t : right_tips) {
+            if (t.item == osd_focus_) { tip_item = t.item; break; }
+        }
+    }
+    if (tip_item != OsdFocusItem::None) {
+        for (const auto& t : right_tips) {
+            if (t.item != tip_item) continue;
+            const float tw = ui::textWidth(vg, 14.0f, t.text);
+            const float pw = tw + 20.0f;
+            const float ph = 26.0f;
+            const float px = std::clamp(t.cx - pw * 0.5f, x + m, x + width - m - pw);
+            const float py = scy - osd::SETTINGS_D * 0.5f - 10.0f - ph;
+            ui::fillRoundRect(vg, px, py, pw, ph, ph * 0.5f,
+                              nvgRGBA(11, 14, 19, (int)(235 * a)));
+            ui::strokeRoundRect(vg, px, py, pw, ph, ph * 0.5f,
+                                nvgRGBA(255, 255, 255, (int)(36 * a)), 1.0f);
+            ui::text(vg, px + pw * 0.5f, py + ph * 0.5f + 0.5f, 14.0f,
+                     nvgRGBA(255, 255, 255, (int)(245 * a)),
+                     NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, t.text);
+            break;
+        }
+    }
 }
 
 // 屏幕 x 坐标 → 目标播放时间（秒）。
@@ -1493,6 +1657,15 @@ bool MPVPlayerView::hitTouchControls(float px, float py) {
     if (osd_alpha_ < 0.5f) return false;
     for (const auto& r : hit_rects_) {
         if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
+            if (r.action == TouchAction::VolumeSlider) {
+                if (osd_volume_slider_w_ > 0.0f) {
+                    const float ratio = std::clamp(
+                        (px - osd_volume_slider_x_) / osd_volume_slider_w_, 0.0f, 1.0f);
+                    setVolume(static_cast<int>(std::lround(ratio * 100.0f)));
+                    last_user_action_time_ = std::chrono::steady_clock::now();
+                }
+                return true;
+            }
             performTouchAction(r.action);
             return true;
         }
@@ -1561,6 +1734,12 @@ void MPVPlayerView::performTouchAction(TouchAction action) {
         case TouchAction::More:
             if (on_show_more_cb_)
                 on_show_more_cb_();
+            break;
+        case TouchAction::VolumeMute:
+            toggleMute();
+            showOSD(true);
+            break;
+        case TouchAction::VolumeSlider:
             break;
         case TouchAction::Back:
             brls::Application::popActivity();
@@ -2385,7 +2564,7 @@ void MPVPlayerView::navigateOsdFocus(brls::FocusDirection direction) {
     switch (direction) {
         case brls::FocusDirection::LEFT: {
             if (osd_focus_ == OsdFocusItem::ProgressBar) {
-                seek(-10);
+                seek(-5);   // 时间轴聚焦：每次 5 秒，按住连发
             } else if (osd_focus_ == OsdFocusItem::Back) {
                 // 保持
             } else {
@@ -2400,7 +2579,7 @@ void MPVPlayerView::navigateOsdFocus(brls::FocusDirection direction) {
         }
         case brls::FocusDirection::RIGHT: {
             if (osd_focus_ == OsdFocusItem::ProgressBar) {
-                seek(10);
+                seek(5);    // 时间轴聚焦：每次 5 秒，按住连发
             } else if (osd_focus_ == OsdFocusItem::Back) {
                 // 保持
             } else {

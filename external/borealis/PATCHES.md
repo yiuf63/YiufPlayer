@@ -774,6 +774,28 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 - `brls::Dialog` 面板圆角 18 → 20，与音轨/字幕共用选择弹窗外壳一致。
 - 鼠标移动不再直接 `giveFocus`，改为记录 `Application::hoveredView`
   （`getHoveredView()/setHoveredView()`）；输入源切离鼠标时清空。业务
-  组件用 `ui::isMouseHovered(view)` 绘制 1.5dp 悬停边框，键盘/手柄焦点
-  仍为 2dp 高亮描边；点击后由 TapGesture 授予焦点。`View` 销毁后
-  `getHoveredView()` 通过死亡登记表判空，不会返回悬空指针。
+  组件用 `ui::isMouseHovered(view)` 绘制 1dp `#4E829D` 悬停边框 + 5% 提亮，
+  鼠标模式下隐藏导航焦点环（逻辑焦点保留），键盘/手柄焦点仍为 2dp `#73CEFA`
+  描边；点击后由 TapGesture 授予焦点。`View` 销毁后 `getHoveredView()`
+  通过死亡登记表判空，不会返回悬空指针。
+- 搜索无匹配时 `setSubmitEnabled(false)`：主提交键变暗且不触发提交，
+  右上角新增 40dp 圆形关闭按钮（距面板边缘 16dp），面板圆角 18 → 20 不变。
+- `nanovg.c` 的文本光标改用当前字体 ascent/descent 计算位置（宽 1.5dp、
+  最小高 23dp），修复垂直居中输入框内光标底端低于基线的错位。
+
+
+## 31. 滚动条外移至内容外侧、底部渐隐与掌机字号
+
+**文件**：`library/include/borealis/views/scrolling_frame.hpp`、
+`library/lib/views/scrolling_frame.cpp`、`library/lib/views/hint.cpp`
+
+**修改**：
+- `ScrollingFrame` 滚动指示器宽 3dp、圆角 1.5dp，位于滚动框右缘内 6dp
+  （业务侧把滚动框右边距从 48 缩到 30、列表右内边距 18，
+  最终落在内容右边界外侧 12dp）；默认白色 18%，滚动后 0.5 秒内提升到 42%，
+  最小高度 24dp。
+- 新增 `setBottomFade(enabled, color)`：未滚到底时在内容视口末端 16dp
+  绘制到页面背景色的渐隐带；当前焦点视图落在底部 16dp 内时跳过绘制，
+  避免压住焦点行。媒体库 / 文件 / 历史 / 插件管理页启用。
+- 底部 `Hint` 掌机可读性：键帽最小 24×22、键帽/文案 14dp、间隔 6dp、
+  左右边距 9dp（操作组间距 18dp）、高度 36dp；底部提示整体不再偏小。

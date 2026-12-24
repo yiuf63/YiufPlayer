@@ -189,7 +189,7 @@
     "cancel_scan": "Cancel scan",
     "scan_cancelled": "Scan cancelled",
     "search_hint_pinyin": "Title / filename / pinyin or initials",
-    "search_no_results": "No matches",
+    "search_no_results": "No matching media",
     "search_found": "",
     "search_items": " results",
     "search_more": " etc."
@@ -492,7 +492,14 @@
     "sub_offset": "Subtitle offset",
     "sub_advance_short": "-0.5s",
     "sub_delay_short": "+0.5s",
-    "sub_reset": "Reset"
+    "sub_reset": "Reset",
+    "sub_advance_btn": "Earlier 0.5s",
+    "sub_delay_btn": "Later 0.5s",
+    "osd_tip_more": "Playback settings",
+    "osd_tip_playlist": "Playlist",
+    "osd_tip_speed": "Speed",
+    "osd_tip_subtitle": "Subtitles",
+    "sub_seconds_unit": " s"
   },
   "plugins": {
     "title": "Plugins",
@@ -616,7 +623,9 @@
     "from_start": "Play from start",
     "resume_generic": "Resume",
     "resume_prefix": "Resume ",
-    "has_sub_plain": "Subtitles"
+    "has_sub_plain": "Subtitles",
+    "season_prefix": "Season ",
+    "season_suffix": ""
   },
   "nav": {
     "prev_tab": "Previous",

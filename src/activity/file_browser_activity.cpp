@@ -576,6 +576,7 @@ brls::View* FileBrowserActivity::createContentView() {
     // 跨标签常驻；AppletFrame 内容区不含 header/footer，所以不会盖住它们）。
     auto* content_wrap = new brls::Box();
     content_wrap->setAxis(brls::Axis::COLUMN);
+    content_wrap->setPaddingBottom(8.0f);   // 内容视口底边距页脚顶部 8dp
     tab_frame_->setGrow(1.0f);
     content_wrap->addView(tab_frame_);
     scan_banner_ = new ScanProgressBanner();
@@ -1150,15 +1151,15 @@ void FileBrowserActivity::renderSourcesContent() {
 
     brls::ScrollingFrame* scroller = new brls::ScrollingFrame();
     scroller->setGrow(1.0f);
-    scroller->setMarginRight(CONTENT_SAFE_MARGIN);
+    scroller->setMarginRight(CONTENT_SAFE_MARGIN - 18.0f);
     scroller->setMarginLeft(CONTENT_SAFE_MARGIN);
-    styleScrollingFrame(scroller);
+    styleScrollingFrame(scroller, true);
 
     brls::Box* list = new brls::Box();
     list->setAxis(brls::Axis::COLUMN);
-    // 底部留白：最后一个卡片滚到底时也要完整露出，
-    // 否则会被底部提示栏硬切一条边（观感非常像裁切错误）。
-    list->setPaddingBottom(28.0f);
+    list->setPaddingRight(18.0f);
+    // 底部留白：最后一个卡片滚到底时完整露出，并额外留 16dp 滚动内边距。
+    list->setPaddingBottom(28.0f + 16.0f);
 
     if (current_path_.empty()) {
         // 1. 本地存储挂载点
@@ -1610,7 +1611,7 @@ void FileBrowserActivity::promptSearch() {
             }
             all = LibraryViewOptions::get().apply(std::move(all), q);
             if (all.empty()) {
-                st.count = i18n::tr("library.search_no_results", "没有找到匹配项");
+                st.count = i18n::tr("library.search_no_results", "未找到匹配媒体");
                 st.result_count = 0;
                 return st;
             }
@@ -1666,9 +1667,11 @@ brls::View* FileBrowserActivity::createLibraryView() {
 
     library_scroller_ = new brls::ScrollingFrame();
     library_scroller_->setGrow(1.0f);
-    library_scroller_->setMarginRight(CONTENT_SAFE_MARGIN);
+    // 右侧多让出 18dp 给滚动条：内容右边界仍为 48dp 页边距，
+    // 3dp 滚动条落在内容边界外侧 12dp（x = 1244..1247）。
+    library_scroller_->setMarginRight(CONTENT_SAFE_MARGIN - 18.0f);
     library_scroller_->setMarginLeft(CONTENT_SAFE_MARGIN);
-    styleScrollingFrame(library_scroller_);
+    styleScrollingFrame(library_scroller_, true);
     // 注意：library_scroller_ 由 TabFrame 持有并在切 Tab 时 delete，
     // 因此仅在同步路径中使用，不用于异步回调（异步回调用 library_list_）。
 
@@ -1678,13 +1681,9 @@ brls::View* FileBrowserActivity::createLibraryView() {
     library_list_ = new DynamicBox(library_slot_);
     *library_slot_ = library_list_;
     library_list_->setAxis(brls::Axis::COLUMN);
-    // 底部留白必须盖过底栏高度（brls/applet_frame/footer_height = 64）。
-    //
-    // 修复前这里是 28，而底栏占 64 —— 实测 640×360 下最后一条内容
-    // 落在 y=338~350，底栏从 y=328 起，两者**重叠**，
-    // 用户看不到列表最末一项（叠加在新空库的路径清单上尤其明显）。
-    // 28 + 64 = 92，留够一整条底栏再加原本的呼吸距离。
-    library_list_->setPaddingBottom(28.0f + 64.0f);
+    library_list_->setPaddingRight(18.0f);   // 为右侧滚动条预留通道
+    // 列表末尾增加 16dp 滚动内边距（最后一项完整露出）。
+    library_list_->setPaddingBottom(28.0f + 16.0f);
     library_scroller_->setContentView(library_list_);
     library_root_->addView(library_scroller_);
     root->content_ = library_list_;   // 默认焦点指向内容区第一个卡片
@@ -2353,6 +2352,19 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         const MediaItem hero_item = hero_spec.item;
         const bool hero_resume = hero_spec.can_resume;
         const int64_t hero_pos = hero_spec.position;
+        if (ThumbnailCache::getInstance().enabled() &&
+            !ThumbnailCache::getInstance().hasBackdrop(hero_item.path)) {
+            auto alive_bd = std::make_shared<std::atomic<bool>>(true);
+            alive_flags_.push_back(alive_bd);
+            const CancellationToken cancel_bd = tasks_.token();
+            ThumbnailCache::getInstance().requestBackdrop(
+                hero_item.path, static_cast<double>(hero_pos),
+                [alive_bd, cancel_bd, hero]() {
+                    if (cancel_bd.cancelled() || !alive_bd->load()) return;
+                    if (hero && !brls::Application::isViewDead(hero))
+                        hero->refreshArt();
+                }, cancel_bd);
+        }
 
         auto play_fn = [hero_item, hero_resume, hero_pos]() {
             auto items = MediaLibrary::getInstance().getVideos();
@@ -2439,8 +2451,10 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
             {"audio", LibraryContent::AudioOnly, i18n::tr("library.filter_audio", "音乐")},
         };
         for (const auto& d : defs) {
-            auto* b = new ToolButton(d.label, ui::Icon::None, 13.0f);
+            auto* b = new ToolButton(d.label, ui::Icon::None, 14.0f);
             b->setCompact(true);
+            b->setFontSize(14.0f);
+            b->setHeight(36.0f);
             b->setActive(cur == d.value);
             const LibraryContent val = d.value;
             b->registerClickAction([this, val](brls::View*) {
@@ -2456,8 +2470,10 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
 
         // 搜索（紧凑图标 + 文案，仍保留原 ToolButton 路径/提示）
         auto* search = new ToolButton(i18n::tr("common.search", "搜索"),
-                                      ui::Icon::Search, 13.0f);
+                                      ui::Icon::Search, 14.0f);
         search->setCompact(true);
+        search->setFontSize(14.0f);
+        search->setHeight(36.0f);
         search->setMarginLeft(10.0f);
         search->registerClickAction([this](brls::View*) {
             promptSearch();
@@ -2467,8 +2483,10 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         library_search_btn_ = search;
 
         auto* view_btn = new ToolButton(LibraryViewOptions::get().summary(),
-                                        ui::Icon::Sliders, 13.0f);
+                                        ui::Icon::Sliders, 14.0f);
         view_btn->setCompact(true);
+        view_btn->setFontSize(14.0f);
+        view_btn->setHeight(36.0f);
         view_btn->setChevron(true);
         view_btn->setMarginLeft(6.0f);
         view_btn->registerClickAction([this](brls::View*) {
@@ -4360,15 +4378,16 @@ void FileBrowserActivity::showFolderOptions(const std::string& path, const std::
 brls::View* FileBrowserActivity::createRecentView() {
     auto* scroller = new brls::ScrollingFrame();
     scroller->setGrow(1.0f);
-    scroller->setMarginRight(CONTENT_SAFE_MARGIN);
+    scroller->setMarginRight(CONTENT_SAFE_MARGIN - 18.0f);
     scroller->setMarginLeft(CONTENT_SAFE_MARGIN);
-    styleScrollingFrame(scroller);
+    styleScrollingFrame(scroller, true);
 
     recent_slot_ = DynamicBox::makeSlot();
     recent_list_ = new DynamicBox(recent_slot_);
     *recent_slot_ = recent_list_;
     recent_list_->setAxis(brls::Axis::COLUMN);
-    recent_list_->setPaddingBottom(28.0f);
+    recent_list_->setPaddingRight(18.0f);
+    recent_list_->setPaddingBottom(28.0f + 16.0f);
 
     renderRecentContent();
 
@@ -4434,7 +4453,14 @@ void FileBrowserActivity::renderRecentContent() {
     std::unordered_map<std::string, int> hist_title_counts;
     for (const auto& e : entries) ++hist_title_counts[normTitleKey(e.base_title)];
     for (auto& e : entries) {
-        if (hist_title_counts[normTitleKey(e.base_title)] > 1) {
+        // 历史页：能识别集号的条目总是带上「· 第 N 集」，副标题保留系列目录名。
+        const int ep_num = MediaNameParser::episodeNumber(e.item.name);
+        if (ep_num > 0) {
+            const std::string suffix = i18n::tr("series.ep_prefix", "第 ") +
+                                       std::to_string(ep_num) +
+                                       i18n::tr("series.total_suffix", " 集");
+            e.title = e.base_title + " · " + suffix;
+        } else if (hist_title_counts[normTitleKey(e.base_title)] > 1) {
             const std::string suffix = duplicateSuffixForItem(e.item, e.base_title);
             if (!suffix.empty()) e.title = e.base_title + " · " + suffix;
         }

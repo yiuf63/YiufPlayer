@@ -39,7 +39,7 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
     if (width < 80.0f || height < 80.0f) return;
 
     const auto& pal = ui::palette();
-    const bool focused = this->isFocused();
+    const bool focused = ui::showFocusRing(this);
     const bool hovered = ui::isMouseHovered(this);
     const float r = ui::radius::md;
 
@@ -53,7 +53,7 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
     // 压成 16:11，且一屏两套排版（卡片有栏、目录卡叠印）显得拼装。
     ui::fillRoundRect(vg, cx, cy, cw, ch, r,
                       focused ? ui::mix(pal.surfaceRaised, pal.accent, 0.10f)
-                              : (hovered ? ui::mix(pal.surfaceRaised, pal.accent, 0.05f)
+                              : (hovered ? ui::mix(pal.surface, ui::hex(0xFFFFFF), 0.05f)
                                          : pal.surface));
 
     ui::drawScene(vg, cx, cy, cw, ch, r, r, r, r, sceneSpecFor(item_));
@@ -108,23 +108,24 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
     const float tx = cx + 14.0f;
     const float maxW = cw - 28.0f;
     const bool has_sub = !subtitle_.empty();
-    const float title_y = cy + ch - (has_sub ? 38.0f : 22.0f);
-    const float sub_y = cy + ch - 17.0f;
+    const float title_y = cy + ch - (has_sub ? 41.0f : 24.0f);
+    const float sub_y = cy + ch - 18.0f;
 
     ui::textClipped(vg, tx, title_y, ui::font::body(), ui::hex(0xFFFFFF),
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, maxW,
                     ui::Weight::Strong);
     if (has_sub) {
-        ui::textClipped(vg, tx, sub_y, ui::font::caption(),
-                        ui::rgba(ui::hex(0xE6ECF2), 0.82f),
+        ui::textClipped(vg, tx, sub_y, ui::font::detail(),
+                        ui::hex(0xE6ECF2, 0.92f),
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, maxW);
     }
 
     if (focused) {
         ui::drawFocusGlow(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.9f));
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.95f), 2.0f);
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0x73CEFA), 2.0f);
     } else if (hovered) {
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.85f), 1.5f);
+        // 鼠标悬停：1dp #4E829D 描边（不抢焦点）。
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0x4E829D), 1.0f);
     } else {
         ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.55f), 1.0f);
     }

@@ -41,7 +41,7 @@ ResumeHero::ResumeHero(ResumeHeroSpec spec) : spec_(std::move(spec)) {
     // 框架的默认高亮。
     this->setHideHighlight(true);
 
-    art_ = sceneSpecFor(spec_.item);
+    art_ = sceneSpecFor(spec_.item, /*backdrop=*/true);
     // 用「文件是否存在」判断，不能用 sceneImageReady ——
     // 后者查的是 nanoVG 句柄，而句柄要到 drawScene() 才懒加载，
     // 这里必然还没加载过，会永远判成无图（实测踩过）。
@@ -71,6 +71,17 @@ ResumeHero::ResumeHero(ResumeHeroSpec spec) : spec_(std::move(spec)) {
             if (on_play_cb_) on_play_cb_();
         }));
     setHeight(has_art_ ? HEIGHT : COMPACT_H);
+}
+
+void ResumeHero::refreshArt() {
+    const ui::SceneSpec na = sceneSpecFor(spec_.item, /*backdrop=*/true);
+    if (na.thumb_path.empty() || na.thumb_path == art_.thumb_path) return;
+    if (!ui::sceneImageFileExists(na.thumb_path)) return;
+    prev_art_ = art_;
+    art_ = na;
+    has_art_ = true;
+    art_fading_ = true;
+    art_fade_t0_ = std::chrono::steady_clock::now();
 }
 
 void ResumeHero::setFocused(bool focused) {
@@ -118,7 +129,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
     // ── 焦点插值 ──
     const float dt = std::chrono::duration<float, std::milli>(
         std::chrono::steady_clock::now() - focus_t0_).count();
-    const float target = brls::Application::getCurrentFocus() == this ? 1.0f : 0.0f;
+    const float target = ui::showFocusRing(this) ? 1.0f : 0.0f;
     const float step = std::clamp(dt / kFocusMs, 0.0f, 1.0f);
     focus_anim_ = focus_anim_ + (target - focus_anim_) * ui::easeOut(step);
     if (std::abs(target - focus_anim_) < 0.004f) focus_anim_ = target;
@@ -130,65 +141,58 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
     const float r = ui::radius::md;
 
     if (has_art_) {
-        // ── 有图：大卡 ──
-        ui::drawScene(vg, x, y, width, height, r, r, r, r, art_);
-
-        // ── 左侧压暗 + 文案左对齐（对齐设计稿）──
-        //
-        // 设计稿的续播块是「剧照铺满整块，文案与按钮压在左侧」，
-        // 而不是「剧照在上、文案在底部」。差别很实际：
-        //   · 剧照是横向的电影画面，底部放文字会切掉最有信息量的部分
-        //   · 左侧留一条深色带之后，文字对比度稳定，不依赖画面明暗
-        //
-        // 渐变从左到右：左侧 0.82 → 中段 0.35 → 右侧全透明，
-        // 保证左半边文字可读，右半边剧照仍能看清。
-        // 左侧压暗用**两段**渐变，而不是一段从 0.82 直接到 0。
-        //
-        // 一段渐变的问题：文字覆盖的 x 范围（约 0~40% 宽度）里，
-        // 不透明度从 0.82 线性衰减到 0.5 左右。遇到亮色画面时
-        // （实测一张粉绿配色的剧照），白色标题的笔画边缘会和背景糊在一起。
-        //
-        // 改成「先平后降」：前 45% 保持 0.86 的实心压暗，之后才衰减到 0。
-        // nanoVG 没有多色标渐变，用两段拼接实现同样的效果。
-        // 一条覆盖全宽的渐变，但色标位置提前：
-        // 在 45% 处就已经衰减到 0，之后保持透明。
-        //
-        // 这样做的原因：先写的是「实心矩形 + 渐隐段」两段拼接，
-        // 两者衔接处 alpha 虽然数值相同（0.86），但实心段是单色填充、
-        // 渐隐段是渐变起点，nanoVG 在边界上的抗锯齿处理不同，
-        // 实测在 x≈810（42% 宽）处出现一条可见的竖直硬边。
-        //
-        // 单段渐变 + nvgLinearGradient 的色标控制没有这个接缝问题：
-        // 用一个很短的过渡区间把 0.86 压到 0，视觉上等价于实心段。
-        const float gradW = width * 0.66f;
-        NVGpaint side_g = nvgLinearGradient(vg, x, y, x + gradW, y,
-                                            nvgRGBAf(0, 0, 0, 0.86f),
-                                            nvgRGBAf(0, 0, 0, 0.0f));
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillPaint(vg, side_g);
-        nvgFill(vg);
-        // 前 40% 再补一层半透明压暗，把文字区的不透明度抬到 0.9 以上，
-        // 同时因为它是「叠加」而不是「拼接」，不会产生接缝。
-        {
-            const float solidW = width * 0.40f;
-            NVGpaint solid = nvgLinearGradient(vg, x, y, x + solidW, y,
-                                               nvgRGBAf(0, 0, 0, 0.50f),
-                                               nvgRGBAf(0, 0, 0, 0.0f));
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, x, y, width, height, r);
-            nvgFillPaint(vg, solid);
-            nvgFill(vg);
+        // ── 有图：大卡（宽图未就绪用缩略图兜底，就绪后 160ms 淡入）──
+        auto drawArt = [&](const ui::SceneSpec& sp, float alpha) {
+            if (alpha >= 0.999f) {
+                ui::drawScene(vg, x, y, width, height, r, r, r, r, sp);
+            } else {
+                nvgSave(vg);
+                nvgGlobalAlpha(vg, std::clamp(alpha, 0.0f, 1.0f));
+                ui::drawScene(vg, x, y, width, height, r, r, r, r, sp);
+                nvgRestore(vg);
+            }
+        };
+        if (art_fading_) {
+            const float elapsed = std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - art_fade_t0_).count();
+            const float alpha = std::clamp(elapsed / 160.0f, 0.0f, 1.0f);
+            if (!prev_art_.thumb_path.empty() &&
+                ui::sceneImageFileExists(prev_art_.thumb_path)) {
+                drawArt(prev_art_, 1.0f);
+            }
+            drawArt(art_, alpha);
+            if (alpha >= 1.0f) {
+                art_fading_ = false;
+                prev_art_ = ui::SceneSpec{};
+            }
+        } else {
+            drawArt(art_, 1.0f);
         }
 
+        // ── 左侧压暗：0% / 30% / 65% / 100% 位置分别 88% / 68% / 24% / 12% ──
+        // nanoVG 没有多色标渐变，用三段分段线性渐变拼接（段间 alpha 连续）。
+        auto seg = [&](float f0, float f1, float a0, float a1,
+                       float tl, float tr, float br, float bl) {
+            const float x0 = x + width * f0;
+            const float wseg = width * (f1 - f0);
+            NVGpaint g = nvgLinearGradient(vg, x0, y, x0 + wseg, y,
+                                           nvgRGBAf(0, 0, 0, a0),
+                                           nvgRGBAf(0, 0, 0, a1));
+            nvgBeginPath(vg);
+            nvgRoundedRectVarying(vg, x0, y, wseg, height, tl, tr, br, bl);
+            nvgFillPaint(vg, g);
+            nvgFill(vg);
+        };
+        seg(0.00f, 0.30f, 0.88f, 0.68f, r, 0.0f, 0.0f, r);
+        seg(0.30f, 0.65f, 0.68f, 0.24f, 0.0f, 0.0f, 0.0f, 0.0f);
+        seg(0.65f, 1.00f, 0.24f, 0.12f, 0.0f, r, r, 0.0f);
+
         // 纵向轻压暗：底边压到接近黑，让进度条/按钮在亮画面底部也有对比。
-        // 只在底部 45% 内渐隐，不与左侧横向渐变打架（旧版硬边是两段
-        // 横向渐变拼接造成的，这里用单段纵向渐变不会产生竖线）。
         {
-            const float bh = height * 0.55f;
+            const float bh = height * 0.50f;
             NVGpaint bot = nvgLinearGradient(vg, 0, y + height - bh, 0, y + height,
                                              nvgRGBAf(0, 0, 0, 0.0f),
-                                             nvgRGBAf(0, 0, 0, 0.55f));
+                                             nvgRGBAf(0, 0, 0, 0.48f));
             nvgBeginPath(vg);
             nvgRoundedRect(vg, x, y, width, height, r);
             nvgFillPaint(vg, bot);
@@ -298,7 +302,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             if (fa > 0.01f) {
                 ui::strokeRoundRect(vg, left - 2.0f, btnY - 2.0f, pw + 4.0f,
                                     btnH + 4.0f, btnH * 0.5f + 2.0f,
-                                    ui::rgba(ui::hex(0xFFFFFF), fa), 2.2f);
+                                    ui::rgba(ui::hex(0xFFFFFF), fa), 2.0f);
             }
             ui::drawIcon(vg, ui::Icon::Play, left + 19.0f, btnY + btnH * 0.5f,
                          13.0f, pal.accentInk, 2.0f);
@@ -317,8 +321,8 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                      ui::hex(0xFFFFFF), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
         }
         if (hovered && fa < 0.5f) {
-            ui::strokeRoundRect(vg, x, y, width, height, r,
-                                ui::rgba(pal.accent, 0.85f), 1.5f);
+            ui::fillRoundRect(vg, x, y, width, height, r, ui::hex(0xFFFFFF, 0.05f));
+            ui::strokeRoundRect(vg, x, y, width, height, r, ui::hex(0x4E829D), 1.0f);
         }
         // 焦点不画在整卡上 —— 见下面主按钮的处理。
     } else {
@@ -388,7 +392,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                                 ui::rgba(pal.accent, fa), 2.0f);
         } else if (hovered) {
             ui::strokeRoundRect(vg, x, y, width, height, ui::radius::md,
-                                ui::rgba(pal.accent, 0.85f), 1.5f);
+                                ui::hex(0x4E829D), 1.0f);
         }
     }
 

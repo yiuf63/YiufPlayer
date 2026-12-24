@@ -12,7 +12,7 @@ namespace muvik {
 
 namespace {
 
-float padXOf(bool compact) { return compact ? 11.0f : 14.0f; }
+float padXOf(bool compact) { return compact ? 12.0f : 14.0f; }
 float iconSizeOf(bool compact) { return compact ? 13.0f : 15.0f; }
 
 // 用 nanoVG 实测文字宽度。
@@ -65,6 +65,16 @@ ToolButton::ToolButton(std::string text, ui::Icon icon, float fontSize)
     this->addGestureRecognizer(new brls::TapGestureRecognizer(this));
 }
 
+brls::View* ToolButton::hitTest(brls::Point point) {
+    if (this->getAlpha() == 0.0f ||
+        this->getVisibility() != brls::Visibility::VISIBLE)
+        return nullptr;
+    brls::Rect f = this->getFrame();
+    f.origin.y -= 3.0f;       // 上下各外扩 3dp：34/36 视觉高 → ≥40 命中高
+    f.size.height += 6.0f;
+    return f.pointInside(point) ? this : nullptr;
+}
+
 void ToolButton::setText(std::string text) {
     text_ = std::move(text);
     this->setWidth(widthFor(text_, icon_, chevron_, compact_));
@@ -84,9 +94,20 @@ void ToolButton::setChevron(bool show) {
 
 void ToolButton::setCompact(bool compact) {
     compact_ = compact;
-    font_size_ = compact ? 13.0f : font_size_;
+    font_size_ = compact ? 13.0f : base_font_size_;
     this->setHeight(compact ? 34.0f : HEIGHT);
     this->setWidth(widthFor(text_, icon_, chevron_, compact));
+}
+
+void ToolButton::setFontSize(float fontSize) {
+    base_font_size_ = fontSize;
+    font_size_ = fontSize;
+    const float pw = padXOf(compact_);
+    float w = pw * 2.0f;
+    if (icon_ != ui::Icon::None) w += iconSizeOf(compact_) + 7.0f;
+    w += measureWidth(font_size_, text_);
+    if (chevron_) w += 6.0f + 11.0f;
+    this->setWidth(w);
 }
 
 void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float height,
@@ -96,58 +117,53 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
     if (width < 8.0f || height < 8.0f) return;
 
     const auto& pal = ui::palette();
-    const bool focused = this->isFocused();
+    const bool focused = ui::showFocusRing(this);
     const bool hovered = ui::isMouseHovered(this);
     const float r = height * 0.5f;
+    const NVGcolor focus_ring = ui::hex(0x73CEFA);
+    const NVGcolor hover_ring = ui::hex(0x4E829D);
 
     NVGcolor bg = active_ ? ui::rgba(pal.accent, 0.16f) : ui::rgba(pal.surfaceRaised, 0.9f);
     NVGcolor fg = active_ ? pal.accent : pal.textDim;
-    if (hovered && !focused) {
-        if (active_) {
+    if (!enabled_) {
+        ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.outline, 0.45f), 1.0f);
+    } else if (focused) {
+        if (active_ && !chip_mode_) {
+            // 主操作按钮：强调色实心 + 白色 2dp 外环（唯一例外）。
+            bg = pal.accent;
+            fg = pal.accentInk;
+        } else if (active_) {
             bg = ui::rgba(pal.accent, 0.20f);
             fg = pal.accent;
         } else {
-            bg = ui::mix(pal.surfaceRaised, pal.accent, 0.06f);
+            bg = ui::mix(pal.surfaceRaised, pal.accent, 0.10f);
             fg = pal.text;
         }
+    } else if (hovered) {
+        bg = ui::mix(active_ ? ui::rgba(pal.accent, 0.16f)
+                             : ui::rgba(pal.surfaceRaised, 0.9f),
+                     ui::hex(0xFFFFFF), 0.05f);
+        fg = active_ ? pal.accent : pal.text;
     }
-    if (focused) {
-        if (active_) {
-            if (chip_mode_) {
-                // 选项 chip：选中态保持浅蓝底 + 强调色文字，焦点只加白环。
-                bg = ui::rgba(pal.accent, 0.20f);
-                fg = pal.accent;
-            } else {
-                // 主操作/选中项统一：强调色底 + 深色字，聚焦只叠加白色外环，
-                // 不再翻成近白胶囊（与首页「继续播放」、剧集主按钮一致）。
-                bg = pal.accent;
-                fg = pal.accentInk;
-            }
-        } else {
-            // 普通 secondary 控件沿用主题高亮对色（深色近白底深字 / 浅色蓝底白字）。
-            try {
-                brls::Theme theme = brls::Application::getTheme();
-                bg = theme["brls/highlight/background"];
-                fg = theme["brls/highlight/text"];
-            } catch (...) {
-                bg = ui::mix(bg, pal.accent, 0.28f);
-                fg = ui::hex(0xFFFFFF);
-            }
-        }
+    if (!enabled_) {
+        bg = ui::rgba(pal.surfaceRaised, 0.45f);
+        fg = ui::rgba(pal.textMute, 0.55f);
     }
     ui::fillRoundRect(vg, x, y, width, height, r, bg);
 
-    if (focused) {
-        if (active_) {
+    if (!enabled_) {
+        ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.outline, 0.45f), 1.0f);
+    } else if (focused) {
+        if (active_ && !chip_mode_) {
             ui::strokeRoundRect(vg, x - 2.0f, y - 2.0f, width + 4.0f, height + 4.0f,
-                                r + 2.0f, ui::rgba(ui::hex(0xFFFFFF), 0.94f),
-                                chip_mode_ ? 2.0f : 2.6f);
+                                r + 2.0f, ui::rgba(ui::hex(0xFFFFFF), 0.96f), 2.0f);
         } else {
-            ui::strokeRoundRect(vg, x - 1.5f, y - 1.5f, width + 3.0f, height + 3.0f, r + 1.5f, ui::rgba(pal.accent, 0.38f), 3.0f);
-            ui::strokeRoundRect(vg, x, y, width, height, r, pal.accent, 2.2f);
+            ui::strokeRoundRect(vg, x - 2.0f, y - 2.0f, width + 4.0f, height + 4.0f,
+                                r + 2.0f, focus_ring, 2.0f);
         }
     } else if (hovered) {
-        ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.accent, 0.85f), 1.5f);
+        // 鼠标悬停：1dp #4E829D 描边 + 5% 提亮；不抢焦点。
+        ui::strokeRoundRect(vg, x, y, width, height, r, hover_ring, 1.0f);
     } else if (!active_) {
         ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.outline, 0.8f), 1.0f);
     }

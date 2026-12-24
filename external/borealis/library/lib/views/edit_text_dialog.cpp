@@ -44,6 +44,59 @@ NVGcolor themeColorOr(const char* key, NVGcolor fallback)
 //   · 未聚焦且主按钮：brls/button/primary_enabled_text（强调底上的字）
 //   · 其他：brls/text
 // 主题切换时下一帧自动更新，不依赖 onFocusGained 的一次性赋值。
+// 弹窗右上角 40dp 圆形关闭按钮（距边缘 16dp）。
+class CloseCircle : public Box
+{
+  public:
+    explicit CloseCircle(std::function<void()> on_click)
+        : on_click_(std::move(on_click))
+    {
+        this->setFocusable(true);
+        this->setHideHighlight(true);
+        this->setWidth(40.0f);
+        this->setHeight(40.0f);
+        this->registerAction("hints/ok"_i18n, BUTTON_A, [this](View*) {
+            if (on_click_) on_click_();
+            return true;
+        }, true);
+        this->addGestureRecognizer(new TapGestureRecognizer(this));
+    }
+
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              Style style, FrameContext* ctx) override
+    {
+        const bool focused = isFocused();
+        const bool hovered = Application::getInputType() == InputType::MOUSE &&
+                             Application::getHoveredView() == this;
+        const float cx = x + width * 0.5f;
+        const float cy = y + height * 0.5f;
+        const float r = width * 0.5f;
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, r);
+        nvgFillColor(vg, nvgRGBA(255, 255, 255, focused ? 28 : (hovered ? 20 : 12)));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgCircle(vg, cx, cy, r - 0.75f);
+        nvgStrokeColor(vg, focused ? themeColorOr("brls/highlight/color1", nvgRGB(111, 199, 255))
+                                   : themeColorOr("brls/header/border", nvgRGB(80, 90, 100)));
+        nvgStrokeWidth(vg, focused ? 2.0f : 1.0f);
+        nvgStroke(vg);
+        const float d = 6.5f;
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, cx - d, cy - d);
+        nvgLineTo(vg, cx + d, cy + d);
+        nvgMoveTo(vg, cx + d, cy - d);
+        nvgLineTo(vg, cx - d, cy + d);
+        nvgStrokeColor(vg, themeColorOr("brls/text", nvgRGB(235, 240, 245)));
+        nvgStrokeWidth(vg, 2.0f);
+        nvgStroke(vg);
+        Box::draw(vg, x, y, width, height, style, ctx);
+    }
+
+  private:
+    std::function<void()> on_click_;
+};
+
 class KeyboardKey : public Box
 {
   public:
@@ -64,6 +117,12 @@ class KeyboardKey : public Box
             label_->setText(text);
     }
 
+    void setKeyEnabled(bool enabled)
+    {
+        enabled_ = enabled;
+        this->setActionAvailable(BUTTON_A, enabled);
+    }
+
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               Style style, FrameContext* ctx) override
     {
@@ -71,7 +130,13 @@ class KeyboardKey : public Box
                              Application::getHoveredView() == this;
         if (label_)
         {
-            if (isFocused())
+            if (!enabled_)
+            {
+                NVGcolor c = themeColorOr("brls/text_disabled", nvgRGB(140, 146, 156));
+                c.a = 0.55f;
+                label_->setTextColor(c);
+            }
+            else if (isFocused())
                 label_->setTextColor(themeColorOr("brls/highlight/text", nvgRGB(255, 255, 255)));
             else if (hovered)
                 label_->setTextColor(themeColorOr("brls/highlight/color1", nvgRGB(111, 199, 255)));
@@ -121,6 +186,7 @@ class KeyboardKey : public Box
     bool debugFocus_ = false;
     bool focusLogged_ = false;
     bool hoverLogged_ = false;
+    bool enabled_ = true;
     Label* label_ = nullptr;
 };
 
@@ -209,7 +275,7 @@ class KeyboardKey : public Box
                     horizontalAlign="left"
                     fontSize="14"
                     textColor="@theme/brls/highlight/color1"
-                    marginRight="8"
+                    marginRight="10"
                     singleLine="true"/>
 
                 <brls:Label
@@ -245,6 +311,16 @@ class KeyboardKey : public Box
     EditTextDialog::EditTextDialog()
     {
         this->inflateFromXMLString(editTextDialogXML);
+
+        // 右上角 40dp 圆形关闭按钮（距面板上/右边缘 16dp）。
+        if (auto* panel = dynamic_cast<brls::Box*>(this->getView("brls/dialog/applet")))
+        {
+            auto* close = new CloseCircle([this]() { this->requestCancel(); });
+            close->setPositionType(PositionType::ABSOLUTE);
+            close->setPositionTop(16.0f);
+            close->setPositionRight(16.0f);
+            panel->addView(close);
+        }
 
         this->buildKeyboard();
 
@@ -393,7 +469,7 @@ class KeyboardKey : public Box
 
     void EditTextDialog::requestSubmit()
     {
-        if (closing) return;
+        if (closing || !submit_enabled_) return;
         closing = true;
         releaseTextInput();
         Application::popActivity(EDIT_TEXT_DIALOG_POP_ANIMATION, [this]() {
@@ -643,11 +719,24 @@ class KeyboardKey : public Box
 
     void EditTextDialog::setSubmitLabel(const std::string& label)
     {
-        if (label.empty() || label == submit_label_)
-            return;
+        if (label.empty()) return;
+        const bool changed = (label != submit_label_);
         submit_label_ = label;
-        if (submit_key_)
+        if (changed && submit_key_)
             static_cast<KeyboardKey*>(submit_key_)->setKeyText(label);
+        // 底部 Start 提示与主按钮措辞一致（「查看结果（1）」→「查看结果」）。
+        std::string hint = label;
+        const size_t paren = hint.find("（");
+        if (paren != std::string::npos) hint = hint.substr(0, paren);
+        this->updateActionHint(BUTTON_START, hint);
+    }
+
+    void EditTextDialog::setSubmitEnabled(bool enabled)
+    {
+        if (submit_enabled_ == enabled) return;
+        submit_enabled_ = enabled;
+        if (submit_key_)
+            static_cast<KeyboardKey*>(submit_key_)->setKeyEnabled(enabled);
     }
 
     bool EditTextDialog::isTranslucent()
