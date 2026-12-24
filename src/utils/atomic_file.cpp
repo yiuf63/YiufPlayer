@@ -1,5 +1,6 @@
 #include "utils/atomic_file.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -11,7 +12,14 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -34,6 +42,45 @@ bool atomicWriteFile(const std::string& path, const std::string& content,
 
     // 临时文件名带 pid + 计数器，避免同进程多线程 / 多进程撞名
     const unsigned long seq = g_tmp_counter.fetch_add(1, std::memory_order_relaxed);
+#if defined(_WIN32)
+    (void)owner_only;
+    const std::string tmp = (dir / (target.filename().string() + ".tmp." +
+                                    std::to_string(static_cast<long>(_getpid())) + "." +
+                                    std::to_string(seq))).string();
+    int fd = ::_open(tmp.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY,
+                     _S_IREAD | _S_IWRITE);
+    if (fd < 0) return false;
+    size_t written = 0;
+    while (written < content.size()) {
+        const unsigned chunk = static_cast<unsigned>(
+            std::min<size_t>(content.size() - written, 1u << 30));
+        int n = ::_write(fd, content.data() + written, chunk);
+        if (n > 0) {
+            written += static_cast<size_t>(n);
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            ::_close(fd);
+            ::_unlink(tmp.c_str());
+            return false;
+        }
+    }
+    if (::_commit(fd) != 0) {
+        ::_close(fd);
+        ::_unlink(tmp.c_str());
+        return false;
+    }
+    if (::_close(fd) != 0) {
+        ::_unlink(tmp.c_str());
+        return false;
+    }
+    if (!MoveFileExA(tmp.c_str(), path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        ::_unlink(tmp.c_str());
+        return false;
+    }
+    return true;
+#else
     const std::string tmp = (dir / (target.filename().string() + ".tmp." +
                                     std::to_string(static_cast<long>(::getpid())) + "." +
                                     std::to_string(seq))).string();
@@ -82,6 +129,7 @@ bool atomicWriteFile(const std::string& path, const std::string& content,
         ::close(dir_fd);
     }
     return true;
+#endif
 }
 
 bool readWholeFile(const std::string& path, std::string& out) {

@@ -5,8 +5,14 @@
 #include "utils/scanner.hpp"
 #include "utils/app_paths.hpp"
 #include <filesystem>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 
 namespace fs = std::filesystem;
@@ -64,6 +70,15 @@ std::shared_ptr<IStorageProvider> StorageProviderRegistry::getProvider(const std
 typedef IStorageProvider* (*CreateProviderFunc)();
 
 void StorageProviderRegistry::loadExternalPlugins(const std::string& custom_dir) {
+#if defined(_WIN32)
+    // 与 PluginManager 保持一致：Windows 原生 DLL 插件默认禁用，需显式开启。
+    const char* env_native = std::getenv("MUVIK_ENABLE_NATIVE_PLUGINS");
+    if (!env_native || std::strcmp(env_native, "1") != 0) {
+        std::cerr << "Skip native MOD plugin loading: set "
+                     "MUVIK_ENABLE_NATIVE_PLUGINS=1 to enable" << std::endl;
+        return;
+    }
+#endif
     std::string plugins_dir = custom_dir.empty() ? AppPaths::pluginsDir() : custom_dir;
 
     if (!fs::exists(plugins_dir)) return;
@@ -71,7 +86,24 @@ void StorageProviderRegistry::loadExternalPlugins(const std::string& custom_dir)
     try {
         for (const auto& entry : fs::directory_iterator(plugins_dir)) {
             std::string ext = entry.path().extension().string();
-            if (entry.is_regular_file() && (ext == ".so" || ext == ".dylib")) {
+            if (entry.is_regular_file()
+                    && (ext == ".so" || ext == ".dylib"
+#if defined(_WIN32)
+                        || ext == ".dll"
+#endif
+                    )) {
+#if defined(_WIN32)
+                void* handle = reinterpret_cast<void*>(
+                    LoadLibraryA(entry.path().string().c_str()));
+                if (!handle) {
+                    std::cerr << "Failed to load MOD plugin (error "
+                              << GetLastError() << ")" << std::endl;
+                    continue;
+                }
+                CreateProviderFunc create_fn = reinterpret_cast<CreateProviderFunc>(
+                    reinterpret_cast<void*>(GetProcAddress(
+                        reinterpret_cast<HMODULE>(handle), "muvik_create_provider")));
+#else
                 void* handle = dlopen(entry.path().string().c_str(), RTLD_NOW | RTLD_LOCAL);
                 if (!handle) {
                     std::cerr << "Failed to load MOD plugin: " << dlerror() << std::endl;
@@ -80,6 +112,7 @@ void StorageProviderRegistry::loadExternalPlugins(const std::string& custom_dir)
 
                 // 寻找插件统一导出符号
                 CreateProviderFunc create_fn = (CreateProviderFunc)dlsym(handle, "muvik_create_provider");
+#endif
                 if (create_fn) {
                     IStorageProvider* raw_p = create_fn();
                     if (raw_p) {

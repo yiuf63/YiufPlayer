@@ -19,6 +19,10 @@ namespace fs = std::filesystem;
 namespace muvik {
 
 std::string AppPaths::homeDir() {
+#if defined(_WIN32)
+    const char* profile = std::getenv("USERPROFILE");
+    if (profile && *profile) return profile;
+#endif
     const char* home = std::getenv("HOME");
     if (home && *home) return home;
     return "";
@@ -34,6 +38,13 @@ std::string AppPaths::configDir() {
         return std::string(tmp) + "/yiufplayer";
     }
     return "/data/local/tmp/yiufplayer";
+#elif defined(_WIN32)
+    // Windows 使用 %APPDATA%\yiufplayer，避免受当前工作目录影响。
+    const char* appdata = std::getenv("APPDATA");
+    if (appdata && *appdata) return std::string(appdata) + "/yiufplayer";
+    const char* profile = std::getenv("USERPROFILE");
+    if (profile && *profile) return std::string(profile) + "/AppData/Roaming/yiufplayer";
+    return "./yiufplayer";
 #else
     std::string base;
     const char* xdg = std::getenv("XDG_CONFIG_HOME");

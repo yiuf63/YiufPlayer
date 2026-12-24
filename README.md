@@ -5,7 +5,7 @@
 **A 10-foot, controller-first media player crafted for Steam Deck, handhelds, and large screens.**
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform: Linux | macOS | Android](https://img.shields.io/badge/Platform-SteamOS%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-green.svg)](RELEASE-BLOCKERS.md)
+[![Platform: SteamOS | Linux | macOS | Android | Windows](https://img.shields.io/badge/Platform-SteamOS%20%7C%20Linux%20%7C%20macOS%20%7C%20Android%20%7C%20Windows-green.svg)](docs/WINDOWS.md)
 [![C++17](https://img.shields.io/badge/Language-C%2B%2B17-orange.svg)](CMakeLists.txt)
 [![Binary Size](https://img.shields.io/badge/Binary-7.6MB-brightgreen.svg)](build-linux/yiufplayer)
 
@@ -177,6 +177,12 @@ brew install mpv ffmpeg fmt tinyxml2
 cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 ./build/yiufplayer
 ```
+
+### Windows (x64, MSYS2 UCRT64)
+Build with the MSYS2 UCRT64 toolchain (GCC / MinGW-w64, CMake, Ninja, pkgconf,
+libmpv, FFmpeg, libcurl). See [`docs/WINDOWS.md`](docs/WINDOWS.md) for the
+package list, configure/build commands, runtime DLL layout, and current
+limitations (LAN config portal is not yet available on Windows).
 
 ### Android (arm64-v8a)
 No pre-built APK yet; the Android build is not verified on device. See

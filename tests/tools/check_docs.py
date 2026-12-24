@@ -5059,11 +5059,10 @@ def main():
                     and "兼容" not in ln]
         check("PLUGIN-DEV.md 正文无旧名残留", not stale_pd,
               stale_pd[0] if stale_pd else "")
-        # Windows 路径是错的（本项目不支持 Windows，AppPaths 只有
-        # Linux/macOS 的 ~/.config/yiufplayer/plugins）
-        check("PLUGIN-DEV.md 不写不存在的 Windows 路径",
+        # 平台特定路径只记录在 docs/WINDOWS.md；PLUGIN-DEV 保持跨平台。
+        check("PLUGIN-DEV.md 不写平台特定路径",
               "%APPDATA%" not in pd_t,
-              "文档列了 Windows 路径，但本项目不支持 Windows")
+              "文档列了 Windows 专用路径，应改由 docs/WINDOWS.md 记录")
 
     failed = [r for r in RESULTS if not r[1]]
     for name, ok, detail in RESULTS:

@@ -774,6 +774,7 @@
     "qr_desc": "Paste M3U or cloud config, control the handheld or upload plugins from your phone",
     "qr_short": "Configure from phone",
     "qr_hint": "Scan on the same Wi-Fi to manage config and plugins\n",
+    "qr_unsupported_windows": "The LAN config portal is not available in the Windows build yet",
     "filter_empty": "No items match this filter",
     "filter_empty_desc": "Try another type or filter\nPress BACK for view & sort",
     "no_media": "No media files in these folders yet",
