@@ -1147,9 +1147,9 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     for (const auto& badge : format_badges_) {
         // 常态只显示分辨率 / HDR / 位深；编码、帧率、硬解等工程信息
         // 不再抢占顶部（仍保留在 format_badges_ 供日志/信息面板使用）。
-        const bool keep = badge.text == "4K" || badge.text == "HDR" ||
-                          badge.text == ("10-" "BIT") ||
-                          (badge.text.size() > 1 && badge.text.back() == 'P');
+        const bool keep = badge.text == "HDR" || badge.text == ("10-" "BIT") ||
+                          badge.text == "SD" ||
+                          (badge.text.size() > 1 && badge.text.back() == 'p');
         if (!keep) continue;
         const float tw = ui::textWidth(vg, 11.0f, badge.text);
         const float bw = tw + 14.0f;
