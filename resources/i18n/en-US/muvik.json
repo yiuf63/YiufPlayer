@@ -188,8 +188,8 @@
     "scanning_progress": "Scanning library…",
     "cancel_scan": "Cancel scan",
     "scan_cancelled": "Scan cancelled",
-    "search_hint_pinyin": "Title / filename / pinyin or initials",
-    "search_no_results": "No matching media",
+    "search_hint_pinyin": "Search title or filename",
+    "search_no_results": "No matches — try a shorter keyword",
     "search_found": "",
     "search_items": " results",
     "search_more": " etc."
@@ -373,7 +373,8 @@
     "card_size": "Size",
     "card_normal": "Normal",
     "card_large": "Large",
-    "direction": "Order"
+    "direction": "Order",
+    "instant": "Applies instantly"
   },
   "player": {
     "play": "Play",
@@ -495,11 +496,14 @@
     "sub_reset": "Reset",
     "sub_advance_btn": "Earlier 0.5s",
     "sub_delay_btn": "Later 0.5s",
-    "osd_tip_more": "Settings",
+    "osd_tip_more": "Playback settings · Audio",
     "osd_tip_playlist": "Playlist",
     "osd_tip_speed": "Speed",
     "osd_tip_subtitle": "Subtitles",
-    "sub_seconds_unit": " s"
+    "sub_seconds_unit": " s",
+    "channels": "channels",
+    "mono": "Mono",
+    "stereo": "Stereo"
   },
   "plugins": {
     "title": "Plugins",
@@ -797,6 +801,6 @@
     "done": "Done",
     "confirm_url": "Confirm address",
     "url_invalid": "Address must start with http:// or https://",
-    "search_feedback_hint": "Supports title, filename, pinyin or initials"
+    "search_feedback_hint": "Pinyin & initials supported, e.g. lxh"
   }
 }

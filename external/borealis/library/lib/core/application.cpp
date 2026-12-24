@@ -1120,7 +1120,8 @@ void Application::notify(const std::string& text)
 {
     if (Application::isTextInputActive())
     {
-        if (pendingNotifications.empty() || pendingNotifications.back() != text)
+        if (std::find(pendingNotifications.begin(), pendingNotifications.end(), text)
+            == pendingNotifications.end())
             pendingNotifications.push_back(text);
         return;
     }

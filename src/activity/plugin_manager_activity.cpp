@@ -8,6 +8,7 @@
 #include "utils/i18n.hpp"
 #include "activity/plugin_manager_activity.hpp"
 #include "view/status_strip_view.hpp"
+#include "view/tool_button.hpp"
 #include "view/virtual_keyboard.hpp"
 #include "view/media_cell.hpp"
 #include "ui/design.hpp"
@@ -33,6 +34,7 @@ namespace {
 MediaCell* makeRow(ui::Icon icon, std::string title, std::string subtitle,
                    std::function<void()> on_click = nullptr, bool chevron = false) {
     auto* cell = new MediaCell(icon, std::move(title), std::move(subtitle));
+    cell->setHorizontalInset(0.0f);
     if (chevron) cell->setChevron(true);
     if (on_click) {
         cell->registerClickAction([cb = std::move(on_click)](brls::View*) {
@@ -59,10 +61,47 @@ brls::View* PluginManagerActivity::createContentView() {
     styleScrollingFrame(scroller_, true);
     scroller_->setContentView(list_);
 
-    frame_ = new brls::AppletFrame(scroller_);
-    // 顶栏补上时间 / 电量：掌机上这些信息不该因为进了二级页就消失。
+    // 与剧集详情页同款的返回面包屑：‹ 设置 / 插件管理（同时放状态条）。
+    auto* root = new brls::Box();
+    root->setAxis(brls::Axis::COLUMN);
+    root->setGrow(1.0f);
+    root->setPadding(26.0f, 0.0f, 8.0f, 0.0f);
+
+    auto* crumb = new brls::Box();
+    crumb->setAxis(brls::Axis::ROW);
+    crumb->setAlignItems(brls::AlignItems::CENTER);
+    crumb->setHeight(40.0f);
+    crumb->setMarginLeft(48.0f);
+    crumb->setMarginRight(48.0f);
+    crumb->setMarginBottom(8.0f);
+    auto* back = new ToolButton(i18n::tr("tabs.settings", "设置"), ui::Icon::Back, 13.0f);
+    back->setCompact(true);
+    back->registerClickAction([](brls::View*) {
+        brls::Application::popActivity();
+        return true;
+    });
+    crumb->addView(back);
+    auto* trail = new brls::Label();
+    trail->setText("  /  " + i18n::tr("plugins.title", "插件管理"));
+    trail->setFontSize(ui::font::caption());
+    trail->setTextColor(ui::rgba(ui::palette().textDim, 0.9f));
+    trail->setGrow(1.0f);
+    crumb->addView(trail);
+    auto* status = new view::StatusStripView();
+    status->setWidth(160.0f);
+    status->setHeight(40.0f);
+    status->setGrow(0.0f);
+    crumb->addView(status);
+    root->addView(crumb);
+    root->addView(scroller_);
+
+    frame_ = new brls::AppletFrame(root);
+    // 保留 attachStatusStrip 调用（隐藏 header 后仍满足 6 页状态条挂载约定），
+    // 页面上方由 crumb 行内的 StatusStripView 实际绘制。
     view::attachStatusStrip(frame_);
-    frame_->setTitle(i18n::tr("plugins.title", "插件管理"));
+    frame_->setTitle("");
+    frame_->setIcon("");
+    frame_->setHeaderVisibility(brls::Visibility::GONE);
     return frame_;
 }
 

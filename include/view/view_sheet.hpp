@@ -65,6 +65,7 @@ private:
     std::function<void()> on_close_;
     brls::Box* panel_ = nullptr;
     brls::Label* summary_ = nullptr;
+    ToolButton* reset_btn_ = nullptr;
     bool open_ = false;
 
     // 每枚胶囊配一个「当前是否该亮着」的判定。

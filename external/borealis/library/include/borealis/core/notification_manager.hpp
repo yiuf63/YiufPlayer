@@ -22,6 +22,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <borealis/core/animation.hpp>
 #include <borealis/core/box.hpp>
 #include <borealis/views/label.hpp>
+#include <string>
+#include <vector>
 
 // TODO: check in HOS that the animation duration + notification timeout are correct
 namespace brls
@@ -40,6 +42,9 @@ class Notification : public Box
 
     Animatable timeoutTimer;
 
+    // 取通知文案（文本输入态需要把已显示 Toast 转存到延后队列）。
+    std::string getText() const;
+
   private:
     Label* label;
 };
@@ -51,6 +56,8 @@ class NotificationManager : public Box
     ~NotificationManager() override;
 
     void notify(const std::string& text);
+    // 取走当前所有通知文案并移除（调用方决定何时重新显示）。
+    std::vector<std::string> drainAll();
 };
 
 }; // namespace brls

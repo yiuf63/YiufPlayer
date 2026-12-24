@@ -181,7 +181,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
                                                 : nvgRGB(0x11, 0x7F, 0xB4);
     const NVGcolor kb_primary_pressed = dark_theme ? nvgRGB(0x3E, 0x93, 0xC4)
                                                    : nvgRGB(0x0C, 0x66, 0x94);
-    const NVGcolor kb_primary_text = dark_theme ? nvgRGB(0x08, 0x20, 0x2D)
+    const NVGcolor kb_primary_text = dark_theme ? nvgRGB(0x09, 0x22, 0x33)
                                                 : nvgRGB(0xFF, 0xFF, 0xFF);
     const NVGcolor kb_primary_disabled_fill = dark_theme ? nvgRGB(0x18, 0x21, 0x2B)
                                                          : nvgRGB(0xC6, 0xD1, 0xDB);
@@ -195,7 +195,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     const NVGcolor kb_status_success = dark_theme ? nvgRGB(0x70, 0xCA, 0xFA)
                                                   : nvgRGB(0x11, 0x7F, 0xB4);
     const NVGcolor kb_status_warn = dark_theme ? nvgRGB(0xF2, 0xB6, 0x6D)
-                                               : nvgRGB(0x96, 0x50, 0x00);
+                                               : nvgRGB(0x98, 0x50, 0x00);
     const NVGcolor kb_hint_key = oled_theme ? nvgRGB(0x20, 0x28, 0x30)
                                 : (dark_theme ? nvgRGB(0x22, 0x31, 0x40)
                                               : nvgRGB(0xD9, 0xE2, 0xEA));

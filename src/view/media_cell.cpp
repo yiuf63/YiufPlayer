@@ -128,9 +128,10 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     }
 
     if (!leading_.empty()) {
-        const float lw = 64.0f;
-        ui::textClipped(vg, content_x, y + height * 0.5f, ui::font::detail(),
-                        ui::mix(pal.textDim, p.accent, fa * 0.65f),
+        // 集号列：宽度足够三位数（约 72dp），主文字色 + Strong，与次信息拉开层级。
+        const float lw = 72.0f;
+        ui::textClipped(vg, content_x, y + height * 0.5f, ui::font::body(),
+                        ui::mix(pal.textDim, pal.text, 0.55f + 0.45f * fa),
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, leading_, lw - 4.0f,
                         ui::Weight::Strong);
         content_x += lw;
@@ -245,9 +246,12 @@ void styleScrollingFrame(brls::ScrollingFrame* scroller, bool bottom_fade) {
     if (!scroller) return;
     // 指示器是 ScrollingFrame 在构造时加进去的唯一一个 Rectangle 子视图。
     // 颜色保持纯白，透明度由 ScrollingFrame 自己按 18%/42% 控制。
+    const auto& pal = ui::palette();
+    const NVGcolor indicator = pal.bg.r < 0.5f ? nvgRGBA(255, 255, 255, 255)
+                                               : ui::hex(0x526477, 1.0f);
     for (auto* child : scroller->getChildren()) {
         if (auto* rect = dynamic_cast<brls::Rectangle*>(child)) {
-            rect->setColor(nvgRGBA(255, 255, 255, 255));
+            rect->setColor(indicator);
         }
     }
     if (bottom_fade) {

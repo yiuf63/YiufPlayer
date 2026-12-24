@@ -2664,30 +2664,28 @@ float nvgTextWithCursor(NVGcontext* ctx, float x, float y, const char* string, c
 	nvg__renderText(ctx, verts, nverts);
 
 	if (cursor >= 0) {
-		// 用当前字体 ascent/descent 定位光标（旧实现从 y 起画 fontSize 高，
-		// 在垂直居中 Label 里会让光标整体下移半行，底端低于字符基线）。
+		// 光标按实际 ascent/descent 计算，但以文字垂直中线为基准居中，
+		// 避免在垂直居中的输入框里从框顶起画、明显高于文字中心。
 		float asc = 0.0f, desc = 0.0f;
 		nvgTextMetrics(ctx, &asc, &desc, NULL);
 		float caret_h = asc + desc;
 		if (caret_h < 1.0f) caret_h = state->fontSize;
-		float caret_top = y - asc;
-		if (caret_h < 23.0f) {
-			caret_top -= (23.0f - caret_h) * 0.5f;
-			caret_h = 23.0f;
-		}
+		if (caret_h > state->fontSize * 1.15f) caret_h = state->fontSize * 1.15f;
+		const float caret_top = y - caret_h * 0.5f;
+		// 光标与首个字符留出 2px 逻辑间距（1920 截图约 3px）。
+		const float caret_x = cursorX / scale - (cursor == 0 ? 2.0f : 0.0f);
 		// Muvik 补丁：光标 2px，颜色可由 Label 按主题设置。
 		NVGpaint oldFill = state->fill;
 		if (state->textCursorColorSet) {
 			nvgFillColor(ctx, state->textCursorColor);
 		}
 		nvgBeginPath(ctx);
-		nvgRect(ctx, cursorX / scale, caret_top, 2.0f, caret_h);
+		nvgRect(ctx, caret_x, caret_top, 2.0f, caret_h);
 		nvgFill(ctx);
 		if (state->textCursorColorSet) {
 			state->fill = oldFill;
 		}
 	}
-
 	return iter.nextx / scale;
 }
 

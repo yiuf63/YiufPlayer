@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <unordered_map>
 #include "view/track_menu.hpp"
 #include "view/media_cell.hpp"
 #include "view/tool_button.hpp"
@@ -21,12 +22,15 @@ namespace muvik {
 namespace {
 
 // 对话框里的一行 = 卡片行（比主界面矮一档，这样 6~7 条能一屏看完）。
-constexpr float kDialogRowHeight = 64.0f;
-// 音轨 / 字幕选择弹窗共用外壳规格。
+constexpr float kDialogRowHeight = 60.0f;
+// 音轨 / 字幕选择弹窗共用外壳规格：左右/上下 24px 物理（16 逻辑）、
+// 标题区 56px 物理（38 逻辑）、标题到列表 16px 物理（10 逻辑）、行高 88px 物理（60 逻辑）。
 constexpr float kAudioDialogW = 600.0f;
 constexpr float kSubtitleDialogW = 660.0f;
-constexpr float kDialogHeaderH = 52.0f;
+constexpr float kDialogHeaderH = 38.0f;
 constexpr float kDialogPadX = 16.0f;
+constexpr float kDialogPadY = 16.0f;
+constexpr float kDialogHeaderGap = 10.0f;
 
 MediaCell* addRow(brls::Box* list, ui::Icon icon, const std::string& title,
                   const std::string& subtitle, const std::string& badge,
@@ -85,8 +89,8 @@ float logicalContentHeight() {
 
 // 弹窗最大高度为视口的 82%，超出时仅内容区纵向滚动、标题栏固定。
 float dialogScrollMax() {
-    const float max_h = logicalContentHeight() * 0.82f;
-    return std::max(220.0f, max_h - kDialogHeaderH - 32.0f);
+    const float max_h = logicalContentHeight() * 0.70f;
+    return std::max(200.0f, max_h - kDialogHeaderH - 2.0f * kDialogPadY - kDialogHeaderGap);
 }
 
 float dialogWidth(float preferred) {
@@ -113,19 +117,20 @@ brls::Box* makeDialogHeader(brls::Dialog* dialog, const std::string& title,
     head->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
     head->setWidthPercentage(100.0f);
     head->setHeight(kDialogHeaderH);
+    head->setMarginBottom(kDialogHeaderGap);
     head->setFocusable(false);
 
     auto* label = new brls::Label();
     label->setText(title);
-    label->setFontSize(ui::font::title());
+    label->setFontSize(19.0f);
     label->setTextColor(pal.text);
     label->setSingleLine(true);
     head->addView(label);
 
     auto* close = new ToolButton("", ui::Icon::Close, 14.0f);
     close->setCompact(true);
-    close->setWidth(40.0f);
-    close->setHeight(40.0f);
+    close->setWidth(35.0f);
+    close->setHeight(35.0f);
     close->registerClickAction([dialog](brls::View*) {
         dialog->close();
         return true;
@@ -141,7 +146,7 @@ TrackDialogShell makeShell(const std::string& title, float preferred_width) {
     shell.container->setAxis(brls::Axis::COLUMN);
     shell.container->setWidthPercentage(100.0f);
     shell.container->setAlignItems(brls::AlignItems::STRETCH);
-    shell.container->setPadding(0.0f, kDialogPadX, 12.0f, kDialogPadX);
+    shell.container->setPadding(kDialogPadY, kDialogPadX, kDialogPadY, kDialogPadX);
 
     shell.scroller = new brls::ScrollingFrame();
     shell.scroller->setWidthPercentage(100.0f);
@@ -150,7 +155,7 @@ TrackDialogShell makeShell(const std::string& title, float preferred_width) {
     shell.list = new brls::Box();
     shell.list->setAxis(brls::Axis::COLUMN);
     shell.list->setWidthPercentage(100.0f);
-    shell.list->setPaddingBottom(4.0f);
+    shell.list->setPaddingBottom(0.0f);
 
     shell.dialog = new brls::Dialog(shell.container);
     shell.dialog->getAppletFrame()->setWidth(dialogWidth(preferred_width));
@@ -162,7 +167,7 @@ void finishShell(TrackDialogShell& shell) {
     float content_h = 0.0f;
     for (auto* child : shell.list->getChildren()) content_h += child->getHeight();
     // 内容区可滚动上限 = 视口 82% 减去固定标题栏与上下内边距。
-    const float list_h = std::min(content_h + 8.0f, dialogScrollMax());
+    const float list_h = std::min(content_h + 2.0f, dialogScrollMax());
     brls::Logger::info("选择弹窗: 内容高={:.0f} 滚动高={:.0f} 视口高={:.0f}",
                        content_h, list_h, logicalContentHeight());
     shell.scroller->setContentView(shell.list);
@@ -327,8 +332,7 @@ void TrackSelectionDialog::showSubtitleDialog(
     std::function<void()> on_load_external
 ) {
     const std::string title = i18n::tr("player.sub_track", "字幕") + " · " +
-                              std::to_string(sub_tracks.size()) + " " +
-                              i18n::tr("player.tracks_count", "条轨道");
+                              std::to_string(sub_tracks.size());
     TrackDialogShell shell = makeShell(title, kSubtitleDialogW);
 
     // v4 渐进式展示：没有任何字幕轨时不再显示「关闭字幕 / 整体提前延后」
@@ -455,8 +459,7 @@ void TrackSelectionDialog::showAudioDialog(
     std::function<void(int track_id)> on_select_track
 ) {
     const std::string title = i18n::tr("player.audio_track", "音轨") + " · " +
-                              std::to_string(audio_tracks.size()) + " " +
-                              i18n::tr("player.tracks_count", "条轨道");
+                              std::to_string(audio_tracks.size());
     TrackDialogShell shell = makeShell(title, kAudioDialogW);
 
     MediaCell* focus_cell = nullptr;
@@ -467,22 +470,38 @@ void TrackSelectionDialog::showAudioDialog(
                                      "当前文件只包含一条音频或不含音频"),
                             "", nullptr);
     } else {
+        auto titleFor = [](const TrackInfo& t) {
+            std::string s = t.title;
+            if (s.empty()) s = audioLangLabel(t.lang);
+            if (s.empty())
+                s = i18n::tr("player.audio_track_label", "音频轨道");
+            return s;
+        };
+        std::unordered_map<std::string, int> title_counts;
+        for (const auto& t : audio_tracks) ++title_counts[titleFor(t)];
+
         for (const auto& track : audio_tracks) {
-            std::string title_text = track.title;
-            if (title_text.empty()) title_text = audioLangLabel(track.lang);
-            if (title_text.empty()) {
-                title_text = i18n::tr("player.audio_track_label", "音频轨道") + " #" +
-                             std::to_string(track.id);
+            std::string title_text = titleFor(track);
+            if (title_counts[title_text] > 1) {
+                title_text += " #" + std::to_string(track.id);
             }
             std::string detail;
-            if (!track.codec.empty()) detail = upperCodec(track.codec);
-            if (!track.title.empty() && !track.lang.empty()) {
-                const std::string lang = audioLangLabel(track.lang);
-                if (!lang.empty()) {
-                    if (!detail.empty()) detail += " · ";
-                    detail += lang;
-                }
+            auto add_part = [&detail](const std::string& part) {
+                if (part.empty()) return;
+                if (!detail.empty()) detail += " · ";
+                detail += part;
+            };
+            if (!track.codec.empty()) add_part(upperCodec(track.codec));
+            if (track.channels == 1) add_part(i18n::tr("player.mono", "单声道"));
+            else if (track.channels == 2) add_part(i18n::tr("player.stereo", "立体声"));
+            else if (track.channels > 2)
+                add_part(std::to_string(track.channels) + " " + i18n::tr("player.channels", "声道"));
+            if (track.sample_rate > 0) {
+                const int khz = static_cast<int>(std::lround(track.sample_rate / 1000.0));
+                add_part(std::to_string(khz) + " kHz");
             }
+            const std::string lang = audioLangLabel(track.lang);
+            if (!lang.empty() && lang != title_text) add_part(lang);
             if (detail.empty()) detail = i18n::tr("player.audio_track_label", "音频轨道");
 
             const int tid = track.id;

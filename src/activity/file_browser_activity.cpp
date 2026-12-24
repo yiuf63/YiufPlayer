@@ -1184,7 +1184,11 @@ void FileBrowserActivity::renderSourcesContent() {
             // 媒体库文件夹那一行（第 150 轮）和插件管理页早就用
             // `AppPaths::shortenForDisplay()` 了，这里漏了 ——
             // 同一类问题第三次。
-            auto* cell = new MediaCell(ui::Icon::Drive, src.name,
+            ui::Icon src_icon = ui::Icon::Drive;
+            if (src.path == "/") src_icon = ui::Icon::List;
+            else if (src.name.find("(Videos)") != std::string::npos) src_icon = ui::Icon::Video;
+            else if (src.name.find("(Home)") != std::string::npos) src_icon = ui::Icon::Folder;
+            auto* cell = new MediaCell(src_icon, src.name,
                                        AppPaths::shortenForDisplay(src.path));
             cell->setChevron(true);
             std::string path_copy = src.path;
@@ -1398,6 +1402,10 @@ void FileBrowserActivity::renderSourcesContent() {
         }
     }
 
+    for (auto* child : list->getChildren()) {
+        if (auto* cell = dynamic_cast<MediaCell*>(child))
+            cell->setHorizontalInset(0.0f);   // 与首页/剧集统一 48dp 外缘
+    }
     scroller->setContentView(list);
     sources_container_->addView(scroller);
 
@@ -1553,7 +1561,7 @@ brls::Box* FileBrowserActivity::makeLibraryToolbar() {
     bar->addView(search);
     library_search_btn_ = search;
 
-    auto* view_btn = new ToolButton(LibraryViewOptions::get().summary(),
+    auto* view_btn = new ToolButton(LibraryViewOptions::get().shortSummary(),
                                     ui::Icon::Sliders, 14.0f);
     view_btn->setChevron(true);
     view_btn->registerClickAction([this](brls::View*) {
@@ -1568,7 +1576,7 @@ brls::Box* FileBrowserActivity::makeLibraryToolbar() {
 
 void FileBrowserActivity::refreshToolbar() {
     if (library_view_btn_) {
-        library_view_btn_->setText(LibraryViewOptions::get().summary());
+        library_view_btn_->setText(LibraryViewOptions::get().shortSummary());
     }
     if (library_search_btn_) {
         library_search_btn_->setText(library_query_.empty()
@@ -1616,7 +1624,7 @@ void FileBrowserActivity::promptSearch() {
             renderLibraryContent();
         },
         64,
-        i18n::tr("library.search_hint_pinyin", "片名 / 文件名 / 拼音或首字母"),
+        i18n::tr("library.search_hint_pinyin", "搜索片名或文件名"),
         [](const std::string& q) -> view::VirtualKeyboard::Status {
             view::VirtualKeyboard::Status st;
             if (q.empty()) return st;
@@ -1633,7 +1641,7 @@ void FileBrowserActivity::promptSearch() {
             }
             all = LibraryViewOptions::get().apply(std::move(all), q);
             if (all.empty()) {
-                st.count = i18n::tr("library.search_no_results", "未找到匹配媒体");
+                st.count = i18n::tr("library.search_no_results", "未找到匹配项，试试更短的关键词");
                 st.result_count = 0;
                 st.no_results = true;
                 return st;
@@ -2506,7 +2514,7 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         right->addView(search);
         library_search_btn_ = search;
 
-        auto* view_btn = new ToolButton(LibraryViewOptions::get().summary(),
+        auto* view_btn = new ToolButton(LibraryViewOptions::get().shortSummary(),
                                         ui::Icon::Sliders, 14.0f);
         view_btn->setCompact(true);
         view_btn->setFontSize(14.0f);
@@ -4517,6 +4525,7 @@ void FileBrowserActivity::renderRecentContent() {
             e.title,
             e.subtitle);
         cell->setIdentity(item.path);
+        cell->setHorizontalInset(0.0f);   // 与首页/文件统一 48dp 外缘
         if (item.is_video() || item.is_audio()) {
             cell->setThumbnail(sceneSpecFor(item));
             if (!ThumbnailCache::getInstance().has(item.path)) {

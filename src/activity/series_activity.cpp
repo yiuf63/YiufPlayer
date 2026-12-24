@@ -143,21 +143,11 @@ brls::View* SeriesActivity::createContentView() {
               has_still_(has_still), sg_(sg) {
             this->setAxis(brls::Axis::COLUMN);
             this->setWidthPercentage(100.0f);
-            // 无背景图时内容自适应（最小 128dp，顶 14 / 底 18）；
-            // 有背景图时保留 156dp 主视觉高度（顶 16 / 底 16）。
-            this->setMinHeight(has_still ? 156.0f : 128.0f);
-            this->setPadding(has_still ? 16.0f : 14.0f, 24.0f,
-                             has_still ? 16.0f : 18.0f, 24.0f);
+            // 统一保留 156dp 主视觉高度（顶 16 / 底 16）：剧照是异步生成的，
+            // 若按创建瞬间的 has_still 决定高度，缩略图到达后头部无法长出背景图。
+            this->setMinHeight(156.0f);
+            this->setPadding(16.0f, 24.0f, 16.0f, 24.0f);
             this->setFocusable(false);
-
-            const auto& pal = ui::palette();
-            const NVGcolor title_color = has_still_ ? ui::hex(0xFFFFFF) : pal.text;
-            const NVGcolor meta_color = has_still_
-                ? ui::hex(0xAAB8C7)
-                : ui::rgba(pal.textDim, 0.95f);
-            const NVGcolor overview_color = has_still_
-                ? ui::rgba(ui::hex(0xFFD2D2), 0.88f)
-                : ui::rgba(pal.text, 0.84f);
 
             const float content_w = std::max(320.0f,
                 (brls::Application::contentWidth > 0.0f
@@ -172,7 +162,7 @@ brls::View* SeriesActivity::createContentView() {
             title_lbl->setText(wrapped_title);
             title_lbl->setFontSize(title_size);
             title_lbl->setLineHeight(36.0f / title_size);
-            title_lbl->setTextColor(title_color);
+            title_lbl_ = title_lbl;
             title_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
             title_lbl->setVerticalAlign(brls::VerticalAlign::TOP);
             title_lbl->setSingleLine(false);
@@ -183,7 +173,7 @@ brls::View* SeriesActivity::createContentView() {
             meta_lbl->setText(meta_);
             meta_lbl->setFontSize(ui::font::detail());
             meta_lbl->setLineHeight(20.0f / std::max(1.0f, ui::font::detail()));
-            meta_lbl->setTextColor(meta_color);
+            meta_lbl_ = meta_lbl;
             meta_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
             meta_lbl->setSingleLine(true);
             meta_lbl->setMarginBottom(overview_.empty() ? 12.0f : 8.0f);
@@ -196,7 +186,7 @@ brls::View* SeriesActivity::createContentView() {
                 ov_lbl->setText(wrapped_overview);
                 ov_lbl->setFontSize(ui::font::detail());
                 ov_lbl->setLineHeight(21.0f / std::max(1.0f, ui::font::detail()));
-                ov_lbl->setTextColor(overview_color);
+                ov_lbl_ = ov_lbl;
                 ov_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
                 ov_lbl->setSingleLine(false);
                 ov_lbl->setMarginBottom(12.0f);
@@ -209,9 +199,22 @@ brls::View* SeriesActivity::createContentView() {
             actions_->setWidthPercentage(100.0f);
             actions_->setFocusable(false);
             this->addView(actions_);
+            applyStillColors(has_still_);
         }
 
         brls::Box* actions() const { return actions_; }
+
+        void applyStillColors(bool on_image) {
+            const auto& pal = ui::palette();
+            if (title_lbl_)
+                title_lbl_->setTextColor(on_image ? ui::hex(0xFFFFFF) : pal.text);
+            if (meta_lbl_)
+                meta_lbl_->setTextColor(on_image ? ui::hex(0xAAB8C7)
+                                                : ui::rgba(pal.textDim, 0.95f));
+            if (ov_lbl_)
+                ov_lbl_->setTextColor(on_image ? ui::rgba(ui::hex(0xFFD2D2), 0.88f)
+                                               : ui::rgba(pal.text, 0.84f));
+        }
 
         void draw(NVGcontext* vg, float x, float y, float width, float height,
                   brls::Style style, brls::FrameContext* ctx) override {
@@ -220,7 +223,18 @@ brls::View* SeriesActivity::createContentView() {
             const float ix = x + 4.0f, iy = y + 2.0f;
             const float iw = width - 8.0f, ih = height - 4.0f;
 
-            if (has_still_ && sg_ && !sg_->episodes.empty()) {
+            // 缩略图是后台异步生成的：每帧按磁盘实际文件决定是否画背景，
+            // 到达后自动切换并同步标题/元信息颜色。
+            bool has_img = false;
+            if (sg_ && !sg_->episodes.empty()) {
+                const ui::SceneSpec spec = sceneSpecFor(sg_->representativeItem());
+                has_img = ui::sceneImageFileExists(spec.thumb_path);
+            }
+            if (has_img != has_still_) {
+                has_still_ = has_img;
+                applyStillColors(has_img);
+            }
+            if (has_img && sg_ && !sg_->episodes.empty()) {
                 ui::SceneSpec spec = sceneSpecFor(sg_->representativeItem());
                 ui::drawScene(vg, ix, iy, iw, ih, r, r, r, r, spec);
                 NVGpaint side = nvgLinearGradient(vg, ix, iy, ix + iw * 0.78f, iy,
@@ -301,6 +315,9 @@ brls::View* SeriesActivity::createContentView() {
         bool has_still_;
         SeriesGroup* sg_;
         brls::Box* actions_ = nullptr;
+        brls::Label* title_lbl_ = nullptr;
+        brls::Label* meta_lbl_ = nullptr;
+        brls::Label* ov_lbl_ = nullptr;
     };
 
     const std::string title = series_.title.empty()
@@ -611,7 +628,7 @@ void SeriesActivity::refreshEpisodeList() {
                                      MediaScanner::formatDuration(rec.position);
 
         auto* cell = new MediaCell(ui::Icon::Video, row_title, detail);
-        cell->setLeadingField(ep_label);       // 固定 64dp 独立集号列
+        cell->setLeadingField(ep_label);       // 固定集号列
         cell->setThumbnail(sceneSpecFor(item));
         cell->setIdentity(item.path);
         cell->setHeight(76.0f);

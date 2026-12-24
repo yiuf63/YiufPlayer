@@ -193,6 +193,8 @@ void ViewSheet::syncChips() {
         if (c.btn) c.btn->setActive(c.is_active());
     }
     if (summary_) summary_->setText(LibraryViewOptions::get().summary());
+    if (reset_btn_)
+        reset_btn_->setEnabled(!LibraryViewOptions::get().isDefault());
 }
 
 brls::Box* ViewSheet::makeRow(
@@ -329,18 +331,20 @@ void ViewSheet::rebuild() {
             notifyChanged();
         }, 12.0f));
 
-    // ── 底部只保留「恢复默认」（左对齐），右上角关闭保留 ──
+    // ── 底部：恢复默认（已默认则禁用）+ 右侧「即时生效」说明 ──
     {
         auto* foot = new brls::Box();
         foot->setAxis(brls::Axis::ROW);
         foot->setAlignItems(brls::AlignItems::CENTER);
-        foot->setJustifyContent(brls::JustifyContent::FLEX_START);
+        foot->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
         foot->setWidthPercentage(100.0f);
-        foot->setMarginTop(6.0f);
+        foot->setMarginTop(10.0f);
 
         auto* reset = new ToolButton(i18n::tr("view_sheet.reset", "恢复默认"), ui::Icon::None, 13.0f);
         reset->setCompact(true);
         reset->setChipMode(true);
+        reset->setEnabled(!p->isDefault());
+        reset_btn_ = reset;
         reset->registerClickAction([this](brls::View*) {
             LibraryViewOptions::get().reset();
             syncChips();
@@ -348,6 +352,12 @@ void ViewSheet::rebuild() {
             return true;
         });
         foot->addView(reset);
+
+        auto* hint = makeLabel(i18n::tr("view_sheet.instant", "即时生效"),
+                               ui::font::caption(), pal.textMute);
+        hint->setHorizontalAlign(brls::HorizontalAlign::RIGHT);
+        hint->setWidthPercentage(50.0f);
+        foot->addView(hint);
         panel_->addView(foot);
     }
 }

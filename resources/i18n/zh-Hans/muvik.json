@@ -188,8 +188,8 @@
     "scanning_progress": "正在扫描媒体库…",
     "cancel_scan": "取消扫描",
     "scan_cancelled": "已取消扫描",
-    "search_hint_pinyin": "片名 / 文件名 / 拼音或首字母",
-    "search_no_results": "未找到匹配媒体",
+    "search_hint_pinyin": "搜索片名或文件名",
+    "search_no_results": "未找到匹配项，试试更短的关键词",
     "search_found": "找到 ",
     "search_items": " 项",
     "search_more": " 等"
@@ -373,7 +373,8 @@
     "card_size": "卡片大小",
     "card_normal": "标准",
     "card_large": "大图",
-    "direction": "方向"
+    "direction": "方向",
+    "instant": "即时生效"
   },
   "player": {
     "play": "播放",
@@ -495,11 +496,14 @@
     "sub_reset": "重置",
     "sub_advance_btn": "提前 0.5 秒",
     "sub_delay_btn": "延后 0.5 秒",
-    "osd_tip_more": "设置",
+    "osd_tip_more": "播放设置 · 音轨",
     "osd_tip_playlist": "播放列表",
     "osd_tip_speed": "倍速",
     "osd_tip_subtitle": "字幕",
-    "sub_seconds_unit": " 秒"
+    "sub_seconds_unit": " 秒",
+    "channels": "声道",
+    "mono": "单声道",
+    "stereo": "立体声"
   },
   "plugins": {
     "title": "插件管理",
@@ -797,6 +801,6 @@
     "done": "完成",
     "confirm_url": "确认地址",
     "url_invalid": "地址需以 http:// 或 https:// 开头",
-    "search_feedback_hint": "支持片名、文件名、拼音或首字母"
+    "search_feedback_hint": "支持拼音和首字母，例如 lxh"
   }
 }

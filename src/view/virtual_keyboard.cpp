@@ -160,7 +160,7 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
             // 搜索模式固定预留反馈行：空输入显示搜索提示，不收缩编辑条（避免跳动）。
             if (!st.has_input && st.count.empty() && st.title.empty()) {
                 st.title = i18n::tr("keyboard.search_feedback_hint",
-                                    "支持片名、文件名、拼音或首字母");
+                                    "支持拼音和首字母，例如 lxh");
             }
             dialog->setSearchStatus(st.count, st.title, st.no_results);
             if (st.result_count > 0) {
@@ -202,9 +202,11 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
         if (state->done || !alive->load() || brls::Application::isViewDead(dialog)) return;
         const int room = state->maxLength - cpCount(state->text);
         if (room <= 0 || raw.empty()) return;
-        std::string add = trimToCp(raw, room);
+        // 超过长度限制时拒绝整段插入（多字符快捷/粘贴不会只塞进半截）。
+        const int addCp = cpCount(raw);
+        if (addCp > room) return;
+        const std::string add = raw;
         if (add.empty()) return;
-        const int addCp = cpCount(add);
         const size_t off = byteOffsetForCp(state->text, state->cursor);
         state->text.insert(off, add);
         state->cursor = std::clamp(state->cursor + addCp, 0, cpCount(state->text));

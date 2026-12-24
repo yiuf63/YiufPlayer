@@ -67,6 +67,27 @@ void NotificationManager::notify(const std::string& text)
     notification->timeoutTimer.start();
 }
 
+std::string Notification::getText() const
+{
+    return this->label ? this->label->getFullText() : std::string();
+}
+
+std::vector<std::string> NotificationManager::drainAll()
+{
+    std::vector<std::string> texts;
+    std::vector<View*> views = this->getChildren();
+    for (auto* view : views)
+    {
+        auto* n = dynamic_cast<Notification*>(view);
+        if (!n) continue;
+        texts.push_back(n->getText());
+        n->timeoutTimer.stop();
+    }
+    for (auto* view : views)
+        this->removeView(view);
+    return texts;
+}
+
 NotificationManager::~NotificationManager()
 {
     std::vector<View*> views = this->getChildren();

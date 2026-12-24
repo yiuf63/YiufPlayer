@@ -1395,13 +1395,14 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
 
         NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
                         : nvgRGBA(8, 10, 14, (int)((p ? 214 : (hov ? 190 : 156)) * a));
+        // 悬停只提亮底色，不增加描边宽度/亮度，避免与手柄焦点混淆。
         NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
-                            : nvgRGBA(150, 216, 255, (int)((p ? 200 : (hov ? 150 : 40)) * a));
-        float stroke_w = f ? 2.5f : ((p || hov) ? 1.6f : 1.0f);
+                            : nvgRGBA(150, 216, 255, (int)((p ? 200 : 40) * a));
+        float stroke_w = f ? 2.5f : ((p) ? 1.6f : 1.0f);
 
         if (f) {
             ui::strokeCircle(vg, cx, cy, d * 0.5f + 3.0f,
-                             nvgRGBA(160, 223, 255, (int)(140 * a)), 2.5f);
+                             nvgRGBA(160, 223, 255, (int)(180 * a)), 3.0f);
         }
 
         ui::drawIconButton(vg, ic, cx, cy, d, iconSize, bg, white, border, stroke_w);
@@ -1542,7 +1543,7 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
 
     // 更多（低频设置：A-B / 睡眠 / 字幕样式 / 音轨 / 画面 / 锁定）
     place(ui::Icon::Sliders, TouchAction::More, 17.0f, OsdFocusItem::More,
-          i18n::tr("player.osd_tip_more", "设置"));
+          i18n::tr("player.osd_tip_more", "播放设置 · 音轨"));
     // 选集（播放列表抽屉）
     place(ui::Icon::Playlist, TouchAction::Playlist, 17.0f, OsdFocusItem::Playlist,
           i18n::tr("player.osd_tip_playlist", "播放列表"));
@@ -1567,8 +1568,8 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
                         : nvgRGBA(8, 10, 14, (int)((p ? 214 : (hov ? 190 : 156)) * a));
         NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
-                            : nvgRGBA(150, 216, 255, (int)((p ? 200 : (hov ? 150 : 90)) * a));
-        float stroke_w = f ? 2.5f : ((p || hov) ? 1.6f : 1.0f);
+                            : nvgRGBA(150, 216, 255, (int)((p ? 200 : 90) * a));
+        float stroke_w = f ? 2.5f : ((p) ? 1.6f : 1.0f);
 
         if (f) {
             ui::strokeRoundRect(vg, px - 3.0f, scy - pill_h * 0.5f - 3.0f,
@@ -1622,9 +1623,13 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         osd_focus_seen_ = osd_focus_;
         osd_focus_t0_ = now;
     }
+    // 提示/悬停期间暂停 OSD 自动隐藏计时。
+    if (hovered != OsdFocusItem::None || osd_hover_item_ != OsdFocusItem::None ||
+        osd_volume_target_)
+        last_user_action_time_ = now;
     OsdFocusItem tip_item = OsdFocusItem::None;
     if (osd_hover_item_ != OsdFocusItem::None &&
-        now - osd_hover_t0_ >= std::chrono::milliseconds(300)) {
+        now - osd_hover_t0_ >= std::chrono::milliseconds(350)) {
         tip_item = osd_hover_item_;
     } else if (!mouse_mode && osd_hover_item_ == OsdFocusItem::None &&
                now - osd_focus_t0_ >= std::chrono::milliseconds(200)) {
@@ -1635,16 +1640,16 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     if (tip_item != OsdFocusItem::None) {
         for (const auto& t : right_tips) {
             if (t.item != tip_item) continue;
-            const float tw = ui::textWidth(vg, 14.0f, t.text);
+            const float tw = ui::textWidth(vg, 13.0f, t.text);
             const float pw = tw + 20.0f;
             const float ph = 26.0f;
             const float px = std::clamp(t.cx - pw * 0.5f, x + m, x + width - m - pw);
-            const float py = scy - osd::SETTINGS_D * 0.5f - 10.0f - ph;
+            const float py = scy - osd::SETTINGS_D * 0.5f - 8.0f - ph;
             ui::fillRoundRect(vg, px, py, pw, ph, ph * 0.5f,
                               nvgRGBA(11, 14, 19, (int)(235 * a)));
             ui::strokeRoundRect(vg, px, py, pw, ph, ph * 0.5f,
                                 nvgRGBA(255, 255, 255, (int)(36 * a)), 1.0f);
-            ui::text(vg, px + pw * 0.5f, py + ph * 0.5f + 0.5f, 14.0f,
+            ui::text(vg, px + pw * 0.5f, py + ph * 0.5f + 0.5f, 13.0f,
                      nvgRGBA(255, 255, 255, (int)(245 * a)),
                      NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, t.text);
             break;
@@ -2955,6 +2960,13 @@ std::vector<TrackInfo> MPVPlayerView::getTracks(const std::string& type) {
                         } else if (key == "external-filename" && map->values[j].format == MPV_FORMAT_STRING) {
                             t.external = true;
                             t.external_filename = map->values[j].u.string;
+                        } else if (key == "demux-channel-count" && map->values[j].format == MPV_FORMAT_INT64) {
+                            t.channels = static_cast<int>(map->values[j].u.int64);
+                        } else if (key == "demux-samplerate") {
+                            if (map->values[j].format == MPV_FORMAT_INT64)
+                                t.sample_rate = static_cast<int>(map->values[j].u.int64);
+                            else if (map->values[j].format == MPV_FORMAT_DOUBLE)
+                                t.sample_rate = static_cast<int>(map->values[j].u.double_ + 0.5);
                         }
                     }
                     if (t.type == type) {

@@ -5,6 +5,7 @@
 #include <borealis/core/application.hpp>
 #include <borealis/core/logger.hpp>
 #include <borealis/core/theme.hpp>
+#include <borealis/core/notification_manager.hpp>
 #include <borealis/views/applet_frame.hpp>
 
 #include <algorithm>
@@ -350,11 +351,8 @@ class KeyboardKey : public Box
             {
                 fs = std::max(9.0f * uiScale_, fs * maxW / tw);
             }
-            if (strong_)
-            {
-                // 提交键 600 字重：无第二个字重文件时用 1 次整数膨胀模拟。
-                nvgFontDilate(vg, 1.0f);
-            }
+            // 主操作文字不再用 nvgFontDilate 模拟粗体（会像重复描字/糊成黑块）；
+            // 缺少真实 Semibold 字体时保持常规字重，仅以字号/颜色区分。
             nvgFontSize(vg, fs);
             nvgText(vg, x + width * 0.5f, y + height * 0.5f + 0.5f * uiScale_,
                     text_.c_str(), nullptr);
@@ -737,15 +735,17 @@ class KeyboardKey : public Box
         std::vector<KeySpec> row5;
         if (keyboardMode == 2)
         {
+            // 符号页每个符号只出现一次：第 1 行常用运算符，第 2 行括号/引号/标点，
+            // 第 3 行数字与 -_，第 4 行放剩余 ~ / \ | ? `（URL 页保留协议快捷）。
             rows = {
                 { {"!",1,KeyRole::Normal},{"@",1,KeyRole::Normal},{"#",1,KeyRole::Normal},
                   {"$",1,KeyRole::Normal},{"%",1,KeyRole::Normal},{"^",1,KeyRole::Normal},
                   {"&",1,KeyRole::Normal},{"*",1,KeyRole::Normal},{"(",1,KeyRole::Normal},
-                  {")",1,KeyRole::Normal},{"+",1,KeyRole::Normal},{"~",1,KeyRole::Normal} },
+                  {")",1,KeyRole::Normal},{"+",1,KeyRole::Normal},{"=",1,KeyRole::Normal} },
                 { {"[",1,KeyRole::Normal},{"]",1,KeyRole::Normal},{"{",1,KeyRole::Normal},
                   {"}",1,KeyRole::Normal},{"<",1,KeyRole::Normal},{">",1,KeyRole::Normal},
-                  {";",1,KeyRole::Normal},{"'",1,KeyRole::Normal},{"\"",1,KeyRole::Normal},
-                  {"|",1,KeyRole::Normal},{"?",1,KeyRole::Normal},{"/",1,KeyRole::Normal} },
+                  {";",1,KeyRole::Normal},{":",1,KeyRole::Normal},{"'",1,KeyRole::Normal},
+                  {"\"",1,KeyRole::Normal},{",",1,KeyRole::Normal},{".",1,KeyRole::Normal} },
                 { {"1",1,KeyRole::Normal},{"2",1,KeyRole::Normal},{"3",1,KeyRole::Normal},
                   {"4",1,KeyRole::Normal},{"5",1,KeyRole::Normal},{"6",1,KeyRole::Normal},
                   {"7",1,KeyRole::Normal},{"8",1,KeyRole::Normal},{"9",1,KeyRole::Normal},
@@ -756,11 +756,10 @@ class KeyboardKey : public Box
                           {"https://",3.0f,KeyRole::Function},{".com",1.8f,KeyRole::Function},
                           {".cn",1.7f,KeyRole::Function},{"退格",1.5f,KeyRole::Function}}
                     : std::vector<KeySpec>{
-                          {"_",1.5f,KeyRole::Function},{"-",1.0f,KeyRole::Normal},
-                          {".",1.0f,KeyRole::Normal},{"(",1.0f,KeyRole::Normal},
-                          {")",1.0f,KeyRole::Normal},{"[",1.0f,KeyRole::Normal},
-                          {"]",1.0f,KeyRole::Normal},{"'",1.0f,KeyRole::Normal},
-                          {"&",1.0f,KeyRole::Normal},{"退格",2.5f,KeyRole::Function}},
+                          {"~",1.5f,KeyRole::Normal},{"/",1.5f,KeyRole::Normal},
+                          {"\\",1.5f,KeyRole::Normal},{"|",1.5f,KeyRole::Normal},
+                          {"?",1.5f,KeyRole::Normal},{"`",1.5f,KeyRole::Normal},
+                          {"退格",3.0f,KeyRole::Function}},
             };
             row5 = { {"字母",1.5f,KeyRole::Function},{"空格",6.0f,KeyRole::Normal},
                      {"清空",1.5f,KeyRole::Clear} };
@@ -774,18 +773,22 @@ class KeyboardKey : public Box
                 return s;
             };
             std::vector<KeySpec> r1, r2, r3, r4;
-            for (const char* d : {"1","2","3","4","5","6","7","8","9","0","-","."})
+            const char* r1_last = url_kind ? "_" : ".";
+            for (const char* d : {"1","2","3","4","5","6","7","8","9","0","-"})
                 r1.push_back({d, 1.0f, KeyRole::Normal});
+            r1.push_back({r1_last, 1.0f, KeyRole::Normal});
             for (const char* l : {"q","w","e","r","t","y","u","i","o","p"})
                 r2.push_back({letter(l[0]), 1.0f, KeyRole::Normal});
-            r2.push_back({"/", 1.0f, KeyRole::Normal});
+            // URL 字母层：/ 与 . 靠近退格（第 4 行），远端重复位改放 : 与 :// 快捷。
             r2.push_back({":", 1.0f, KeyRole::Normal});
+            r2.push_back({url_kind ? "://" : "/", 1.0f, KeyRole::Normal});
             for (const char* l : {"a","s","d","f","g","h","j","k","l"})
                 r3.push_back({letter(l[0]), 1.0f, KeyRole::Normal});
             r3.push_back({"@", 1.0f, KeyRole::Normal});
             r3.push_back({"?", 1.0f, KeyRole::Normal});
             r3.push_back({"&", 1.0f, KeyRole::Normal});
-            r4.push_back({caps ? "小写" : "Shift", 1.5f, KeyRole::Function});
+            // 大小写切换统一为「大写 / 小写」，不再与 Shift 混用。
+            r4.push_back({caps ? "小写" : "大写", 1.5f, KeyRole::Function});
             for (const char* l : {"z","x","c","v","b","n","m"})
                 r4.push_back({letter(l[0]), 1.0f, KeyRole::Normal});
             r4.push_back({url_kind ? "." : ",", 1.0f, KeyRole::Normal});
@@ -797,7 +800,7 @@ class KeyboardKey : public Box
         }
 
         auto actionFor = [this](const std::string& s) -> std::function<void()> {
-            if (s == "Shift") {
+            if (s == "大写" || s == "Shift") {
                 return [this]() { this->keyboardMode = 1; this->buildKeyboard(); };
             } else if (s == "小写" || s == "字母") {
                 return [this]() { this->keyboardMode = 0; this->buildKeyboard(); };
@@ -1078,6 +1081,14 @@ class KeyboardKey : public Box
 
     void EditTextDialog::hideUnderlyingFooter()
     {
+        // 打开键盘前已经显示的 Toast（例如扫描完成）也要转入延后队列，
+        // 避免它在编辑条/键盘上方抢注意力；键盘关闭 300ms 后才重新显示。
+        if (Application::notificationManager)
+        {
+            auto texts = Application::notificationManager->drainAll();
+            for (const auto& t : texts)
+                Application::notify(t);
+        }
         hiddenFooter_ = nullptr;
         Activity* top = Application::getTopActivity();
         if (!top) return;
@@ -1196,6 +1207,8 @@ class KeyboardKey : public Box
         submit_enabled_ = enabled;
         if (submit_key_)
             static_cast<KeyboardKey*>(submit_key_)->setKeyEnabled(enabled);
+        // 提交禁用时同步弱化底部「查看结果/确认地址」提示。
+        this->setActionAvailable(BUTTON_START, enabled);
     }
 
     void EditTextDialog::setInputKind(KeyboardInputKind kind)

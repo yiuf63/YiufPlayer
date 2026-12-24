@@ -882,3 +882,22 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 - `Hint`/`Hints` 紧凑提示：图标 22 / 文字 16 / 间距 20。
 - `Application`：文本输入期间 `notify` 入队、关闭 300ms 后合并显示，
   避免「媒体库扫描完成」等通知与编辑条抢注意力。
+
+## 35. 软键盘排印与场景细化 + Toast 延后队列 + 光标居中
+
+**文件**：`library/lib/views/edit_text_dialog.cpp`、
+`library/include/borealis/views/edit_text_dialog.hpp`、
+`library/lib/extern/nanovg/nanovg.c`、
+`library/include/borealis/core/notification_manager.hpp`、
+`library/lib/core/notification_manager.cpp`、`library/lib/core/application.cpp`
+
+**修改**：
+- `KeyboardKey` 去掉主操作键的 `nvgFontDilate` 膨胀模拟（避免“查看结果/确认地址”糊成
+  黑块/重影），保持真实常规字重 + 字号/颜色层级；
+- 输入光标改为按字体 ascent/descent 并以文字垂直中线居中，与首字符留 2dp 间距；
+- 符号页重排为每个符号只出现一次的四行（运算符 / 括号引号标点 / 数字 -_ / 剩余 ~ / \ | ? `）；
+  大小写切换统一为「大写 / 小写」；URL 字母层把 `/ .` 靠近退格、远端改放 `:` 与 `://`；
+  插入超过长度限制时拒绝整段（多字符快捷/粘贴不会截半）；
+- 提交禁用时同步 `setActionAvailable(BUTTON_START, false)`，底栏对应提示随禁用态弱化；
+- `NotificationManager::drainAll()` + `Notification::getText()`：打开键盘时把已经显示的
+  无关 Toast 取走并转入 `Application` 的输入期队列（与后续通知去重），关闭 300ms 后统一显示。

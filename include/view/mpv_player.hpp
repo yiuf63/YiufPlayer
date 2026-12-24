@@ -32,6 +32,8 @@ struct TrackInfo {
     std::string lang;
     std::string codec;  // 如 subrip / ass / hdmv_pgs_subtitle，用于区分图形字幕
     std::string external_filename; // 外挂字幕的真实文件名（用于可读轨道名）
+    int channels = 0;       // 音频声道数（2=立体声；0 表示未知）
+    int sample_rate = 0;    // 音频采样率 Hz（0 表示未知）
     bool selected = false;
     bool external = false; // true = 外挂字幕文件，false = 内嵌于容器
 

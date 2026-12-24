@@ -62,9 +62,14 @@ struct LibraryViewOptions {
     void load();
     void save() const;
     void reset();
+    bool isDefault() const {
+        return group == LibraryGroup::Folder && content == LibraryContent::All &&
+               sort == LibrarySort::Name && !descending && filter == LibraryFilter::All;
+    }
 
-    // 工具行入口上那句摘要，如「按文件夹 · 名称」
+    // 菜单内的完整摘要（含默认的「不限」）；工具行空间有限用 shortSummary()。
     std::string summary() const;
+    std::string shortSummary() const;
 
     // 是否需要「最近添加」这一段：只在按文件夹结构、无搜索、无筛选时出现。
     // 平铺视图里再插一段「最近添加」就是同一批条目出现两次。
