@@ -9,6 +9,14 @@
 
 namespace brls
 {
+// 输入场景：搜索（媒体库）与 URL（WebDAV 地址）使用不同的符号行与反馈语义。
+enum class KeyboardInputKind
+{
+    Generic = 0,
+    Search  = 1,
+    Url     = 2,
+};
+
 class EditTextDialog : public Box
 {
   public:
@@ -34,6 +42,11 @@ class EditTextDialog : public Box
     void setSubmitLabel(const std::string& label);
     // Muvik 补丁：无匹配时禁用提交（保留继续编辑能力）。
     void setSubmitEnabled(bool enabled);
+    // Muvik 补丁：场景化键盘布局（搜索符号行不出现域名快捷键，URL 保留协议键）。
+    void setInputKind(KeyboardInputKind kind);
+    KeyboardInputKind getInputKind() const { return inputKind_; }
+    // Muvik 补丁：空输入时禁用「清空」键，并跳过不可用按钮的焦点导航。
+    void setClearEnabled(bool enabled);
     void setCursor(int cursor);
     // Muvik 补丁：提交 / 取消统一入口（手柄 START/B、键盘 Enter/Esc、
     // 软键盘「完成」按钮都走这里），保证文本输入态及时释放。
@@ -59,6 +72,7 @@ class EditTextDialog : public Box
     Event<>* getSubmitEvent();
     Event<std::string>* getClipboardEvent();
     Event<std::string>* getInsertTextEvent();
+    Event<std::string>* getReplaceTextEvent();
     Event<>* getClearEvent();
     Event<int>* getCursorMoveEvent();
     void updateUI();
@@ -67,7 +81,7 @@ class EditTextDialog : public Box
     std::string hint;
     Event<Point> layoutEvent;
     Event<> backspaceEvent, cancelEvent, summitEvent, clearEvent;
-    Event<std::string> clipboardEvent, insertTextEvent;
+    Event<std::string> clipboardEvent, insertTextEvent, replaceTextEvent;
     Event<int> cursorMoveEvent;
     int keyboardMode = 0;
     bool debugKeyFocus = false;
@@ -84,7 +98,14 @@ class EditTextDialog : public Box
     bool closing = false;
     std::string submit_label_ = "\xE5\xAE\x8C\xE6\x88\x90"; // 完成
     Box* submit_key_ = nullptr;
+    Box* clear_key_ = nullptr;
     bool submit_enabled_ = true;
+    bool clear_enabled_ = false;
+    KeyboardInputKind inputKind_ = KeyboardInputKind::Generic;
+    View* hiddenFooter_ = nullptr;
+    Visibility hiddenFooterPrev_ = Visibility::VISIBLE;
+    void restoreFooter();
+    void hideUnderlyingFooter();
 
     // 三层浮层动效：键盘外壳 160ms 上移 16px + 淡入；编辑条 180ms；
     // MUVIK_REDUCED_MOTION=1 时两者均 0ms。

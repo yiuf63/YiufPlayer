@@ -615,6 +615,7 @@ void SeriesActivity::refreshEpisodeList() {
         cell->setThumbnail(sceneSpecFor(item));
         cell->setIdentity(item.path);
         cell->setHeight(76.0f);
+        cell->setProgressBottomInset(9.0f);
         cell->setHorizontalInset(0.0f);        // 与头部/分组标题同一条 48dp 边线
         cell->setBadge(status);                // 右侧唯一播放状态
         if (resumable) {

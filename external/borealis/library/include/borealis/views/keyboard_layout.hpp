@@ -3,9 +3,11 @@
 // 以评审给出的 **物理像素** 目标为准（截图分辨率 1280×800 / 1920×1080 /
 // 900×600），调用方按 windowScale 换算为逻辑坐标：
 //   · 三层结构：背景页面（压暗）+ 悬浮输入编辑条 + 悬浮底部键盘外壳；
-//   · 1280×800：编辑条 960×128~136、键盘外壳 1232×332、左右 24/底部 16；
-//   · 1920×1080：外壳最大宽 1440、键高 52–56、字号 20、外壳约 366；
-//   · 900×600：外壳左右 12、键高 44、字号 15、行距 4、编辑条 ≤112 高。
+//   · 编辑条垂直锚定在键盘外壳上方 24px（900 级 12px），不再固定贴顶；
+//   · 1280×800：编辑条 960×154、键盘外壳 1232×332、左右 24/底部 16；
+//   · 1920×1080：外壳最大宽 1440、键高 54、字号 23/19、外壳 366；
+//   · 900×600：外壳左右 12、键高 44、字号 16/14、行距 4、编辑条 110 高；
+//   · 末行 1.5｜6｜1.5｜3 列四键铺满 12 列，主按钮与网格右缘对齐。
 // 12 列主网格：col = (innerW - 11*gap) / 12；跨 u 列键宽 = u*col + (u-1)*gap。
 #pragma once
 
@@ -45,16 +47,16 @@ struct Metrics {
     float header_h = 40.0f;
     float close_size = 36.0f;
     float title_font = 20.0f;
-    float input_h = 52.0f;
-    float input_font = 22.0f;
+    float input_h = 54.0f;
+    float input_font = 24.0f;
     float input_pad_x = 16.0f;
-    float count_w = 56.0f;
+    float count_w = 64.0f;
     float count_font = 14.0f;
-    float status_h = 18.0f;
-    float status_font = 15.0f;
+    float status_h = 24.0f;
+    float status_font = 17.0f;
     float cursor_w = 2.0f;
     float gap_header_input = 2.0f;
-    float gap_input_status = 4.0f;
+    float gap_input_status = 10.0f;
 
     // 键盘外壳（物理像素）
     float shell_w = 1232.0f;
@@ -72,12 +74,13 @@ struct Metrics {
     float key_gap = 8.0f;
     float row_gap = 6.0f;
     float key_radius = 9.0f;
-    float key_font = 18.0f;
-    float func_font = 16.0f;
+    float key_font = 20.0f;
+    float func_font = 17.0f;
+    float primary_font = 19.0f;
     float hints_gap = 12.0f;
     float hints_h = 28.0f;
-    float hint_font = 14.0f;
-    float hint_icon = 20.0f;
+    float hint_font = 16.0f;
+    float hint_icon = 22.0f;
     float hint_gap = 20.0f;
     float slide_ms = kShellSlideMs;
     float editor_slide_ms = kEditorSlideMs;
@@ -107,17 +110,17 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.editor_x = 16.0f;
             m.editor_y = 16.0f;
             m.editor_pad_x = 12.0f;
-            m.editor_pad_top = 8.0f;
-            m.editor_pad_bottom = 8.0f;
+            m.editor_pad_top = 6.0f;
+            m.editor_pad_bottom = 6.0f;
             m.header_h = 32.0f;
             m.close_size = 30.0f;
             m.title_font = 16.0f;
             m.input_h = 42.0f;
-            m.input_font = 18.0f;
+            m.input_font = 20.0f;
             m.input_pad_x = 12.0f;
-            m.count_w = 44.0f;
+            m.count_w = 60.0f;
             m.count_font = 12.0f;
-            m.status_h = 18.0f;
+            m.status_h = 20.0f;
             m.status_font = 14.0f;
             m.gap_header_input = 2.0f;
             m.gap_input_status = 2.0f;
@@ -135,13 +138,14 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.key_gap = 4.0f;
             m.row_gap = 4.0f;
             m.key_radius = 8.0f;
-            m.key_font = 15.0f;
-            m.func_font = 15.0f;
+            m.key_font = 16.0f;
+            m.func_font = 14.0f;
+            m.primary_font = 15.0f;
             m.hints_gap = 8.0f;
             m.hints_h = 28.0f;
-            m.hint_font = 14.0f;
-            m.hint_icon = 20.0f;
-            m.hint_gap = 20.0f;
+            m.hint_font = 16.0f;
+            m.hint_icon = 22.0f;
+            m.hint_gap = 16.0f;
             break;
 
         case Density::Large:
@@ -150,17 +154,18 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.editor_y = 32.0f;
             m.editor_pad_x = 16.0f;
             m.editor_pad_top = 10.0f;
-            m.editor_pad_bottom = 10.0f;
+            m.editor_pad_bottom = 14.0f;
             m.header_h = 40.0f;
             m.close_size = 36.0f;
             m.title_font = 20.0f;
-            m.input_h = 52.0f;
-            m.input_font = 22.0f;
+            m.input_h = 54.0f;
+            m.input_font = 24.0f;
             m.input_pad_x = 16.0f;
-            m.count_w = 56.0f;
+            m.count_w = 72.0f;
             m.count_font = 14.0f;
-            m.status_h = 18.0f;
-            m.status_font = 15.0f;
+            m.status_h = 24.0f;
+            m.status_font = 17.0f;
+            m.gap_input_status = 10.0f;
             m.editor_h = m.editor_pad_top + m.header_h + m.gap_header_input
                          + m.input_h
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
@@ -175,8 +180,9 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.key_gap = 8.0f;
             m.row_gap = 7.0f;
             m.key_radius = 9.0f;
-            m.key_font = 20.0f;
-            m.func_font = 18.0f;
+            m.key_font = 23.0f;
+            m.func_font = 19.0f;
+            m.primary_font = 21.0f;
             m.hints_gap = 12.0f;
             m.hints_h = 28.0f;
             break;
@@ -188,17 +194,18 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.editor_y = 32.0f;
             m.editor_pad_x = 16.0f;
             m.editor_pad_top = 10.0f;
-            m.editor_pad_bottom = 10.0f;
+            m.editor_pad_bottom = 14.0f;
             m.header_h = 40.0f;
             m.close_size = 36.0f;
             m.title_font = 20.0f;
-            m.input_h = 52.0f;
-            m.input_font = 22.0f;
+            m.input_h = 54.0f;
+            m.input_font = 24.0f;
             m.input_pad_x = 16.0f;
-            m.count_w = 56.0f;
+            m.count_w = 64.0f;
             m.count_font = 14.0f;
-            m.status_h = 18.0f;
-            m.status_font = 15.0f;
+            m.status_h = 24.0f;
+            m.status_font = 17.0f;
+            m.gap_input_status = 10.0f;
             m.editor_h = m.editor_pad_top + m.header_h + m.gap_header_input
                          + m.input_h
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
@@ -213,8 +220,9 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.key_gap = 8.0f;
             m.row_gap = 6.0f;
             m.key_radius = 9.0f;
-            m.key_font = 18.0f;
-            m.func_font = 16.0f;
+            m.key_font = 20.0f;
+            m.func_font = 17.0f;
+            m.primary_font = 19.0f;
             m.hints_gap = 12.0f;
             m.hints_h = 28.0f;
             break;
@@ -224,6 +232,11 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
     m.keyboard_h = 5.0f * m.key_h + 4.0f * m.row_gap;
     m.shell_h = m.pad_top + m.keyboard_h + m.hints_gap + m.hints_h + m.pad_bottom;
     m.shell_y = m.phys_h - m.shell_bottom - m.shell_h;
+
+    // 编辑条垂直锚定在键盘外壳上方 24px（900 级 12px），
+    // 不再固定在屏幕顶部，避免视线跨越半屏。
+    const float editor_gap = (m.density == Density::Compact) ? 12.0f : 24.0f;
+    m.editor_y = std::max(8.0f, m.shell_y - m.editor_h - editor_gap);
 
     m.slide_ms = reducedMotion ? 0.0f : kShellSlideMs;
     m.editor_slide_ms = reducedMotion ? 0.0f : kEditorSlideMs;
@@ -249,9 +262,9 @@ inline float spanWidth(const Metrics& m, float units)
 
 inline float primaryWidth(const Metrics& m)
 {
-    if (m.density == Density::Compact)
-        return spanWidth(m, 2.0f);
-    return kPrimaryWidth;
+    // 末行 1.5｜6｜1.5｜3 列：主按钮占 3 列，与 12 列网格右缘严格对齐。
+    // 旧的固定 224px 会在清空与提交之间留出两个键宽的空洞，且右缘缩进 8px。
+    return spanWidth(m, 3.0f);
 }
 
 inline float shellTop(const Metrics& m)

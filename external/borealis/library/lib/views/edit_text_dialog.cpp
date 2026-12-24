@@ -5,6 +5,7 @@
 #include <borealis/core/application.hpp>
 #include <borealis/core/logger.hpp>
 #include <borealis/core/theme.hpp>
+#include <borealis/views/applet_frame.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -158,10 +159,14 @@ class KeyboardKey : public Box
     {
         enabled_ = enabled;
         this->setActionAvailable(BUTTON_A, enabled);
+        // 不可用按钮（空输入时的清空 / 无结果时的提交）不进入焦点导航。
+        this->setFocusable(enabled);
     }
 
     bool isKeyEnabled() const { return enabled_; }
     void setKeyRadius(float radius) { radius_ = radius; }
+    void setKeyFontSize(float fontSize) { font_size_ = fontSize; }
+    void setKeyStrong(bool strong) { strong_ = strong; }
     void setPressed(bool pressed)
     {
         pressed_ = pressed;
@@ -203,10 +208,22 @@ class KeyboardKey : public Box
         }
         else if (focused)
         {
-            fill = themeColorOr("muvik/keyboard/focus_fill", nvgRGB(60, 142, 187));
-            border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(139, 216, 255));
-            fg = themeColorOr("muvik/keyboard/focus_text", nvgRGB(255, 255, 255));
-            ringW = 2.0f * uiScale_;
+            if (role_ == KeyRole::Primary)
+            {
+                // 主动作保持蓝色主按钮样式，获得焦点时加 2px 白色内环，
+                // 与普通字符键的蓝色焦点明显区分。
+                fill = themeColorOr("muvik/keyboard/primary_fill", nvgRGB(103, 188, 235));
+                border = nvgRGB(255, 255, 255);
+                fg = themeColorOr("muvik/keyboard/primary_text", nvgRGB(8, 32, 45));
+                ringW = 2.0f * uiScale_;
+            }
+            else
+            {
+                fill = themeColorOr("muvik/keyboard/focus_fill", nvgRGB(39, 127, 168));
+                border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(145, 223, 255));
+                fg = themeColorOr("muvik/keyboard/focus_text", nvgRGB(255, 255, 255));
+                ringW = 2.0f * uiScale_;
+            }
         }
         else
         {
@@ -239,6 +256,7 @@ class KeyboardKey : public Box
                 border = themeColorOr("muvik/keyboard/hover_border", nvgRGB(127, 169, 194));
                 hasBorder = true;
                 borderW = 1.5f * uiScale_;
+                fill = mixColor(fill, 1.08f);
             }
             if (pressed)
                 fill = mixColor(fill, 0.90f);
@@ -314,6 +332,35 @@ class KeyboardKey : public Box
 
         Box::draw(vg, x, y, width, height, style, ctx);
 
+        // 键帽文字：由键自身按实际字形边界水平/垂直居中绘制，
+        // 不再依赖 Yoga 子 Label（后者没有约束宽高时会贴在键帽左上角）。
+        if (!text_.empty())
+        {
+            nvgFontFaceId(vg, Application::getDefaultFont());
+            nvgTextLetterSpacing(vg, 0.0f);
+            nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+            nvgFillColor(vg, fg);
+            float fs = font_size_;
+            float b[4] = {0, 0, 0, 0};
+            nvgFontSize(vg, fs);
+            nvgTextBounds(vg, 0, 0, text_.c_str(), nullptr, b);
+            const float maxW = width - 12.0f * uiScale_;
+            const float tw = b[2] - b[0];
+            if (tw > maxW && maxW > 1.0f && tw > 0.0f)
+            {
+                fs = std::max(9.0f * uiScale_, fs * maxW / tw);
+            }
+            if (strong_)
+            {
+                // 提交键 600 字重：无第二个字重文件时用 1 次整数膨胀模拟。
+                nvgFontDilate(vg, 1.0f);
+            }
+            nvgFontSize(vg, fs);
+            nvgText(vg, x + width * 0.5f, y + height * 0.5f + 0.5f * uiScale_,
+                    text_.c_str(), nullptr);
+            nvgFontDilate(vg, 0.0f);
+        }
+
         if (pressed)
             nvgRestore(vg);
     }
@@ -329,6 +376,8 @@ class KeyboardKey : public Box
     std::chrono::steady_clock::time_point pressUntil_{};
     float uiScale_ = 1.0f;
     float radius_ = 9.0f;
+    float font_size_ = 16.0f;
+    bool strong_ = false;
     float lastFocusX_ = -1.0f;
     float lastFocusY_ = -1.0f;
     float lastFocusW_ = -1.0f;
@@ -426,8 +475,8 @@ class KeyboardKey : public Box
                     id="brls/dialog/status_count"
                     width="auto"
                     horizontalAlign="left"
-                    fontSize="15"
-                    marginRight="8"
+                    fontSize="17"
+                    marginRight="12"
                     singleLine="true"
                     textColor="@theme/muvik/keyboard/status_success"/>
 
@@ -631,6 +680,7 @@ class KeyboardKey : public Box
     EditTextDialog::~EditTextDialog()
     {
         this->releaseTextInput();
+        this->restoreFooter();
     }
 
     void EditTextDialog::releaseTextInput()
@@ -673,8 +723,8 @@ class KeyboardKey : public Box
         const float radius = m.key_radius * ui;
         const float keyFont = m.key_font * ui;
         const float funcFont = m.func_font * ui;
-        const float innerW = keyboard_layout::keyboardInnerWidth(m) * ui;
         const float primaryW = keyboard_layout::primaryWidth(m) * ui;
+        const bool url_kind = (inputKind_ == KeyboardInputKind::Url);
 
         struct KeySpec
         {
@@ -700,11 +750,19 @@ class KeyboardKey : public Box
                   {"4",1,KeyRole::Normal},{"5",1,KeyRole::Normal},{"6",1,KeyRole::Normal},
                   {"7",1,KeyRole::Normal},{"8",1,KeyRole::Normal},{"9",1,KeyRole::Normal},
                   {"0",1,KeyRole::Normal},{"-",1,KeyRole::Normal},{"_",1,KeyRole::Normal} },
-                { {"\\",1.2f,KeyRole::Function},{"http://",2.8f,KeyRole::Function},
-                  {"https://",3.0f,KeyRole::Function},{".com",1.8f,KeyRole::Function},
-                  {".cn",1.7f,KeyRole::Function},{"退格",1.5f,KeyRole::Function} },
+                url_kind
+                    ? std::vector<KeySpec>{
+                          {"\\",1.2f,KeyRole::Function},{"http://",2.8f,KeyRole::Function},
+                          {"https://",3.0f,KeyRole::Function},{".com",1.8f,KeyRole::Function},
+                          {".cn",1.7f,KeyRole::Function},{"退格",1.5f,KeyRole::Function}}
+                    : std::vector<KeySpec>{
+                          {"_",1.5f,KeyRole::Function},{"-",1.0f,KeyRole::Normal},
+                          {".",1.0f,KeyRole::Normal},{"(",1.0f,KeyRole::Normal},
+                          {")",1.0f,KeyRole::Normal},{"[",1.0f,KeyRole::Normal},
+                          {"]",1.0f,KeyRole::Normal},{"'",1.0f,KeyRole::Normal},
+                          {"&",1.0f,KeyRole::Normal},{"退格",2.5f,KeyRole::Function}},
             };
-            row5 = { {"字母",1.5f,KeyRole::Function},{"空格",5.0f,KeyRole::Normal},
+            row5 = { {"字母",1.5f,KeyRole::Function},{"空格",6.0f,KeyRole::Normal},
                      {"清空",1.5f,KeyRole::Clear} };
         }
         else
@@ -730,11 +788,11 @@ class KeyboardKey : public Box
             r4.push_back({caps ? "小写" : "Shift", 1.5f, KeyRole::Function});
             for (const char* l : {"z","x","c","v","b","n","m"})
                 r4.push_back({letter(l[0]), 1.0f, KeyRole::Normal});
-            r4.push_back({",", 1.0f, KeyRole::Normal});
-            r4.push_back({"=", 1.0f, KeyRole::Normal});
+            r4.push_back({url_kind ? "." : ",", 1.0f, KeyRole::Normal});
+            r4.push_back({url_kind ? "/" : "=", 1.0f, KeyRole::Normal});
             r4.push_back({"退格", 1.5f, KeyRole::Function});
             rows = { r1, r2, r3, r4 };
-            row5 = { {"符号",1.5f,KeyRole::Function},{"空格",5.0f,KeyRole::Normal},
+            row5 = { {"符号",1.5f,KeyRole::Function},{"空格",6.0f,KeyRole::Normal},
                      {"清空",1.5f,KeyRole::Clear} };
         }
 
@@ -755,7 +813,21 @@ class KeyboardKey : public Box
                 return [this]() { this->requestSubmit(); };
             } else if (s == "http://" || s == "https://" || s == ".com" || s == ".cn") {
                 std::string v = s;
-                return [this, v]() { this->insertTextEvent.fire(v); };
+                return [this, v]() {
+                    // URL 模式：已有 http(s):// 前缀时替换而不是重复插入。
+                    if (v == "http://" || v == "https://")
+                    {
+                        std::string cur = this->getText();
+                        const size_t pos = cur.find("://");
+                        if (pos != std::string::npos)
+                        {
+                            cur = v + cur.substr(pos + 3);
+                            this->replaceTextEvent.fire(cur);
+                            return;
+                        }
+                    }
+                    this->insertTextEvent.fire(v);
+                };
             } else {
                 std::string v = s;
                 return [this, v]() { this->insertTextEvent.fire(v); };
@@ -764,21 +836,31 @@ class KeyboardKey : public Box
 
         auto makeKey = [&](const std::string& shown, const std::string& raw, float width,
                            KeyRole role, std::function<void()> cb) -> KeyboardKey* {
+            (void)raw;
             auto* key = new KeyboardKey(shown, role, debugKeyFocus, ui);
             key->setWidth(width);
             key->setHeight(keyH);
             key->setKeyRadius(radius);
             key->setKeyEnabled(true);
 
-            auto* lbl = new Label();
-            lbl->setText(shown);
-            lbl->setFontSize((role == KeyRole::Function || role == KeyRole::Clear) ? funcFont : keyFont);
-            lbl->setTextColor(themeColorOr("muvik/keyboard/key_text", nvgRGB(232, 237, 242)));
-            lbl->setHorizontalAlign(HorizontalAlign::CENTER);
-            lbl->setVerticalAlign(VerticalAlign::CENTER);
-            lbl->setSingleLine(true);
-            key->setKeyLabel(lbl);
-            key->addView(lbl);
+            float kf = keyFont;
+            bool strong = false;
+            if (role == KeyRole::Primary)
+            {
+                kf = m.primary_font * ui;
+                strong = true;
+            }
+            else if (role == KeyRole::Function || role == KeyRole::Clear)
+            {
+                kf = funcFont;
+            }
+            else if (shown.size() == 1 &&
+                     !std::isalnum(static_cast<unsigned char>(shown[0])))
+            {
+                kf = keyFont * 0.96f; // 符号 22 / 字母数字 23（1920 基准）
+            }
+            key->setKeyFontSize(kf);
+            key->setKeyStrong(strong);
 
             key->registerAction("hints/type"_i18n, BUTTON_A, [key, cb](View*) {
                 if (key->isKeyEnabled()) {
@@ -828,10 +910,8 @@ class KeyboardKey : public Box
             if (rowIndex + 1 < 5)
                 rowBox->setMarginBottom(rowGap);
 
-            float usedUnits = 0.0f;
             for (size_t i = 0; i < specs.size(); i++) {
                 const KeySpec& spec = specs[i];
-                usedUnits += spec.units;
                 float w = keyboard_layout::spanWidth(m, spec.units) * ui;
                 const bool primary = (spec.text == "完成");
                 const std::string shown = primary ? submit_label_ : spec.text;
@@ -841,29 +921,21 @@ class KeyboardKey : public Box
                     submit_key_ = k;
                     k->setKeyEnabled(submit_enabled_);
                 }
+                if (spec.role == KeyRole::Clear) {
+                    clear_key_ = k;
+                    k->setKeyEnabled(clear_enabled_);
+                }
                 if (i + 1 < specs.size())
                     k->setMarginRight(gap);
                 rowBox->addView(k);
             }
 
-            // 第 5 行：符号 1.5u / 空格 5u / 清空 1.5u 左对齐，主动作固定
-            // 220–240 物理像素右对齐；剩余宽度作为分组间隔（不拉大主按钮）。
+            // 第 5 行：符号/字母 1.5u｜空格 6u｜清空 1.5u｜提交 3u，
+            // 四键与上方 12 列网格共用左右边界，无空洞、无右缘缩进。
             if (rowIndex == 4) {
-                float used = 0.0f;
-                for (const auto& spec : specs)
-                    used += keyboard_layout::spanWidth(m, spec.units) * ui;
-                float spacer = (specs.size() >= 2)
-                    ? innerW - used - primaryW - 4.0f * gap
-                    : 0.0f;
-                if (spacer < gap) spacer = gap;
-                auto* spacerBox = new Box();
-                spacerBox->setWidth(spacer);
-                spacerBox->setHeight(1.0f);
-                spacerBox->setFocusable(false);
-                spacerBox->setMarginRight(gap);
-                rowBox->addView(spacerBox);
                 auto* primaryKey = makeKey(submit_label_, "完成", primaryW,
                                            KeyRole::Primary, actionFor("完成"));
+                primaryKey->setMarginLeft(gap);
                 submit_key_ = primaryKey;
                 primaryKey->setKeyEnabled(submit_enabled_);
                 rowBox->addView(primaryKey);
@@ -933,14 +1005,16 @@ class KeyboardKey : public Box
         }
         if (status_count) {
             status_count->setFontSize(metrics_.status_font * s);
-            status_count->setMarginRight(8.0f * s);
+            status_count->setMarginRight(12.0f * s);
             status_count->setTextColor(themeColorOr(
                 statusError_ ? "muvik/keyboard/status_warn" : "muvik/keyboard/status_success",
                 statusError_ ? nvgRGB(240, 181, 106) : nvgRGB(114, 201, 242)));
         }
         if (status_title) {
             status_title->setFontSize(metrics_.status_font * s);
-            status_title->setTextColor(textCol);
+            status_title->setTextColor(statusError_
+                ? themeColorOr("muvik/keyboard/status_warn", nvgRGB(240, 181, 106))
+                : textCol);
         }
         last_layout_sig_.clear();
     }
@@ -1002,8 +1076,34 @@ class KeyboardKey : public Box
         if (init) this->buildKeyboard();
     }
 
+    void EditTextDialog::hideUnderlyingFooter()
+    {
+        hiddenFooter_ = nullptr;
+        Activity* top = Application::getTopActivity();
+        if (!top) return;
+        if (auto* frame = dynamic_cast<AppletFrame*>(top->getContentView()))
+        {
+            View* footer = frame->getFooter();
+            if (footer && footer->getVisibility() == Visibility::VISIBLE)
+            {
+                hiddenFooter_ = footer;
+                hiddenFooterPrev_ = footer->getVisibility();
+                footer->setVisibility(Visibility::GONE);
+            }
+        }
+    }
+
+    void EditTextDialog::restoreFooter()
+    {
+        if (!hiddenFooter_) return;
+        if (!Application::isViewDead(hiddenFooter_))
+            hiddenFooter_->setVisibility(hiddenFooterPrev_);
+        hiddenFooter_ = nullptr;
+    }
+
     void EditTextDialog::open()
     {
+        hideUnderlyingFooter();
         Application::pushActivity(new Activity(this));
         if (this->getDefaultFocus()) {
             Application::giveFocus(this->getDefaultFocus());
@@ -1041,10 +1141,14 @@ class KeyboardKey : public Box
 
     void EditTextDialog::setStatusText(const std::string& value)
     {
-        if (this->status_count)
+        if (this->status_count) {
             this->status_count->setText(value);
-        if (this->status_title)
+            this->status_count->setVisibility(value.empty() ? Visibility::GONE : Visibility::VISIBLE);
+        }
+        if (this->status_title) {
             this->status_title->setText("");
+            this->status_title->setVisibility(Visibility::GONE);
+        }
         this->statusError_ = false;
         if (metricsReady_)
             applyEditorMetrics();
@@ -1055,10 +1159,18 @@ class KeyboardKey : public Box
                                          bool is_error)
     {
         this->statusError_ = is_error;
-        if (this->status_count)
+        // 空 Label 在 Yoga 行布局里会按未初始化量宽吃掉整行，导致只有标题时
+        // 标题被挤成 0 宽而看不见；空的计数/标题直接 GONE。
+        if (this->status_count) {
             this->status_count->setText(countText);
-        if (this->status_title)
+            this->status_count->setVisibility(countText.empty() ? Visibility::GONE
+                                                                : Visibility::VISIBLE);
+        }
+        if (this->status_title) {
             this->status_title->setText(titleText);
+            this->status_title->setVisibility(titleText.empty() ? Visibility::GONE
+                                                                : Visibility::VISIBLE);
+        }
         if (metricsReady_)
             applyEditorMetrics();
         this->updateStatusVisibility();
@@ -1084,6 +1196,22 @@ class KeyboardKey : public Box
         submit_enabled_ = enabled;
         if (submit_key_)
             static_cast<KeyboardKey*>(submit_key_)->setKeyEnabled(enabled);
+    }
+
+    void EditTextDialog::setInputKind(KeyboardInputKind kind)
+    {
+        if (inputKind_ == kind) return;
+        inputKind_ = kind;
+        if (init)
+            this->buildKeyboard();
+    }
+
+    void EditTextDialog::setClearEnabled(bool enabled)
+    {
+        if (clear_enabled_ == enabled) return;
+        clear_enabled_ = enabled;
+        if (clear_key_)
+            static_cast<KeyboardKey*>(clear_key_)->setKeyEnabled(enabled);
     }
 
     void EditTextDialog::startDockAnimation()
@@ -1175,6 +1303,7 @@ class KeyboardKey : public Box
     void EditTextDialog::draw(NVGcontext* vg, float x, float y, float width, float height,
                               Style style, FrameContext* ctx)
     {
+        (void)style;
         if (animating_)
         {
             const float elapsed = std::chrono::duration<float, std::milli>(
@@ -1339,6 +1468,11 @@ class KeyboardKey : public Box
     Event<std::string>* EditTextDialog::getInsertTextEvent()
     {
         return &this->insertTextEvent;
+    }
+
+    Event<std::string>* EditTextDialog::getReplaceTextEvent()
+    {
+        return &this->replaceTextEvent;
     }
 
     Event<>* EditTextDialog::getClearEvent()

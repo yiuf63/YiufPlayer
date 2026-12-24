@@ -31,6 +31,7 @@ struct TrackInfo {
     std::string title;
     std::string lang;
     std::string codec;  // 如 subrip / ass / hdmv_pgs_subtitle，用于区分图形字幕
+    std::string external_filename; // 外挂字幕的真实文件名（用于可读轨道名）
     bool selected = false;
     bool external = false; // true = 外挂字幕文件，false = 内嵌于容器
 
@@ -43,13 +44,27 @@ struct TrackInfo {
 
     // 展示用名称：优先 title，其次语言，最后回落到轨道号
     std::string displayName() const {
+        auto looksLikeCodec = [](const std::string& v) {
+            return v == "ass" || v == "ssa" || v == "srt" || v == "sub" ||
+                   v == "vtt" || v == "sup" || v == "pgs" || v == "hdmv_pgs_subtitle" ||
+                   v == "dvd_subtitle" || v == "subrip" || v == "webvtt";
+        };
         std::string out;
-        if (!title.empty()) out = title;
+        if (!title.empty() && !(external && looksLikeCodec(title))) out = title;
+        if (out.empty() && external && !external_filename.empty()) {
+            std::string base = external_filename;
+            const size_t slash = base.find_last_of("/\\");
+            if (slash != std::string::npos) base = base.substr(slash + 1);
+            const size_t dot = base.find_last_of('.');
+            if (dot != std::string::npos && dot > 0) base = base.substr(0, dot);
+            if (!base.empty() && !looksLikeCodec(base)) out = base;
+        }
         if (!lang.empty()) {
             if (!out.empty()) out += " [" + lang + "]";
             else out = lang;
         }
-        if (out.empty()) out = "轨道 #" + std::to_string(id);
+        if (out.empty()) out = external ? ("外挂字幕 #" + std::to_string(id))
+                                        : ("轨道 #" + std::to_string(id));
         return out;
     }
 

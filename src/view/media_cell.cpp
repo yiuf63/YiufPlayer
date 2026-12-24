@@ -204,8 +204,8 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
 
     if (!title_empty) {
         const float title_y = has_subtitle
-            ? centerY - (has_progress ? 11.0f : 10.0f)
-            : centerY;
+            ? (has_progress ? card_y + card_h * 0.34f : centerY - 10.0f)
+            : (has_progress ? card_y + card_h * 0.42f : centerY);
         ui::textClipped(vg, text_x, title_y, ui::font::body(), pal.text,
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
                         title_, text_max, ui::Weight::Strong);
@@ -213,23 +213,26 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     if (has_subtitle) {
         const float sub_y = title_empty
             ? centerY
-            : centerY + (has_progress ? 12.0f : 14.0f);
+            : (has_progress ? card_y + card_h * 0.60f : centerY + 14.0f);
         ui::textClipped(vg, text_x, sub_y, ui::font::detail(), pal.textDim,
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, text_max);
     }
 
     if (has_progress) {
+        // 共用进度条：轨道高 4dp、圆角 2dp，贴卡片底部内距 8–9dp，
+        // 不与焦点描边/行底边相交（播放列表行高 96 后留白稳定）。
         const float pw = std::max(0.0f, text_right - text_x);
-        const float py = (title_empty || !has_subtitle)
-            ? (card_y + card_h - 6.0f)
-            : (centerY + 12.0f + 7.0f + 5.0f);
-        ui::fillRoundRect(vg, text_x, py, pw, 3.0f, 1.5f,
-                          ui::rgba(pal.text, 0.12f));
-        ui::fillRoundRect(vg, text_x, py, pw * std::clamp(progress_, 0.0f, 1.0f), 3.0f,
-                          1.5f, ui::rgba(p.accent, 0.95f));
+        const float bar_h = 4.0f;
+        const float py = card_y + card_h - progress_bottom_inset_ - bar_h;
+        const NVGcolor track = pal.bg.r < 0.5f ? ui::hex(0x3A4652)
+                                               : ui::rgba(pal.outlineStrong, 0.55f);
+        const NVGcolor played = pal.bg.r < 0.5f ? ui::hex(0x70CAFA) : pal.accent;
+        ui::fillRoundRect(vg, text_x, py, pw, bar_h, 2.0f, track);
+        ui::fillRoundRect(vg, text_x, py, pw * std::clamp(progress_, 0.0f, 1.0f),
+                          bar_h, 2.0f, played);
     }
 
-    if (fa > 0.01f) {
+    if (fa > 0.01f && !quiet_focus_) {
         ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
                             ui::rgba(focused ? focus_ring : hover_ring, fa),
                             focused ? 2.0f : 1.0f);

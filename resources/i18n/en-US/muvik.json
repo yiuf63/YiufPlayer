@@ -495,7 +495,7 @@
     "sub_reset": "Reset",
     "sub_advance_btn": "Earlier 0.5s",
     "sub_delay_btn": "Later 0.5s",
-    "osd_tip_more": "Playback settings",
+    "osd_tip_more": "Settings",
     "osd_tip_playlist": "Playlist",
     "osd_tip_speed": "Speed",
     "osd_tip_subtitle": "Subtitles",
@@ -794,6 +794,9 @@
   },
   "keyboard": {
     "view_results": "View results",
-    "done": "Done"
+    "done": "Done",
+    "confirm_url": "Confirm address",
+    "url_invalid": "Address must start with http:// or https://",
+    "search_feedback_hint": "Supports title, filename, pinyin or initials"
   }
 }

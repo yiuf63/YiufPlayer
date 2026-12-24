@@ -50,6 +50,8 @@ public:
     void setBadgeCheck(bool check) { badge_check_ = check; }
     // 续播进度 0..1；传 <0 隐藏。
     void setProgress(float ratio);
+    // 进度条距卡片内底边距离（默认 8dp；剧集页 9dp）。
+    void setProgressBottomInset(float inset) { progress_bottom_inset_ = inset; }
     // 列表行左右内缩（默认 14）。首页最近添加 / 抽屉等需要与页面外边线
     // 对齐的场景设为 0，避免「页面 48 + 卡片内缩 14」的双重缩进。
     void setHorizontalInset(float inset) { horizontal_inset_ = inset; }
@@ -68,6 +70,8 @@ public:
     // 与「手柄焦点」（外圈焦点环）区分开。
     void setSelected(bool selected) { selected_ = selected; }
     bool isSelected() const { return selected_; }
+    // 设置页左栏等「当前分类」控件：焦点只提亮填充，不画整行外框。
+    void setQuietFocus(bool quiet) { quiet_focus_ = quiet; }
     // 供诊断/测试读取身份（哪一条媒体）。
     const std::string& getIdentity() const { return identity_; }
     const std::string& identity() const { return identity_; }
@@ -103,12 +107,14 @@ private:
     std::string badge_;
     std::string leading_;
     float progress_ = -1.0f;
+    float progress_bottom_inset_ = 8.0f;
     float horizontal_inset_ = 14.0f;
     bool value_accent_ = true;
     bool badge_accent_ = false;
     bool badge_check_ = false;
     bool chevron_ = false;
     bool selected_ = false;
+    bool quiet_focus_ = false;
     bool playing_ = false;
     float thumb_w_ = 0.0f;
     float thumb_h_ = 0.0f;

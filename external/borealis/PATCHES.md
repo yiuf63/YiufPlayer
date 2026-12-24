@@ -857,3 +857,28 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
   `nvgTextCursorColor` 新增独立光标着色，光标改为 2px（主题键 `muvik/keyboard/cursor`）。
 - 非搜索输入（WebDAV/插件配置）主按钮与底栏提示统一为「提交」；状态行无内容时自动
   `GONE` 使编辑条收缩。
+
+## 34. 软键盘第三轮细化：键帽居中、末行 12 列铺满、编辑条锚定与场景化布局
+
+**文件**：`library/include/borealis/views/keyboard_layout.hpp`、
+`library/include/borealis/views/edit_text_dialog.hpp`、
+`library/lib/views/edit_text_dialog.cpp`、
+`library/lib/views/hint.cpp`、`library/lib/core/application.cpp`
+
+**修改**：
+- `keyboard_layout.hpp`：编辑条高 154（900 为 110），垂直锚定在键盘外壳上方
+  24（900 为 12）；末行改为「1.5u｜6u｜1.5u｜3u」四键铺满 12 列，
+  主按钮按 3 列宽与网格右缘对齐（不再固定 224 留下空洞）；键字号
+  20/17/19（1920 23/19/21、900 16/14/15），提示栏 16/22；输入框 54 高、输入字 24、
+  反馈行 24 高 / 17 字号、编辑条内边距 16/10/14。
+- `KeyboardKey`：键帽文字改为键自身以实际字形边界居中绘制（不再依赖未约束的
+  子 Label 左上角定位）；字符键焦点 `#277FA8` + 2px `#91DFFF` 内描边，
+  主按钮焦点保留蓝底 + 2px 白内环；悬停 +8% 提亮；禁用键不可聚焦。
+- `EditTextDialog`：新增 `KeyboardInputKind { Generic, Search, Url }`；搜索符号层
+  第 4 行改为文件名常用符号，URL 保留协议/域名快捷键并替换已有协议前缀；
+  空输入禁用「清空」；搜索/URL 固定保留反馈行（空态显示提示、无结果/非法 URL
+  用警示色并在合法前禁用提交），修复空 Label 在 Yoga 行布局吃满整行导致标题不可见；
+  打开时隐藏底层 `AppletFrame` FooterHints、关闭时恢复；编辑条/面板改为不透明主题表面色。
+- `Hint`/`Hints` 紧凑提示：图标 22 / 文字 16 / 间距 20。
+- `Application`：文本输入期间 `notify` 入队、关闭 300ms 后合并显示，
+  避免「媒体库扫描完成」等通知与编辑条抢注意力。

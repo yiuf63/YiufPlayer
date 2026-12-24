@@ -298,48 +298,27 @@ void strokeCircle(NVGcontext* vg, float cx, float cy, float r, NVGcolor color,
 
 void scrimTop(NVGcontext* vg, float x, float y, float w, float h, float alpha) {
     if (alpha <= 0.0f || h <= 0.0f) return;
-    // 分三段：顶部实、中段过渡、下段收干。两段渐变的「折线」在纯黑视频上
-    // 会看出一条明显的横向接缝，三段后 CW 值过渡肉眼不可辨。
-    const float stops[] = {0.55f, 0.85f, 1.0f};
-    const float alphas[] = {0.80f, 0.42f, 0.0f};
-    float prev_y = y;
-    float prev_a = alpha * alphas[0];
-    for (int i = 0; i < 3; ++i) {
-        const float seg_y = y + h * stops[i];
-        NVGpaint p = nvgLinearGradient(vg, x, prev_y, x, seg_y,
-                                       rgba(nvgRGBA(0, 0, 0, 255), prev_a),
-                                       rgba(nvgRGBA(0, 0, 0, 255), alpha * alphas[i]));
-        nvgBeginPath(vg);
-        nvgRect(vg, x, prev_y, w, seg_y - prev_y);
-        nvgFillPaint(vg, p);
-        nvgFill(vg);
-        prev_y = seg_y;
-        prev_a = alpha * alphas[i];
-    }
-    (void)prev_a;
-    (void)prev_y;
+    // 单段线性渐变：不再用多段拼接，避免 55%/85% 处出现 1px 横向接缝
+    //（1920×1080 截图实测 y≈92 有一条贯穿全屏的亮线）。
+    NVGpaint p = nvgLinearGradient(vg, x, y, x, y + h,
+                                   rgba(nvgRGBA(0, 0, 0, 255), alpha * 0.80f),
+                                   rgba(nvgRGBA(0, 0, 0, 255), 0.0f));
+    nvgBeginPath(vg);
+    nvgRect(vg, x, y, w, h);
+    nvgFillPaint(vg, p);
+    nvgFill(vg);
 }
 
 void scrimBottom(NVGcontext* vg, float x, float y, float w, float h, float alpha) {
     if (alpha <= 0.0f || h <= 0.0f) return;
-    const float stops[] = {0.26f, 0.60f, 1.0f};
-    const float alphas[] = {0.06f, 0.60f, 0.94f};
-    float prev_y = y;
-    float prev_a = alpha * alphas[0];
-    for (int i = 0; i < 3; ++i) {
-        const float seg_y = y + h * stops[i];
-        NVGpaint p = nvgLinearGradient(vg, x, prev_y, x, seg_y,
-                                       rgba(nvgRGBA(0, 0, 0, 255), prev_a),
-                                       rgba(nvgRGBA(0, 0, 0, 255), alpha * alphas[i]));
-        nvgBeginPath(vg);
-        nvgRect(vg, x, prev_y, w, seg_y - prev_y);
-        nvgFillPaint(vg, p);
-        nvgFill(vg);
-        prev_y = seg_y;
-        prev_a = alpha * alphas[i];
-    }
-    (void)prev_a;
-    (void)prev_y;
+    // 平滑渐暗，避免分段接缝；底部 94% 保证时间轴与按钮在亮画面上仍清晰。
+    NVGpaint p = nvgLinearGradient(vg, x, y, x, y + h,
+                                   rgba(nvgRGBA(0, 0, 0, 255), 0.0f),
+                                   rgba(nvgRGBA(0, 0, 0, 255), alpha * 0.94f));
+    nvgBeginPath(vg);
+    nvgRect(vg, x, y, w, h);
+    nvgFillPaint(vg, p);
+    nvgFill(vg);
 }
 
 float textWidth(NVGcontext* vg, float size, const std::string& s) {

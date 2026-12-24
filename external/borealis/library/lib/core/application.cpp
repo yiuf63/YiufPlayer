@@ -54,6 +54,7 @@
 #include <borealis/views/debug_layer.hpp>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #ifndef YG_ENABLE_EVENTS
 #error Please enable Yoga events with the YG_ENABLE_EVENTS define
@@ -68,6 +69,15 @@
 
 namespace brls
 {
+
+namespace
+{
+// 文本输入（软键盘）打开期间产生的通知先入队，关闭 300ms 后再显示，
+// 避免「媒体库扫描完成」之类的后台提示与地址编辑条抢注意力。
+std::vector<std::string> pendingNotifications;
+std::chrono::steady_clock::time_point textInputEndAt{};
+bool hasTextInputEnd = false;
+} // namespace
 
 bool Application::init()
 {
@@ -811,6 +821,11 @@ void Application::popTextInput()
 {
     if (textInputCount > 0)
         --textInputCount;
+    if (textInputCount == 0)
+    {
+        textInputEndAt = std::chrono::steady_clock::now();
+        hasTextInputEnd = true;
+    }
 }
 
 void Application::injectKeyState(BrlsKeyboardScancode key, bool pressed)
@@ -948,6 +963,21 @@ bool Application::handleAction(const ActionType type, const int button, const bo
 
 void Application::frame()
 {
+    // 延迟显示文本输入期间排队的通知（关闭 300ms 后，同类去重）。
+    if (!pendingNotifications.empty() && !Application::isTextInputActive())
+    {
+        const bool ready = !hasTextInputEnd ||
+            std::chrono::steady_clock::now() - textInputEndAt >= std::chrono::milliseconds(300);
+        if (ready)
+        {
+            std::vector<std::string> queued;
+            queued.swap(pendingNotifications);
+            hasTextInputEnd = false;
+            for (const auto& text : queued)
+                Application::notificationManager->notify(text);
+        }
+    }
+
     VideoContext* videoContext = Application::platform->getVideoContext();
 
     // Frame context
@@ -1088,6 +1118,12 @@ void Application::setSwapInterval(int interval)
 
 void Application::notify(const std::string& text)
 {
+    if (Application::isTextInputActive())
+    {
+        if (pendingNotifications.empty() || pendingNotifications.back() != text)
+            pendingNotifications.push_back(text);
+        return;
+    }
     Application::notificationManager->notify(text);
 }
 

@@ -141,15 +141,15 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
         ? nvgRGBA(0, 0, 0, 173)                     // rgba(0,0,0,0.68)
         : (dark_theme ? nvgRGBA(3, 7, 11, 148)      // rgba(3,7,11,0.58)
                       : nvgRGBA(30, 38, 46, 89));   // rgba(30,38,46,0.35)
-    const NVGcolor kb_panel = oled_theme ? nvgRGB(0x15, 0x1A, 0x1F)
-                            : (dark_theme ? nvgRGB(0x18, 0x23, 0x30)
-                                          : nvgRGB(0xF2, 0xF5, 0xF7));
+    // 编辑条与键盘外壳使用不透明表面色（仅背景遮罩保留透明度），
+    // 避免底层导航胶囊/文字从编辑条内部透出。
+    const NVGcolor kb_panel = oled_theme ? nvgRGB(0x14, 0x19, 0x1E)
+                            : (dark_theme ? nvgRGB(0x19, 0x25, 0x33)
+                                          : nvgRGB(0xF4, 0xF7, 0xFA));
     const NVGcolor kb_panel_border = oled_theme ? nvgRGB(0x2A, 0x34, 0x3D)
                                     : (dark_theme ? nvgRGB(0x30, 0x43, 0x54)
                                                   : nvgRGB(0xC3, 0xD0, 0xDC));
-    const NVGcolor kb_editor_bg = oled_theme ? nvgRGBA(0x15, 0x1A, 0x1F, 245)
-                                 : (dark_theme ? nvgRGBA(0x18, 0x23, 0x30, 245)
-                                               : nvgRGBA(0xF2, 0xF5, 0xF7, 245));
+    const NVGcolor kb_editor_bg = kb_panel;
     const NVGcolor kb_input_bg = oled_theme ? nvgRGB(0x0B, 0x0F, 0x13)
                                 : (dark_theme ? nvgRGB(0x0F, 0x18, 0x22)
                                               : nvgRGB(0xFF, 0xFF, 0xFF));
@@ -190,12 +190,12 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     const NVGcolor kb_clear_border = oled_theme ? nvgRGB(0x30, 0x3C, 0x47)
                                    : (dark_theme ? nvgRGB(0x35, 0x49, 0x5B)
                                                  : nvgRGB(0xA9, 0xB9, 0xC7));
-    const NVGcolor kb_focus_fill = nvgRGB(0x3C, 0x8E, 0xBB);
-    const NVGcolor kb_focus_ring = nvgRGB(0x8B, 0xD8, 0xFF);
-    const NVGcolor kb_status_success = dark_theme ? nvgRGB(0x72, 0xC9, 0xF2)
+    const NVGcolor kb_focus_fill = nvgRGB(0x27, 0x7F, 0xA8);
+    const NVGcolor kb_focus_ring = nvgRGB(0x91, 0xDF, 0xFF);
+    const NVGcolor kb_status_success = dark_theme ? nvgRGB(0x70, 0xCA, 0xFA)
                                                   : nvgRGB(0x11, 0x7F, 0xB4);
-    const NVGcolor kb_status_warn = dark_theme ? nvgRGB(0xF0, 0xB5, 0x6A)
-                                               : nvgRGB(0xA3, 0x5A, 0x00);
+    const NVGcolor kb_status_warn = dark_theme ? nvgRGB(0xF2, 0xB6, 0x6D)
+                                               : nvgRGB(0x96, 0x50, 0x00);
     const NVGcolor kb_hint_key = oled_theme ? nvgRGB(0x20, 0x28, 0x30)
                                 : (dark_theme ? nvgRGB(0x22, 0x31, 0x40)
                                               : nvgRGB(0xD9, 0xE2, 0xEA));

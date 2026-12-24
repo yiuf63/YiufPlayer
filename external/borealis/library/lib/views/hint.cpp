@@ -92,22 +92,22 @@ Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch, float uiScale
     {
         float bounds[4] = {0, 0, 0, 0};
         nvgFontFaceId(vg, Application::getDefaultFont());
-        nvgFontSize(vg, 14.0f * s);
+        nvgFontSize(vg, 16.0f * s);
         nvgTextBounds(vg, 0, 0, key.c_str(), nullptr, bounds);
         const float keyW = compact_
-            ? std::max(20.0f * s, bounds[2] - bounds[0] + 6.0f * s)
+            ? std::max(22.0f * s, bounds[2] - bounds[0] + 8.0f * s)
             : std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
-        nvgFontSize(vg, 14.0f * s);
+        nvgFontSize(vg, 16.0f * s);
         nvgTextBounds(vg, 0, 0, label.c_str(), nullptr, bounds);
         const float textW = std::max(0.0f, bounds[2] - bounds[0]);
-        this->setWidth(compact_ ? (keyW + 6.0f * s + textW + 4.0f * s)
+        this->setWidth(compact_ ? (keyW + 8.0f * s + textW + 4.0f * s)
                                 : (keyW + 6.0f + textW + 4.0f));
     }
     else
     {
         this->setWidth(90.0f * s);
     }
-    this->setHeight(compact_ ? 20.0f * s : 36.0f);
+    this->setHeight(compact_ ? 24.0f * s : 36.0f);
     this->setMarginLeft((compact_ ? 10.0f : 9.0f) * s);
     this->setMarginRight((compact_ ? 10.0f : 9.0f) * s);
     this->setFocusable(false);
@@ -153,15 +153,15 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgFontFaceId(vg, Application::getDefaultFont());
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
-    const float keyFont = 14.0f * s;
-    const float txtFont = 14.0f * s;
+    const float keyFont = compact_ ? 16.0f * s : 14.0f;
+    const float txtFont = compact_ ? 16.0f * s : 14.0f;
     nvgFontSize(vg, keyFont);
     float bounds[4] = {0, 0, 0, 0};
     nvgTextBounds(vg, 0, 0, key.c_str(), nullptr, bounds);
     const float keyW = compact_
-        ? std::max(20.0f * s, bounds[2] - bounds[0] + 6.0f * s)
+        ? std::max(22.0f * s, bounds[2] - bounds[0] + 8.0f * s)
         : std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
-    const float keyH = compact_ ? 20.0f * s : 22.0f;
+    const float keyH = compact_ ? 22.0f * s : 22.0f;
 
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, 5.0f * s);

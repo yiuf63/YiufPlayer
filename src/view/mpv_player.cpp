@@ -89,6 +89,7 @@ namespace osd {
 // 字号（与 ui::font 分级对齐）
 constexpr float FONT_TITLE    = 20.0f;  // 片名
 constexpr float FONT_TIME     = 14.0f;  // 时间
+constexpr float FONT_BADGE    = 11.0f;  // 技术徽标字号
 constexpr float FONT_HUD      = 17.0f;  // 居中 HUD 文字
 constexpr float FONT_HUD_ICON = 24.0f;  // HUD 图标
 
@@ -96,8 +97,9 @@ constexpr float FONT_HUD_ICON = 24.0f;  // HUD 图标
 constexpr float TOP_H          = 112.0f;  // 顶部压边高度
 constexpr float BOTTOM_H       = 168.0f; // 底部压边高度
 constexpr float BAR_H          = 5.0f;   // 进度条可视高度（细条更接近电视端）
-constexpr float BAR_HIT_H      = 32.0f;  // 进度条命中带高度（上下各 16dp）
-constexpr float KNOB_R_DRAG    = 7.0f;   // 悬停/聚焦/拖动时滑块半径（直径 14）
+constexpr float BAR_HIT_H      = 40.0f;  // 进度条交互热区高度（上下各 20dp）
+constexpr float KNOB_R_NORMAL  = 7.0f;   // 常态滑块半径（直径 14）
+constexpr float KNOB_R_DRAG    = 10.0f;  // 悬停/聚焦/拖动时滑块半径（直径 20）
 constexpr float TRANSPORT_D    = 64.0f;  // 播放/暂停主按钮直径
 [[maybe_unused]] constexpr float SIDE_D = 46.0f;  // 快退/快进按钮直径
 constexpr float SKIP_D         = 40.0f;  // 上一集/下一集按钮直径
@@ -1126,7 +1128,7 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     // 便于脚本单独验证「字幕是否被控制栏遮挡」。
     static const bool osd_force_off = std::getenv("MUVIK_OSD_OFF") != nullptr;
     const bool osd_shown = !osd_force_off && !touch_locked_
-                        && osd_visible_ && idle_ms < kOsdIdleTimeoutMs;
+                        && osd_visible_ && (idle_ms < kOsdIdleTimeoutMs || seek_dragging_);
 
     // ── OSD 渐显动画 ──
     // 目标翻转时记下起点 alpha 与时刻；每帧按耗时插值（帧率无关）。
@@ -1167,42 +1169,54 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     // ═══════════════ 顶部：返回 + 片名 + 技术信息 ═══════════════
     ui::scrimTop(vg, x, y + top_slide, width, osd::TOP_H, a);
 
-    const float clock_w = 74.0f;
+    // 顶部信息同一水平中心线：返回按钮 / 片名 / 分辨率徽标 / 时钟。
+    // 旧版把徽标放到第二行，片名与徽标各占一行且被分隔线穿过。
+    const float top_cy = y + 44.0f + top_slide;
+    const float clock_w = 96.0f;
     const float title_x = x + m + 52.0f;
-    ui::textClipped(vg, title_x, y + 38.0f + top_slide, osd::FONT_TITLE,
-                    nvgRGBA(255, 255, 255, (int)(252 * a)),
-                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, video_title_,
-                    width - (title_x - x) - m - clock_w);
-
-    // 顶部格式徽标（微胶囊排版，告别技术调试串）
-    float cur_bx = title_x;
-    const float badge_y = y + 57.0f + top_slide;
-    const float badge_h = 20.0f;
     const auto& pal = ui::palette();
+
+    struct BadgeItem { std::string text; bool accent; float w; };
+    std::vector<BadgeItem> badges;
+    float badges_total = 0.0f;
     for (const auto& badge : format_badges_) {
-        // 常态只显示分辨率 / HDR / 位深；编码、帧率、硬解等工程信息
-        // 不再抢占顶部（仍保留在 format_badges_ 供日志/信息面板使用）。
         const bool keep = badge.text == "HDR" || badge.text == ("10-" "BIT") ||
                           badge.text == "SD" ||
                           (badge.text.size() > 1 && badge.text.back() == 'p');
         if (!keep) continue;
-        const float tw = ui::textWidth(vg, 11.0f, badge.text);
-        const float bw = tw + 14.0f;
-        const NVGcolor bg = badge.is_accent ? ui::rgba(pal.accent, 0.22f * a)
-                                            : nvgRGBA(255, 255, 255, (int)(22 * a));
-        const NVGcolor border = badge.is_accent ? ui::rgba(pal.accent, 0.70f * a)
-                                                : nvgRGBA(255, 255, 255, (int)(45 * a));
-        const NVGcolor fg = badge.is_accent ? pal.accent
-                                            : nvgRGBA(255, 255, 255, (int)(220 * a));
-        ui::fillRoundRect(vg, cur_bx, badge_y, bw, badge_h, 4.0f, bg);
-        ui::strokeRoundRect(vg, cur_bx, badge_y, bw, badge_h, 4.0f, border, 1.0f);
-        ui::text(vg, cur_bx + bw * 0.5f, badge_y + badge_h * 0.5f + 0.5f, 11.0f, fg,
+        const float tw = ui::textWidth(vg, osd::FONT_BADGE, badge.text);
+        const float bw = tw + 18.0f;
+        badges.push_back({badge.text, badge.is_accent, bw});
+        badges_total += bw + (badges.size() > 1 ? 8.0f : 0.0f);
+    }
+    const float badge_gap = 14.0f;
+    const float title_max = width - (title_x - x) - m - clock_w
+                            - (badges.empty() ? 0.0f : badges_total + badge_gap);
+    const float title_w = ui::textClipped(
+        vg, title_x, top_cy, osd::FONT_TITLE,
+        nvgRGBA(255, 255, 255, (int)(252 * a)),
+        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, video_title_, std::max(80.0f, title_max));
+
+    // 格式徽标紧随片名右侧，同一水平中心线。
+    float cur_bx = title_x + title_w + (badges.empty() ? 0.0f : badge_gap);
+    const float badge_h = 20.0f;
+    const float badge_y = top_cy - badge_h * 0.5f;
+    for (const auto& badge : badges) {
+        const NVGcolor bg = badge.accent ? ui::rgba(pal.accent, 0.22f * a)
+                                         : nvgRGBA(255, 255, 255, (int)(22 * a));
+        const NVGcolor border = badge.accent ? ui::rgba(pal.accent, 0.70f * a)
+                                             : nvgRGBA(255, 255, 255, (int)(45 * a));
+        const NVGcolor fg = badge.accent ? pal.accent
+                                         : nvgRGBA(255, 255, 255, (int)(220 * a));
+        ui::fillRoundRect(vg, cur_bx, badge_y, badge.w, badge_h, 5.0f, bg);
+        ui::strokeRoundRect(vg, cur_bx, badge_y, badge.w, badge_h, 5.0f, border, 1.0f);
+        ui::text(vg, cur_bx + badge.w * 0.5f, top_cy + 0.5f, osd::FONT_BADGE, fg,
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge.text);
-        cur_bx += bw + 6.0f;
+        cur_bx += badge.w + 8.0f;
     }
 
     // 右上角时钟：等宽数字排版，平稳无抖动
-    ui::tabularText(vg, x + width - m, y + 38.0f + top_slide, osd::FONT_TIME,
+    ui::tabularText(vg, x + width - m, top_cy, osd::FONT_TIME,
                     nvgRGBA(255, 255, 255, (int)(150 * a)),
                     NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, getCurrentTimeStr());
 
@@ -1228,7 +1242,7 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     const float bar_x   = x + m + time_w + kTimeGap;
     const float bar_w   = width - (m + time_w + kTimeGap) * 2.0f;
     const bool bar_hover = mouse_mode && a > 0.5f &&
-                           mp.y >= bar_cy - 16.0f && mp.y <= bar_cy + 16.0f &&
+                           mp.y >= bar_cy - 20.0f && mp.y <= bar_cy + 20.0f &&
                            mp.x >= bar_x - 8.0f && mp.x <= bar_x + bar_w + 8.0f;
     osd_bar_hover_ = bar_hover;
     const bool is_bar_focused = (osd_focus_ == OsdFocusItem::ProgressBar && a > 0.05f);
@@ -1268,9 +1282,9 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
             ui::fillCircle(vg, knob_x, bar_cy, osd::KNOB_R_DRAG,
                            nvgRGBA(255, 255, 255, (int)(255 * a)));
         } else {
-            // 常态滑块直径 8dp；悬停/聚焦/拖动时扩大到 14dp。
-            ui::fillCircle(vg, knob_x, bar_cy, 4.0f,
-                           nvgRGBA(255, 255, 255, (int)(220 * a)));
+            // 常态滑块直径 14dp；悬停/聚焦/拖动时扩大到 20dp。
+            ui::fillCircle(vg, knob_x, bar_cy, osd::KNOB_R_NORMAL,
+                           nvgRGBA(255, 255, 255, (int)(235 * a)));
         }
     }
 
@@ -1527,10 +1541,10 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     };
 
     // 更多（低频设置：A-B / 睡眠 / 字幕样式 / 音轨 / 画面 / 锁定）
-    place(ui::Icon::Sliders, TouchAction::More, 19.0f, OsdFocusItem::More,
-          i18n::tr("player.osd_tip_more", "播放设置"));
+    place(ui::Icon::Sliders, TouchAction::More, 17.0f, OsdFocusItem::More,
+          i18n::tr("player.osd_tip_more", "设置"));
     // 选集（播放列表抽屉）
-    place(ui::Icon::Playlist, TouchAction::Playlist, 19.0f, OsdFocusItem::Playlist,
+    place(ui::Icon::Playlist, TouchAction::Playlist, 17.0f, OsdFocusItem::Playlist,
           i18n::tr("player.osd_tip_playlist", "播放列表"));
 
     // 倍速胶囊：数值本身就是信息，做成胶囊比做成图标更直观
@@ -1586,7 +1600,7 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
 
     const bool subs_on = selected_sid_ > 0;
     place(subs_on ? ui::Icon::Subtitles : ui::Icon::SubtitlesOff,
-          TouchAction::SubtitleTrack, 19.0f, OsdFocusItem::SubtitleTrack,
+          TouchAction::SubtitleTrack, 17.0f, OsdFocusItem::SubtitleTrack,
           i18n::tr("player.osd_tip_subtitle", "字幕"));
 
     // 右侧四个入口的文字提示：鼠标悬停 350ms / 手柄聚焦 250ms。
@@ -1610,10 +1624,10 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     }
     OsdFocusItem tip_item = OsdFocusItem::None;
     if (osd_hover_item_ != OsdFocusItem::None &&
-        now - osd_hover_t0_ >= std::chrono::milliseconds(350)) {
+        now - osd_hover_t0_ >= std::chrono::milliseconds(300)) {
         tip_item = osd_hover_item_;
     } else if (!mouse_mode && osd_hover_item_ == OsdFocusItem::None &&
-               now - osd_focus_t0_ >= std::chrono::milliseconds(250)) {
+               now - osd_focus_t0_ >= std::chrono::milliseconds(200)) {
         for (const auto& t : right_tips) {
             if (t.item == osd_focus_) { tip_item = t.item; break; }
         }
@@ -2940,6 +2954,7 @@ std::vector<TrackInfo> MPVPlayerView::getTracks(const std::string& type) {
                             t.external = (map->values[j].u.flag != 0);
                         } else if (key == "external-filename" && map->values[j].format == MPV_FORMAT_STRING) {
                             t.external = true;
+                            t.external_filename = map->values[j].u.string;
                         }
                     }
                     if (t.type == type) {

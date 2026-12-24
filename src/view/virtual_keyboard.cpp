@@ -95,7 +95,7 @@ void appendCodepoint(std::string& out, unsigned int cp) {
 
 void openForText(std::function<void(std::string)> f, const std::string& headerText,
                  const std::string& subText, int maxStringLength,
-                 const std::string& initialText) {
+                 const std::string& initialText, InputKind kind) {
     // subText 不用：EditTextDialog 的 hint 位留空更清爽，标题已说明用途。
     (void)subText;
     VirtualKeyboard::show(
@@ -108,18 +108,25 @@ void openForText(std::function<void(std::string)> f, const std::string& headerTe
             // 于是取消操作反而覆盖了原值。
             if (confirmed && f) f(std::move(text));
         },
-        maxStringLength);
+        maxStringLength, std::string(), {}, kind);
 }
 
 void VirtualKeyboard::show(const std::string& header, const std::string& initial,
                            std::function<void(std::string, bool)> onDone, int maxLength,
                            const std::string& hint,
-                           std::function<Status(const std::string&)> statusProvider) {
+                           std::function<Status(const std::string&)> statusProvider,
+                           InputKind kind) {
     if (maxLength <= 0) maxLength = 128;
 
     auto* dialog = new brls::EditTextDialog();
     dialog->setHeaderText(header);
     dialog->setHintText(hint);   // 空串时回退到框架默认提示「请输入...」
+    dialog->setInputKind(kind == InputKind::MediaSearch
+                             ? brls::KeyboardInputKind::Search
+                             : (kind == InputKind::Url ? brls::KeyboardInputKind::Url
+                                                       : brls::KeyboardInputKind::Generic));
+    if (kind == InputKind::Url)
+        dialog->setSubmitLabel(i18n::tr("keyboard.confirm_url", "确认地址"));
     dialog->setText(trimToCp(initial, maxLength));
 
     struct State {
@@ -141,14 +148,20 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
     // 事件路径，且都会 popActivity。若都触发，业务侧会收到两次结果。
     auto fired = std::make_shared<bool>(false);
 
-    auto refresh = [state, dialog, alive, statusProvider]() {
+    auto refresh = [state, dialog, alive, statusProvider, kind]() {
         if (!alive->load() || brls::Application::isViewDead(dialog)) return;
         dialog->setText(state->text);
         dialog->setCursor(state->cursor);
         dialog->setCountText(std::to_string(cpCount(state->text)) + "/" +
                              std::to_string(state->maxLength));
+        dialog->setClearEnabled(!state->text.empty());
         if (statusProvider) {
-            const Status st = statusProvider(state->text);
+            Status st = statusProvider(state->text);
+            // 搜索模式固定预留反馈行：空输入显示搜索提示，不收缩编辑条（避免跳动）。
+            if (!st.has_input && st.count.empty() && st.title.empty()) {
+                st.title = i18n::tr("keyboard.search_feedback_hint",
+                                    "支持片名、文件名、拼音或首字母");
+            }
             dialog->setSearchStatus(st.count, st.title, st.no_results);
             if (st.result_count > 0) {
                 dialog->setSubmitLabel(
@@ -163,6 +176,23 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
                 dialog->setSubmitLabel(i18n::tr("keyboard.done", "完成"));
                 dialog->setSubmitEnabled(true);
             }
+        } else if (kind == InputKind::Url) {
+            const std::string& t = state->text;
+            const bool valid = t.rfind("http://", 0) == 0 || t.rfind("https://", 0) == 0;
+            if (!t.empty() && !valid) {
+                dialog->setSearchStatus(
+                    std::string(),
+                    i18n::tr("keyboard.url_invalid", "地址需以 http:// 或 https:// 开头"),
+                    true);
+            } else {
+                // URL 模式也固定保留反馈行：空/合法时显示格式提示，不改变编辑条高度。
+                dialog->setSearchStatus(
+                    std::string(),
+                    i18n::tr("net.url_hint", "支持 http:// 或 https://，含端口与路径"),
+                    false);
+            }
+            dialog->setSubmitLabel(i18n::tr("keyboard.confirm_url", "确认地址"));
+            dialog->setSubmitEnabled(!t.empty() && valid);
         } else {
             dialog->setStatusText(std::string());
         }
@@ -227,6 +257,13 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
         [insertText](const std::string& s) { insertText(s); });
     dialog->getClipboardEvent()->subscribe(
         [insertText](const std::string& s) { insertText(s); });
+    dialog->getReplaceTextEvent()->subscribe(
+        [state, refresh, alive, dialog, maxLength](const std::string& s) {
+            if (!alive->load() || state->done || brls::Application::isViewDead(dialog)) return;
+            state->text = trimToCp(s, maxLength);
+            state->cursor = cpCount(state->text);
+            refresh();
+        });
     dialog->getBackspaceEvent()->subscribe(
         [backspace]() { backspace(); });
     dialog->getClearEvent()->subscribe(

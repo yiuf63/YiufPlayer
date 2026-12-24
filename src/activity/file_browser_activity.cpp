@@ -1037,7 +1037,7 @@ brls::View* FileBrowserActivity::createContentView() {
                         [](std::string) {},
                         i18n::tr("net.enter_full_url", "请输入 WebDAV 完整地址"),
                         i18n::tr("net.url_hint", "支持 http:// 或 https://，含端口与路径"),
-                        256, "https://nas.example.com/dav");
+                        256, "https://nas.example.com/dav", muvik::view::InputKind::Url);
                 } else if (kind == "network") {
                     // 打开网络存储浏览页（WebDAV/NAS）。
                     // 此前**没有任何 UI 检查**打开过 `NetworkBrowserActivity`
@@ -1644,7 +1644,8 @@ void FileBrowserActivity::promptSearch() {
                        i18n::tr("library.search_items", " 项");
             st.title = all.front().prettyDisplayTitle();
             return st;
-        });
+        },
+        view::InputKind::MediaSearch);
 }
 
 void FileBrowserActivity::openViewSheet() {
@@ -3155,6 +3156,7 @@ void FileBrowserActivity::renderSettingsMenu() {
     for (const auto& c : cats) {
         auto* cell = new MediaCell(c.icon, c.label, "");
         cell->setHeight(56.0f);
+        cell->setQuietFocus(true);
         cell->setSelected(idx == settings_category_);
         const int target = idx;
         cell->registerClickAction([this, target](brls::View*) {
@@ -4112,7 +4114,7 @@ void FileBrowserActivity::showAddNetworkSourceDialog() {
                         source->url = text;
                         url_row->setSubtitle(redactUrlCredentials(source->url));
                     }
-                }, i18n::tr("net.enter_full_url", "请输入 WebDAV 完整地址"), i18n::tr("net.url_hint", "支持 http:// 或 https://，含端口与路径"), 256, source->url);
+                }, i18n::tr("net.enter_full_url", "请输入 WebDAV 完整地址"), i18n::tr("net.url_hint", "支持 http:// 或 https://，含端口与路径"), 256, source->url, muvik::view::InputKind::Url);
                 return true;
             });
             box->addView(url_row);

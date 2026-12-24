@@ -495,7 +495,7 @@
     "sub_reset": "重置",
     "sub_advance_btn": "提前 0.5 秒",
     "sub_delay_btn": "延后 0.5 秒",
-    "osd_tip_more": "播放设置",
+    "osd_tip_more": "设置",
     "osd_tip_playlist": "播放列表",
     "osd_tip_speed": "倍速",
     "osd_tip_subtitle": "字幕",
@@ -794,6 +794,9 @@
   },
   "keyboard": {
     "view_results": "查看结果",
-    "done": "完成"
+    "done": "完成",
+    "confirm_url": "确认地址",
+    "url_invalid": "地址需以 http:// 或 https:// 开头",
+    "search_feedback_hint": "支持片名、文件名、拼音或首字母"
   }
 }

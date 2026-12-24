@@ -4497,26 +4497,26 @@ def check_softkeyboard_focus(tmpdir, media):
     GEOM = {
         "base": {
             "side": 24.0, "bottom": 16.0, "shell_h": (330.0, 350.0),
-            "key_h": (46.0, 50.0), "key_font": (17.0, 19.0),
+            "key_h": (46.0, 50.0), "key_font": (19.0, 21.0),
             "gap": (7.0, 9.0), "col_w": (88.0, 94.0),
-            "editor_w": (960.0, 960.0), "editor_h": (112.0, 136.0),
-            "editor_top": (30.0, 34.0), "min_gap": 32.0,
-            "primary": (220.0, 240.0),
+            "editor_w": (960.0, 960.0), "editor_h": (150.0, 158.0),
+            "min_gap": 24.0,
+            "primary": None,
         },
         "large": {
             "side": 240.0, "bottom": 20.0, "shell_h": (350.0, 390.0),
-            "key_h": (52.0, 56.0), "key_font": (19.0, 21.0),
+            "key_h": (52.0, 56.0), "key_font": (22.0, 24.0),
             "gap": (7.0, 9.0), "col_w": (104.0, 112.0),
-            "editor_w": (1080.0, 1080.0), "editor_h": (112.0, 140.0),
-            "editor_top": (30.0, 34.0), "min_gap": 32.0,
-            "primary": (220.0, 240.0),
+            "editor_w": (1080.0, 1080.0), "editor_h": (150.0, 158.0),
+            "min_gap": 24.0,
+            "primary": None,
         },
         "compact": {
             "side": 12.0, "bottom": 12.0, "shell_h": (270.0, 310.0),
-            "key_h": (42.0, 44.0), "key_font": (15.0, 16.0),
+            "key_h": (42.0, 44.0), "key_font": (16.0, 17.0),
             "gap": (3.5, 5.0), "col_w": (64.0, 70.0),
-            "editor_w": (866.0, 870.0), "editor_h": (90.0, 112.5),
-            "editor_top": (14.0, 18.0), "min_gap": 160.0,
+            "editor_w": (866.0, 870.0), "editor_h": (108.0, 112.5),
+            "min_gap": 12.0,
             "primary": None,
         },
     }
@@ -4556,10 +4556,11 @@ def check_softkeyboard_focus(tmpdir, media):
                   and G["key_font"][0] <= L["phys_key_font"] <= G["key_font"][1])
         if G["primary"] is not None:
             prim_ok = G["primary"][0] <= L["phys_primary_w"] <= G["primary"][1]
-            prim_detail = f"主动作 {L['phys_primary_w']:.0f}（220–240 固定）"
+            prim_detail = f"主动作 {L['phys_primary_w']:.0f}"
         else:
-            prim_ok = abs(L["phys_primary_w"] - (2.0 * L["phys_col_w"] + L["phys_gap"])) <= 0.8
-            prim_detail = f"主动作 {L['phys_primary_w']:.1f}≈2u"
+            prim_ok = abs(L["phys_primary_w"]
+                          - (3.0 * L["phys_col_w"] + 2.0 * L["phys_gap"])) <= 0.9
+            prim_detail = f"主动作 {L['phys_primary_w']:.1f}≈3u（末行网格对齐）"
         record("软键盘焦点", f"{label}：12 列主网格与键宽/字号比例",
                col_ok and prim_ok,
                f"{L['cols']} 列，列宽 {L['phys_col_w']:.1f}（算得 {col_calc:.1f}），"
@@ -4575,10 +4576,10 @@ def check_softkeyboard_focus(tmpdir, media):
         gap = p[1] - (e[1] + e[3])
         editor_ok = (G["editor_w"][0] <= e[2] <= G["editor_w"][1]
                      and G["editor_h"][0] <= e[3] <= G["editor_h"][1]
-                     and G["editor_top"][0] <= e[1] <= G["editor_top"][1])
-        record("软键盘焦点", f"{label}：编辑条与键盘不相交且留白充足",
-               overlap_free and gap >= G["min_gap"] and editor_ok,
-               f"编辑条 {e[2]:.0f}×{e[3]:.0f} @y{e[1]:.0f}，间隔 {gap:.0f}px")
+                     and e[1] >= 8.0)
+        record("软键盘焦点", f"{label}：编辑条锚定键盘上方且间距正确",
+               overlap_free and abs(gap - G["min_gap"]) <= 1.5 and editor_ok,
+               f"编辑条 {e[2]:.0f}×{e[3]:.0f} @y{e[1]:.0f}，间隔 {gap:.0f}px（期望 {G['min_gap']:.0f}）")
         if expect_status is not None:
             record("软键盘焦点", f"{label}：状态行状态正确",
                    L["status"] == expect_status,
@@ -4687,7 +4688,7 @@ def check_softkeyboard_focus(tmpdir, media):
             detail = f"焦点键={lab}（期望 {expect}）"
         record("软键盘焦点", f"{name}：布局/悬停焦点", lab == expect, detail)
 
-    check_geometry("1280×720", layouts.get("dark_pad"), 1280, 720, "base", expect_status="隐藏")
+    check_geometry("1280×720", layouts.get("dark_pad"), 1280, 720, "base", expect_status="显示")
 
     # ── 1280×800 搜索（状态行显示，编辑条 136 高）──
     cfg = Path(tmpdir) / "cfg_kbfocus_base800"
@@ -4762,11 +4763,11 @@ def check_softkeyboard_focus(tmpdir, media):
         "MUVIK_FRAMEGRAB_AT_MS": "3000",
     })
     webdav = parse_layout(log)
-    check_geometry("WebDAV 地址输入", webdav, 1280, 800, "base", expect_status="隐藏")
+    check_geometry("WebDAV 地址输入", webdav, 1280, 800, "base", expect_status="显示")
     if webdav:
-        record("软键盘焦点", "WebDAV 地址输入：无状态行编辑条收缩不留空白",
-               webdav["editor"][3] * webdav["scale"] <= 116.0,
-               f"编辑条高 {webdav['editor'][3] * webdav['scale']:.0f}（搜索为 136）")
+        record("软键盘焦点", "WebDAV 地址输入：固定反馈行（格式提示）不跳动",
+               webdav["editor"][3] * webdav["scale"] >= 150.0,
+               f"编辑条高 {webdav['editor'][3] * webdav['scale']:.0f}（与搜索同 154）")
     if files:
         img = load_ppm_local(str(files[0]))
         record("软键盘焦点", "WebDAV 地址输入：抓帧渲染",

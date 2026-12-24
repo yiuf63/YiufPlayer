@@ -32,6 +32,14 @@
 
 namespace muvik::view {
 
+// 输入场景：搜索 / URL / 通用。搜索符号行给常用文件名字符，
+// URL 保留 http(s):// 与域名快捷键并替换已有协议前缀。
+enum class InputKind {
+    Generic = 0,
+    MediaSearch = 1,
+    Url = 2,
+};
+
 // 兼容 borealis 的 openForText 调用约定，便于批量替换。
 //
 // 为什么提供这个：DesktopImeManager::openForText 是 std::getline(std::cin)，
@@ -41,7 +49,8 @@ namespace muvik::view {
 // `muvik::view::openForText`，参数完全不变。
 void openForText(std::function<void(std::string)> f, const std::string& headerText = "",
                  const std::string& subText = "", int maxStringLength = 64,
-                 const std::string& initialText = "");
+                 const std::string& initialText = "",
+                 InputKind kind = InputKind::Generic);
 
 class VirtualKeyboard {
 public:
@@ -59,7 +68,8 @@ public:
                      std::function<void(std::string, bool)> onDone,
                      int maxLength = 128,
                      const std::string& hint = std::string(),
-                     std::function<Status(const std::string&)> statusProvider = {});
+                     std::function<Status(const std::string&)> statusProvider = {},
+                     InputKind kind = InputKind::Generic);
 };
 
 } // namespace muvik::view
