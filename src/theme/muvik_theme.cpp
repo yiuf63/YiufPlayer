@@ -131,6 +131,109 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
 
     set(t, "brls/list/listItem_value_color", p.textDim);
     set(t, "brls/spinner/bar_color", ui::rgba(p.accent, 0.43f));
+
+    // ── 底部停靠软键盘（三层：遮罩 / 悬浮编辑条 / 悬浮键盘外壳）──
+    // 设计取色来自实际评审规格：dark 面板 #182330、键 #29394A/功能 #223140、
+    // 主动作 #67BCEB、焦点 #3C8EBB + #8BD8FF；OLED 压到 #151A1F/#202830；
+    // light 面板 #F2F5F7、键 #D9E2EA、主动作 #117FB4（不整屏灰洗）。
+    const bool oled_theme = dark_theme && p.bg.r < 0.01f;
+    const NVGcolor kb_scrim = oled_theme
+        ? nvgRGBA(0, 0, 0, 173)                     // rgba(0,0,0,0.68)
+        : (dark_theme ? nvgRGBA(3, 7, 11, 148)      // rgba(3,7,11,0.58)
+                      : nvgRGBA(30, 38, 46, 89));   // rgba(30,38,46,0.35)
+    const NVGcolor kb_panel = oled_theme ? nvgRGB(0x15, 0x1A, 0x1F)
+                            : (dark_theme ? nvgRGB(0x18, 0x23, 0x30)
+                                          : nvgRGB(0xF2, 0xF5, 0xF7));
+    const NVGcolor kb_panel_border = oled_theme ? nvgRGB(0x2A, 0x34, 0x3D)
+                                    : (dark_theme ? nvgRGB(0x30, 0x43, 0x54)
+                                                  : nvgRGB(0xC3, 0xD0, 0xDC));
+    const NVGcolor kb_editor_bg = oled_theme ? nvgRGBA(0x15, 0x1A, 0x1F, 245)
+                                 : (dark_theme ? nvgRGBA(0x18, 0x23, 0x30, 245)
+                                               : nvgRGBA(0xF2, 0xF5, 0xF7, 245));
+    const NVGcolor kb_input_bg = oled_theme ? nvgRGB(0x0B, 0x0F, 0x13)
+                                : (dark_theme ? nvgRGB(0x0F, 0x18, 0x22)
+                                              : nvgRGB(0xFF, 0xFF, 0xFF));
+    const NVGcolor kb_input_border = oled_theme ? nvgRGB(0x2A, 0x34, 0x3D)
+                                    : (dark_theme ? nvgRGB(0x30, 0x43, 0x54)
+                                                  : nvgRGB(0xBC, 0xCA, 0xD6));
+    const NVGcolor kb_text = dark_theme ? nvgRGB(0xF2, 0xF5, 0xF7)
+                                        : nvgRGB(0x1B, 0x26, 0x32);
+    const NVGcolor kb_text_muted = oled_theme ? nvgRGB(0x93, 0xA4, 0xB6)
+                                 : (dark_theme ? nvgRGB(0x9A, 0xAA, 0xBD)
+                                               : nvgRGB(0x56, 0x66, 0x73));
+    const NVGcolor kb_cursor = dark_theme ? nvgRGB(0x74, 0xC7, 0xF4)
+                                          : nvgRGB(0x11, 0x7F, 0xB4);
+    const NVGcolor kb_shadow = oled_theme ? nvgRGBA(0, 0, 0, 92)
+                              : (dark_theme ? nvgRGBA(0, 0, 0, 71)
+                                            : nvgRGBA(20, 30, 40, 46));
+    const NVGcolor kb_key_fill = oled_theme ? nvgRGB(0x20, 0x28, 0x30)
+                                : (dark_theme ? nvgRGB(0x29, 0x39, 0x4A)
+                                              : nvgRGB(0xD9, 0xE2, 0xEA));
+    const NVGcolor kb_key_text = dark_theme ? nvgRGB(0xE8, 0xED, 0xF2)
+                                            : nvgRGB(0x1B, 0x26, 0x32);
+    const NVGcolor kb_func_fill = oled_theme ? nvgRGB(0x1B, 0x23, 0x2B)
+                                 : (dark_theme ? nvgRGB(0x22, 0x31, 0x40)
+                                               : nvgRGB(0xC9, 0xD5, 0xDF));
+    const NVGcolor kb_func_border = oled_theme ? nvgRGB(0x30, 0x3C, 0x47)
+                                    : (dark_theme ? nvgRGB(0x35, 0x49, 0x5B)
+                                                  : nvgRGB(0x9F, 0xB1, 0xC1));
+    const NVGcolor kb_primary_fill = dark_theme ? nvgRGB(0x67, 0xBC, 0xEB)
+                                                : nvgRGB(0x11, 0x7F, 0xB4);
+    const NVGcolor kb_primary_pressed = dark_theme ? nvgRGB(0x3E, 0x93, 0xC4)
+                                                   : nvgRGB(0x0C, 0x66, 0x94);
+    const NVGcolor kb_primary_text = dark_theme ? nvgRGB(0x08, 0x20, 0x2D)
+                                                : nvgRGB(0xFF, 0xFF, 0xFF);
+    const NVGcolor kb_primary_disabled_fill = dark_theme ? nvgRGB(0x18, 0x21, 0x2B)
+                                                         : nvgRGB(0xC6, 0xD1, 0xDB);
+    const NVGcolor kb_primary_disabled_text = dark_theme ? nvgRGB(0x53, 0x61, 0x71)
+                                                         : nvgRGB(0x7E, 0x8D, 0x9B);
+    const NVGcolor kb_clear_border = oled_theme ? nvgRGB(0x30, 0x3C, 0x47)
+                                   : (dark_theme ? nvgRGB(0x35, 0x49, 0x5B)
+                                                 : nvgRGB(0xA9, 0xB9, 0xC7));
+    const NVGcolor kb_focus_fill = nvgRGB(0x3C, 0x8E, 0xBB);
+    const NVGcolor kb_focus_ring = nvgRGB(0x8B, 0xD8, 0xFF);
+    const NVGcolor kb_status_success = dark_theme ? nvgRGB(0x72, 0xC9, 0xF2)
+                                                  : nvgRGB(0x11, 0x7F, 0xB4);
+    const NVGcolor kb_status_warn = dark_theme ? nvgRGB(0xF0, 0xB5, 0x6A)
+                                               : nvgRGB(0xA3, 0x5A, 0x00);
+    const NVGcolor kb_hint_key = oled_theme ? nvgRGB(0x20, 0x28, 0x30)
+                                : (dark_theme ? nvgRGB(0x22, 0x31, 0x40)
+                                              : nvgRGB(0xD9, 0xE2, 0xEA));
+    const NVGcolor kb_hint_border = oled_theme ? nvgRGB(0x30, 0x3C, 0x47)
+                                   : (dark_theme ? nvgRGB(0x35, 0x49, 0x5B)
+                                                 : nvgRGB(0x9F, 0xB1, 0xC1));
+    set(t, "muvik/keyboard/scrim", kb_scrim);
+    set(t, "muvik/keyboard/panel", kb_panel);
+    set(t, "muvik/keyboard/panel_border", kb_panel_border);
+    set(t, "muvik/keyboard/editor_bg", kb_editor_bg);
+    set(t, "muvik/keyboard/editor_border", kb_panel_border);
+    set(t, "muvik/keyboard/input_bg", kb_input_bg);
+    set(t, "muvik/keyboard/input_border", kb_input_border);
+    set(t, "muvik/keyboard/text", kb_text);
+    set(t, "muvik/keyboard/text_muted", kb_text_muted);
+    set(t, "muvik/keyboard/cursor", kb_cursor);
+    set(t, "muvik/keyboard/shadow", kb_shadow);
+    set(t, "muvik/keyboard/key_fill", kb_key_fill);
+    set(t, "muvik/keyboard/key_text", kb_key_text);
+    set(t, "muvik/keyboard/func_fill", kb_func_fill);
+    set(t, "muvik/keyboard/func_border", kb_func_border);
+    set(t, "muvik/keyboard/primary_fill", kb_primary_fill);
+    set(t, "muvik/keyboard/primary_pressed", kb_primary_pressed);
+    set(t, "muvik/keyboard/primary_text", kb_primary_text);
+    set(t, "muvik/keyboard/primary_disabled_fill", kb_primary_disabled_fill);
+    set(t, "muvik/keyboard/primary_disabled_border", kb_primary_disabled_text);
+    set(t, "muvik/keyboard/primary_disabled_text", kb_primary_disabled_text);
+    set(t, "muvik/keyboard/clear_fill", kb_panel);
+    set(t, "muvik/keyboard/clear_border", kb_clear_border);
+    set(t, "muvik/keyboard/clear_text", kb_key_text);
+    set(t, "muvik/keyboard/focus_fill", kb_focus_fill);
+    set(t, "muvik/keyboard/focus_ring", kb_focus_ring);
+    set(t, "muvik/keyboard/focus_text", nvgRGB(0xFF, 0xFF, 0xFF));
+    set(t, "muvik/keyboard/hover_border", nvgRGB(0x7F, 0xA9, 0xC2));
+    set(t, "muvik/keyboard/status_success", kb_status_success);
+    set(t, "muvik/keyboard/status_warn", kb_status_warn);
+    set(t, "muvik/keyboard/hint_key", kb_hint_key);
+    set(t, "muvik/keyboard/hint_border", kb_hint_border);
 }
 #endif
 

@@ -149,7 +149,7 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
                              std::to_string(state->maxLength));
         if (statusProvider) {
             const Status st = statusProvider(state->text);
-            dialog->setSearchStatus(st.count, st.title);
+            dialog->setSearchStatus(st.count, st.title, st.no_results);
             if (st.result_count > 0) {
                 dialog->setSubmitLabel(
                     i18n::tr("keyboard.view_results", "查看结果") +

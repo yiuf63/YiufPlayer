@@ -22,6 +22,7 @@
 #include <borealis/core/i18n.hpp>
 #include <borealis/core/util.hpp>
 #include <borealis/views/label.hpp>
+#include <algorithm>
 
 namespace brls
 {
@@ -457,6 +458,17 @@ void Label::draw(NVGcontext* vg, float x, float y, float width, float height, St
     nvgTextLineHeight(vg, this->lineHeight);
     nvgFillColor(vg, a(this->textColor));
 
+    // Muvik 补丁：输入光标使用主题光标色（键盘 #74C7F4），缺失时退回文字色。
+    try
+    {
+        NVGcolor c = ctx->theme["muvik/keyboard/cursor"];
+        c.a *= this->getAlpha();
+        nvgTextCursorColor(vg, c);
+    }
+    catch (const std::exception&)
+    {
+    }
+
     // Edit cursor
     if (this->cursor >= (int)CursorPosition::END) {
         // blink
@@ -504,7 +516,51 @@ void Label::draw(NVGcontext* vg, float x, float y, float width, float height, St
         else if (vertAlign == NVG_ALIGN_BOTTOM)
             textY += height;
 
-        nvgTextWithCursor(vg, textX, textY, this->truncatedText.c_str(), nullptr, cursor_position);
+        // Muvik 补丁：单行编辑输入横向滚动，始终让光标落在可见宽度内。
+        // 注意用 this->cursor 而不是 cursor_position：光标闪烁隐藏的那半秒
+        // 仍保持同一滚动位置，不能在「截断省略号」与「滚动窗口」之间来回跳。
+        if (this->cursorFollow_ && this->cursor >= 0 &&
+            this->requiredWidth > width + 1.0f && !this->fullText.empty())
+        {
+            const int focusCp = std::max(0, this->cursor);
+            size_t byteOff = 0;
+            int cp = 0;
+            while (byteOff < this->fullText.size() && cp < focusCp)
+            {
+                unsigned char c = static_cast<unsigned char>(this->fullText[byteOff]);
+                size_t len = (c < 0x80) ? 1 : ((c >> 5) == 0x6 ? 2 : ((c >> 4) == 0xE ? 3 : 4));
+                byteOff = std::min(this->fullText.size(), byteOff + len);
+                ++cp;
+            }
+            const std::string prefix = this->fullText.substr(0, byteOff);
+            float caretX = 0.0f;
+            nvgSave(vg);
+            nvgResetTransform(vg);
+            nvgFontSize(vg, this->fontSize);
+            nvgTextAlign(vg, NVG_ALIGN_LEFT | vertAlign);
+            nvgFontFaceId(vg, this->font);
+            float pb[4] = {0, 0, 0, 0};
+            nvgTextBounds(vg, 0, 0, prefix.c_str(), nullptr, pb);
+            caretX = std::max(0.0f, pb[2] - pb[0]);
+            nvgRestore(vg);
+
+            const float pad = 8.0f;
+            float scrollX = std::max(0.0f, this->requiredWidth - width + pad);
+            if (caretX < scrollX + pad)
+                scrollX = std::max(0.0f, caretX - pad);
+            else if (caretX > scrollX + width - pad)
+                scrollX = std::min(std::max(0.0f, this->requiredWidth - width + pad),
+                                   caretX - width + pad);
+
+            nvgSave(vg);
+            nvgScissor(vg, x, y, width, height);
+            nvgTextWithCursor(vg, textX - scrollX, textY, this->fullText.c_str(), nullptr, cursor_position);
+            nvgRestore(vg);
+        }
+        else
+        {
+            nvgTextWithCursor(vg, textX, textY, this->truncatedText.c_str(), nullptr, cursor_position);
+        }
     }
 }
 

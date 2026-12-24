@@ -151,6 +151,9 @@ class Label : public View
 
     static inline bool OPENCC_ON = true;
     void setCursor(int cursor);
+    // Muvik 补丁：编辑输入框在文本超宽时横向滚动，保持光标可见（不占用计数区）。
+    void setCursorFollow(bool enable) { cursorFollow_ = enable; }
+    bool isCursorFollow() const { return cursorFollow_; }
 
   protected:
     std::string truncatedText;
@@ -174,6 +177,7 @@ class Label : public View
     bool animated     = false; // should it animate?
     bool animating    = false; // currently animating?
     int cursor        = -2;
+    bool cursorFollow_ = false;
     Time cursor_blink = 0;
 
     Timer scrollingTimer;

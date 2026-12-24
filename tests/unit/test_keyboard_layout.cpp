@@ -1,4 +1,5 @@
-// 单元测试：屏幕软键盘底部停靠布局的纯几何计算。
+// 单元测试：屏幕软键盘三层浮层（遮罩 / 悬浮编辑条 / 悬浮键盘外壳）
+// 的纯几何计算与 12 列主网格比例（以评审给出的物理像素规格为准）。
 #include "borealis/views/keyboard_layout.hpp"
 #include "test_framework.hpp"
 
@@ -13,50 +14,97 @@ static bool near(float a, float b, float eps = 0.05f) {
 int main() {
     TEST_SUITE();
 
-    TEST_BEGIN("软键盘布局 / 面板高度与屏高比例");
-    for (float h : {720.0f, 800.0f, 854.0f}) {
-        const float dock = dockHeight(h);
-        const float ratio = dock / h;
-        CHECK_TRUE(ratio >= 0.45f && ratio <= 0.52f, "面板约占屏高 45%–52%");
+    TEST_BEGIN("软键盘布局 / 断点与 1280×800 基准");
+    CHECK_TRUE(densityFor(900.0f) == Density::Compact, "900 宽走 Compact");
+    CHECK_TRUE(densityFor(1280.0f) == Density::Base, "1280 宽走 Base");
+    CHECK_TRUE(densityFor(1920.0f) == Density::Large, "1920 宽走 Large");
+    {
+        const Metrics m = metricsFor(1280.0f, 800.0f, true, false);
+        CHECK_TRUE(near(m.editor_w, 960.0f), "编辑条宽 960（720–960）");
+        CHECK_TRUE(near(m.editor_x, 160.0f), "编辑条居中 x=160");
+        CHECK_TRUE(near(m.editor_y, 32.0f), "编辑条距顶 32");
+        CHECK_TRUE(m.editor_h >= 112.0f && m.editor_h <= 136.0f, "有状态行编辑条高 112–136");
+        CHECK_TRUE(near(m.shell_x, 24.0f), "键盘左右安全边距 24");
+        CHECK_TRUE(near(m.phys_w - (m.shell_x + m.shell_w), 24.0f), "键盘右侧安全边距 24");
+        CHECK_TRUE(near(m.shell_bottom, 16.0f), "键盘底部边距 16");
+        CHECK_TRUE(m.shell_h >= 330.0f && m.shell_h <= 350.0f, "键盘外壳高 330–350（非 47% 半屏）");
+        CHECK_TRUE(near(m.key_h, 48.0f), "普通键高 48");
+        CHECK_TRUE(near(m.key_gap, 8.0f), "键间距 8");
+        CHECK_TRUE(m.row_gap >= 6.0f && m.row_gap <= 8.0f, "行距 6–8");
+        CHECK_TRUE(kColumns == 12, "12 列主网格");
+        CHECK_TRUE(near(keyColumnWidth(m), 91.3333f, 0.02f), "12 列单列宽 91.33");
+        CHECK_TRUE(primaryWidth(m) >= 220.0f && primaryWidth(m) <= 240.0f, "主动作固定宽 220–240");
+        CHECK_TRUE(near(spanWidth(m, 1.5f), 1.5f * keyColumnWidth(m) + 0.5f * m.key_gap, 0.02f),
+                   "1.5u 键宽 = 1.5 列 + 0.5 间距");
+        CHECK_TRUE(near(spanWidth(m, 5.0f), 5.0f * keyColumnWidth(m) + 4.0f * m.key_gap, 0.02f),
+                   "空格 5u");
+        const Rect editor{0.0f, m.editor_y, m.phys_w, m.editor_h};
+        const Rect shell{m.shell_x, m.shell_y, m.shell_w, m.shell_h};
+        CHECK_TRUE(shell.y - (editor.y + editor.h) >= 32.0f, "编辑条与键盘间距 ≥32");
+        CHECK_FALSE(rectsOverlap(editor, shell), "编辑条与键盘不相交");
+        CHECK_TRUE(near(m.shell_y + m.shell_h + m.shell_bottom, m.phys_h),
+                   "键盘外壳底边 + 底部边距 = 屏高（不贴边）");
+        const float hintsTop = m.shell_y + m.pad_top + m.keyboard_h + m.hints_gap;
+        const Rect hints{m.shell_x + m.pad_x, hintsTop,
+                         m.shell_w - 2.0f * m.pad_x, m.hints_h};
+        CHECK_TRUE(rectInside(hints, shell), "提示栏在键盘外壳内部");
+        CHECK_TRUE(near(hintsTop + m.hints_h + m.pad_bottom, m.shell_y + m.shell_h),
+                   "提示栏底 + 底内边距 = 外壳底");
+        CHECK_TRUE(near(m.hint_font, 14.0f) && near(m.hint_icon, 20.0f) && near(m.hint_gap, 20.0f),
+                   "提示栏图标 20 / 文字 14 / 间距 20");
     }
-    CHECK_TRUE(near(dockHeight(800.0f), 376.0f), "1280×800 下 376px（360–420 区间）");
-    CHECK_TRUE(near(dockHeight(720.0f), 338.4f), "1280×720（1920×1080 逻辑）按比例缩到 338.4");
-    CHECK_TRUE(near(dockHeight(854.0f), 401.38f, 0.1f), "900×600 逻辑高 854 下按比例放大");
-    CHECK_TRUE(dockHeight(400.0f) >= kDockMin, "极矮窗口受最小高度保护");
-    CHECK_TRUE(dockHeight(1200.0f) <= kDockMax, "超高窗口受最大高度保护");
+    {
+        const Metrics m = metricsFor(1280.0f, 800.0f, false, false);
+        CHECK_TRUE(near(m.editor_h, 114.0f), "WebDAV 无状态行时编辑条收缩到 114（112–136）");
+        CHECK_TRUE(m.editor_h < metricsFor(1280.0f, 800.0f, true, false).editor_h,
+                   "无状态行不留空白区");
+    }
 
-    TEST_BEGIN("软键盘布局 / 行高与面板内部分配");
-    for (float h : {720.0f, 800.0f, 854.0f}) {
-        const float row = keyRowHeight(h);
-        CHECK_TRUE(row >= 44.0f, "键高不低于 44dp 触控下限");
-        const float used = kDividerHeight + kKeyboardTopGap
-                           + keyboardHeight(h)
-                           + kHintsTopGap + kHintsHeight + kHintsBottomPad;
-        CHECK_TRUE(near(used, dockHeight(h), 0.1f),
-                   "分隔线 + 键盘 + 提示栏恰好填满面板高度，不溢出");
+    TEST_BEGIN("软键盘布局 / 1920×1080 大屏适配");
+    {
+        const Metrics m = metricsFor(1920.0f, 1080.0f, true, false);
+        CHECK_TRUE(near(m.shell_w, 1440.0f), "1920 键盘最大宽 1440");
+        CHECK_TRUE(near(m.shell_x, 240.0f), "1920 键盘居中、左右留白");
+        CHECK_TRUE(m.shell_h >= 350.0f && m.shell_h <= 390.0f, "1920 键盘外壳高约 370");
+        CHECK_TRUE(m.key_h >= 52.0f && m.key_h <= 56.0f, "1920 键高 52–56");
+        CHECK_TRUE(near(m.key_font, 20.0f), "1920 字母字号 20");
+        CHECK_TRUE(near(m.editor_w, 1080.0f), "1920 编辑条最大宽 1080");
+        CHECK_TRUE(m.editor_h >= 112.0f && m.editor_h <= 136.0f, "1920 编辑条高 112–136");
+        CHECK_TRUE(primaryWidth(m) >= 220.0f && primaryWidth(m) <= 240.0f,
+                   "1920 主按钮仍固定 220–240，不随屏幕无限放大");
+        CHECK_TRUE(rectsOverlap(Rect{0,0,1,1}, Rect{0,0,1,1}), "重叠辅助函数可用");
+        CHECK_TRUE(m.shell_y - (m.editor_y + m.editor_h) >= 32.0f, "1920 编辑条与键盘间距充足");
     }
 
-    TEST_BEGIN("软键盘布局 / 输入区与键盘不重叠");
-    const Rect card{48.0f, 24.0f, 1184.0f, 174.0f};
-    const Rect box{68.0f, 86.0f, 1144.0f, 64.0f};
-    for (float h : {720.0f, 800.0f, 854.0f}) {
-        const float top = dockTop(h);
-        const Rect panel{0.0f, top, 1280.0f, dockHeight(h)};
-        CHECK_FALSE(rectsOverlap(card, panel), "输入区与键盘面板不相交");
-        CHECK_FALSE(rectsOverlap(box, panel), "输入框与键盘面板不相交");
-        CHECK_TRUE(top - (card.y + card.h) >= 60.0f, "输入区与键盘之间保留明显间隔");
-        CHECK_TRUE(near(panel.y + panel.h, h), "键盘面板底边贴屏幕底部");
+    TEST_BEGIN("软键盘布局 / 900×600 小窗适配");
+    {
+        const Metrics m = metricsFor(900.0f, 600.0f, true, false);
+        CHECK_TRUE(near(m.shell_x, 12.0f), "900 键盘左右 12");
+        CHECK_TRUE(near(m.phys_w - (m.shell_x + m.shell_w), 12.0f), "900 键盘右侧 12");
+        CHECK_TRUE(near(m.shell_w, 876.0f), "900 键盘宽 876");
+        CHECK_TRUE(m.key_h >= 42.0f && m.key_h <= 44.0f, "900 键高 42–44（不整体等比缩小）");
+        CHECK_TRUE(m.key_font >= 15.0f, "900 字号 ≥15");
+        CHECK_TRUE(m.row_gap >= 4.0f && m.row_gap <= 5.0f, "900 行距 4–5");
+        CHECK_TRUE(m.editor_h <= 112.0f, "900 编辑条 ≤112 高");
+        CHECK_TRUE(near(m.editor_w, 868.0f), "900 编辑条 calc(100%-32px)");
+        CHECK_TRUE(m.shell_y - (m.editor_y + m.editor_h) >= 160.0f,
+                   "900 编辑条与键盘之间至少留 160px 可见结果区");
+        CHECK_TRUE(near(primaryWidth(m), spanWidth(m, 2.0f), 0.05f),
+                   "900 主按钮按 2u 比例");
+        CHECK_TRUE(rectsOverlap(Rect{0,0,2,2}, Rect{1,1,2,2}), "相交矩形判定可用");
+        CHECK_FALSE(rectsOverlap(Rect{0,0,2,2}, Rect{2,0,2,2}), "边缘相接不算重叠");
     }
-    const Rect a{0, 0, 10, 10};
-    const Rect b{5, 5, 10, 10};
-    CHECK_TRUE(rectsOverlap(a, b), "相交矩形判定为重叠");
-    const Rect c{10, 0, 10, 10};
-    CHECK_FALSE(rectsOverlap(a, c), "边缘相接不算重叠");
 
     TEST_BEGIN("软键盘布局 / 动效与 reduced motion");
-    CHECK_TRUE(near(slideMs(false), 180.0f), "默认上滑 180ms（150–220ms）");
-    CHECK_TRUE(slideMs(false) >= 150.0f && slideMs(false) <= 220.0f, "上滑时长落在 150–220ms");
-    CHECK_TRUE(slideMs(true) == 0.0f, "reduced motion 时动画降级为 0ms");
+    {
+        const Metrics normal = metricsFor(1280.0f, 800.0f, true, false);
+        CHECK_TRUE(normal.slide_ms >= 150.0f && normal.slide_ms <= 220.0f,
+                   "键盘外壳上移动效 150–220ms（160ms）");
+        CHECK_TRUE(near(normal.editor_slide_ms, 180.0f), "编辑条动效 180ms");
+        const Metrics reduced = metricsFor(1280.0f, 800.0f, true, true);
+        CHECK_TRUE(reduced.slide_ms == 0.0f && reduced.editor_slide_ms == 0.0f,
+                   "reduced motion 时全部降级为 0ms");
+    }
     CHECK_TRUE(near(easeOut(0.0f), 0.0f), "缓出起点 0");
     CHECK_TRUE(near(easeOut(0.5f), 0.75f), "缓出中点 0.75");
     CHECK_TRUE(near(easeOut(1.0f), 1.0f), "缓出终点 1");

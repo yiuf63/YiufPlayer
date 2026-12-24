@@ -28,7 +28,8 @@ namespace brls
 class Hint : public Box
 {
   public:
-    Hint(std::shared_ptr<Action> action, bool allowAButtonTouch = false);
+    Hint(std::shared_ptr<Action> action, bool allowAButtonTouch = false,
+         float uiScale = 1.0f, bool compact = false);
     static std::string getKeyIcon(ControllerButton button, bool ignoreKeysSwap = false);
 
     // Muvik 补丁：底栏提示改为「紧凑低对比胶囊」。
@@ -40,6 +41,8 @@ class Hint : public Box
 
   private:
     std::shared_ptr<Action> action;
+    float uiScale_ = 1.0f;
+    bool compact_ = false;
 
     BRLS_BIND(Label, icon, "icon");
     BRLS_BIND(Label, hint, "hint");
@@ -73,11 +76,16 @@ class Hints : public Box
 
     static View* create();
 
+    // Muvik 补丁：屏幕软键盘内的紧凑提示栏（图标 20、文字 14、间距 20 物理像素）。
+    void setCompact(bool compact, float uiScale = 1.0f);
+
   private:
     void refillHints(View* focusView);
     bool addUnableAButtonAction = true;
     bool allowAButtonTouch      = false;
     bool forceShown             = false;
+    bool hintCompact_           = false;
+    float hintScale_            = 1.0f;
 
     VoidEvent::Subscription hintSubscription;
 };

@@ -107,6 +107,8 @@ struct NVGstate {
 	float fontQuality;
 	int textAlign;
 	int fontId;
+	NVGcolor textCursorColor;
+	int textCursorColorSet;
 };
 typedef struct NVGstate NVGstate;
 
@@ -697,6 +699,14 @@ void nvgReset(NVGcontext* ctx)
 	state->fontQuality = 1.0f;
 	state->textAlign = NVG_ALIGN_LEFT | NVG_ALIGN_BASELINE;
 	state->fontId = 0;
+	state->textCursorColorSet = 0;
+}
+
+void nvgTextCursorColor(NVGcontext* ctx, NVGcolor color)
+{
+	NVGstate* state = nvg__getState(ctx);
+	state->textCursorColor = color;
+	state->textCursorColorSet = 1;
 }
 
 // State setting
@@ -2665,9 +2675,17 @@ float nvgTextWithCursor(NVGcontext* ctx, float x, float y, const char* string, c
 			caret_top -= (23.0f - caret_h) * 0.5f;
 			caret_h = 23.0f;
 		}
+		// Muvik 补丁：光标 2px，颜色可由 Label 按主题设置。
+		NVGpaint oldFill = state->fill;
+		if (state->textCursorColorSet) {
+			nvgFillColor(ctx, state->textCursorColor);
+		}
 		nvgBeginPath(ctx);
-		nvgRect(ctx, cursorX / scale, caret_top, 1.5f, caret_h);
+		nvgRect(ctx, cursorX / scale, caret_top, 2.0f, caret_h);
 		nvgFill(ctx);
+		if (state->textCursorColorSet) {
+			state->fill = oldFill;
+		}
 	}
 
 	return iter.nextx / scale;

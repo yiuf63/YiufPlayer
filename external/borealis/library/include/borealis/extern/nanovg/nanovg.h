@@ -608,6 +608,9 @@ void nvgFontFace(NVGcontext* ctx, const char* font);
 float nvgText(NVGcontext* ctx, float x, float y, const char* string, const char* end);
 float nvgTextWithCursor(NVGcontext* ctx, float x, float y, const char* string, const char* end, int cursor);
 
+// Muvik 补丁：文本输入光标独立颜色（Muvik 键盘 #74C7F4 / 2px）。
+void nvgTextCursorColor(NVGcontext* ctx, NVGcolor color);
+
 // Draws multi-line text string at specified location wrapped at the specified width. If end is specified only the sub-string up to the end is drawn.
 // The text is split at word boundaries or when new-line characters are encountered.
 // Words longer than the max width are slit at nearest character (i.e. no hyphenation).

@@ -9,6 +9,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
 
 #ifdef __PSV__
 #define EDIT_TEXT_DIALOG_POP_ANIMATION TransitionAnimation::NONE
@@ -25,7 +28,7 @@ namespace brls
 
 namespace
 {
-// 读取主题键；旧主题缺少 `brls/highlight/text` 时给出安全兜底，
+// 读取主题键；旧主题缺少 `muvik/keyboard/*` 时给出安全兜底，
 // 不能因为一个颜色键让整个键盘绘制中断。
 NVGcolor themeColorOr(const char* key, NVGcolor fallback)
 {
@@ -39,22 +42,15 @@ NVGcolor themeColorOr(const char* key, NVGcolor fallback)
     }
 }
 
-float keyboardLayoutHeight(float screenH)
+NVGcolor mixColor(NVGcolor c, float factor)
 {
-    return keyboard_layout::dockHeight(screenH);
+    c.r = std::clamp(c.r * factor, 0.0f, 1.0f);
+    c.g = std::clamp(c.g * factor, 0.0f, 1.0f);
+    c.b = std::clamp(c.b * factor, 0.0f, 1.0f);
+    return c;
 }
 
-// Muvik 补丁：屏幕键盘按键。
-//
-// 原实现是裸 Box + 固定 `brls/text` 的 Label。焦点高亮由 borealis 画
-// `brls/highlight/background`，在深色主题是近白底 —— 白底白字完全不可见；
-// 浅色主题是强调蓝底，深色字对比也不足。
-// 这里每帧按「是否聚焦 + 是否主按钮（完成）」从主题取文字颜色：
-//   · 聚焦：brls/highlight/text（与高亮底成对）
-//   · 未聚焦且主按钮：brls/button/primary_enabled_text（强调底上的字）
-//   · 其他：brls/text
-// 主题切换时下一帧自动更新，不依赖 onFocusGained 的一次性赋值。
-// 弹窗右上角 40dp 圆形关闭按钮（距边缘 16dp）。
+// 弹窗编辑条右上角圆形关闭按钮（尺寸由 EditTextDialog 按物理像素设置）。
 class CloseCircle : public Box
 {
   public:
@@ -63,8 +59,8 @@ class CloseCircle : public Box
     {
         this->setFocusable(true);
         this->setHideHighlight(true);
-        this->setWidth(44.0f);
-        this->setHeight(44.0f);
+        this->setWidth(36.0f);
+        this->setHeight(36.0f);
         this->registerAction("hints/ok"_i18n, BUTTON_A, [this](View*) {
             if (on_click_) on_click_();
             return true;
@@ -81,24 +77,38 @@ class CloseCircle : public Box
         const float cx = x + width * 0.5f;
         const float cy = y + height * 0.5f;
         const float r = width * 0.5f;
+        const float s = std::max(0.65f, width / 36.0f);
+
+        NVGcolor fill = themeColorOr("muvik/keyboard/func_fill", nvgRGB(34, 49, 64));
+        NVGcolor border = themeColorOr("muvik/keyboard/func_border", nvgRGB(53, 73, 91));
+        NVGcolor fg = themeColorOr("muvik/keyboard/key_text", nvgRGB(232, 237, 242));
+        if (focused)
+        {
+            fill = themeColorOr("muvik/keyboard/focus_fill", nvgRGB(60, 142, 187));
+            border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(139, 216, 255));
+            fg = themeColorOr("muvik/keyboard/focus_text", nvgRGB(255, 255, 255));
+        }
+        else if (hovered)
+        {
+            border = themeColorOr("muvik/keyboard/hover_border", nvgRGB(127, 169, 194));
+        }
         nvgBeginPath(vg);
         nvgCircle(vg, cx, cy, r);
-        nvgFillColor(vg, nvgRGBA(255, 255, 255, focused ? 28 : (hovered ? 20 : 12)));
+        nvgFillColor(vg, fill);
         nvgFill(vg);
         nvgBeginPath(vg);
-        nvgCircle(vg, cx, cy, r - 0.75f);
-        nvgStrokeColor(vg, focused ? themeColorOr("brls/highlight/color1", nvgRGB(111, 199, 255))
-                                   : themeColorOr("brls/header/border", nvgRGB(80, 90, 100)));
-        nvgStrokeWidth(vg, focused ? 2.0f : 1.0f);
+        nvgCircle(vg, cx, cy, r - (focused ? 1.0f * s : 0.5f * s));
+        nvgStrokeColor(vg, border);
+        nvgStrokeWidth(vg, focused ? 2.0f * s : 1.0f * s);
         nvgStroke(vg);
-        const float d = 6.5f;
+        const float d = width * 0.18f;
         nvgBeginPath(vg);
         nvgMoveTo(vg, cx - d, cy - d);
         nvgLineTo(vg, cx + d, cy + d);
         nvgMoveTo(vg, cx + d, cy - d);
         nvgLineTo(vg, cx - d, cy + d);
-        nvgStrokeColor(vg, themeColorOr("brls/text", nvgRGB(235, 240, 245)));
-        nvgStrokeWidth(vg, 2.0f);
+        nvgStrokeColor(vg, fg);
+        nvgStrokeWidth(vg, std::max(1.5f, width * 0.055f));
         nvgStroke(vg);
         Box::draw(vg, x, y, width, height, style, ctx);
     }
@@ -107,12 +117,29 @@ class CloseCircle : public Box
     std::function<void()> on_click_;
 };
 
+enum class KeyRole
+{
+    Normal,   // 字符 / 数字 / 空格
+    Function, // Shift / 退格 / 符号 / 字母 / URL 快捷
+    Primary,  // 完成 / 查看结果
+    Clear,    // 清空（次级描边）
+};
+
+// 屏幕键盘按键：自绘主题角色色 + 统一蓝色焦点（#3C8EBB + 2px #8BD8FF）
+// + 按下 0.97 缩放反馈；不使用纯白反色焦点。
 class KeyboardKey : public Box
 {
   public:
-    KeyboardKey(std::string text, bool primary, bool debugFocus)
-        : text_(std::move(text)), primary_(primary), debugFocus_(debugFocus)
+    KeyboardKey(std::string text, KeyRole role, bool debugFocus, float uiScale)
+        : text_(std::move(text))
+        , role_(role)
+        , debugFocus_(debugFocus)
+        , uiScale_(uiScale)
     {
+        this->setHideHighlight(true);
+        this->setHideHighlightBackground(true);
+        this->setHideHighlightBorder(true);
+        this->setFocusable(true);
     }
 
     void setKeyLabel(Label* label)
@@ -133,34 +160,98 @@ class KeyboardKey : public Box
         this->setActionAvailable(BUTTON_A, enabled);
     }
 
+    bool isKeyEnabled() const { return enabled_; }
+    void setKeyRadius(float radius) { radius_ = radius; }
+    void setPressed(bool pressed)
+    {
+        pressed_ = pressed;
+        if (pressed)
+            pressUntil_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(110);
+        else
+            pressUntil_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(110);
+    }
+    void triggerPress()
+    {
+        pressUntil_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(110);
+    }
+
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               Style style, FrameContext* ctx) override
     {
         const bool hovered = Application::getInputType() == InputType::MOUSE &&
                              Application::getHoveredView() == this;
-        if (label_)
+        const bool focused = isFocused();
+        const bool pressed = pressed_ || std::chrono::steady_clock::now() < pressUntil_;
+
+        // 主题角色色
+        NVGcolor fill = themeColorOr("muvik/keyboard/key_fill", nvgRGB(41, 57, 74));
+        NVGcolor border = nvgRGB(0, 0, 0);
+        NVGcolor fg = themeColorOr("muvik/keyboard/key_text", nvgRGB(232, 237, 242));
+        bool hasBorder = false;
+        float borderW = 1.0f * uiScale_;
+        float ringW = 0.0f;
+
+        if (!enabled_)
         {
-            if (!enabled_)
-            {
-                NVGcolor c = themeColorOr("brls/text_disabled", nvgRGB(140, 146, 156));
-                c.a = 0.55f;
-                label_->setTextColor(c);
-            }
-            else if (isFocused())
-                label_->setTextColor(themeColorOr("brls/highlight/text", nvgRGB(255, 255, 255)));
-            else if (hovered)
-                label_->setTextColor(themeColorOr("brls/highlight/color1", nvgRGB(111, 199, 255)));
-            else if (primary_)
-                label_->setTextColor(themeColorOr("brls/button/primary_enabled_text", nvgRGB(255, 255, 255)));
-            else
-                label_->setTextColor(themeColorOr("brls/text", nvgRGB(255, 255, 255)));
+            fill = themeColorOr(role_ == KeyRole::Primary
+                                    ? "muvik/keyboard/primary_disabled_fill"
+                                    : "muvik/keyboard/func_fill",
+                                nvgRGB(24, 33, 43));
+            border = themeColorOr("muvik/keyboard/primary_disabled_border", nvgRGB(83, 97, 113));
+            fg = themeColorOr("muvik/keyboard/primary_disabled_text", nvgRGB(83, 97, 113));
+            hasBorder = true;
         }
+        else if (focused)
+        {
+            fill = themeColorOr("muvik/keyboard/focus_fill", nvgRGB(60, 142, 187));
+            border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(139, 216, 255));
+            fg = themeColorOr("muvik/keyboard/focus_text", nvgRGB(255, 255, 255));
+            ringW = 2.0f * uiScale_;
+        }
+        else
+        {
+            switch (role_)
+            {
+                case KeyRole::Primary:
+                    fill = themeColorOr("muvik/keyboard/primary_fill", nvgRGB(103, 188, 235));
+                    fg = themeColorOr("muvik/keyboard/primary_text", nvgRGB(8, 32, 45));
+                    if (pressed)
+                        fill = themeColorOr("muvik/keyboard/primary_pressed", nvgRGB(62, 147, 196));
+                    break;
+                case KeyRole::Clear:
+                    fill = themeColorOr("muvik/keyboard/clear_fill", nvgRGB(24, 35, 48));
+                    border = themeColorOr("muvik/keyboard/clear_border", nvgRGB(53, 73, 91));
+                    fg = themeColorOr("muvik/keyboard/clear_text", nvgRGB(232, 237, 242));
+                    hasBorder = true;
+                    break;
+                case KeyRole::Function:
+                    fill = themeColorOr("muvik/keyboard/func_fill", nvgRGB(34, 49, 64));
+                    border = themeColorOr("muvik/keyboard/func_border", nvgRGB(53, 73, 91));
+                    fg = themeColorOr("muvik/keyboard/key_text", nvgRGB(232, 237, 242));
+                    hasBorder = true;
+                    break;
+                case KeyRole::Normal:
+                default:
+                    break;
+            }
+            if (hovered)
+            {
+                border = themeColorOr("muvik/keyboard/hover_border", nvgRGB(127, 169, 194));
+                hasBorder = true;
+                borderW = 1.5f * uiScale_;
+            }
+            if (pressed)
+                fill = mixColor(fill, 0.90f);
+        }
+
+        if (label_)
+            label_->setTextColor(fg);
 
         const bool rect_changed = std::fabs(x - lastFocusX_) > 0.5f ||
                                   std::fabs(y - lastFocusY_) > 0.5f ||
                                   std::fabs(width - lastFocusW_) > 0.5f ||
                                   std::fabs(height - lastFocusH_) > 0.5f;
-        if (debugFocus_ && isFocused() && (!focusLogged_ || rect_changed))
+        if (debugFocus_ && focused && (!focusLogged_ || rect_changed))
         {
             focusLogged_ = true;
             lastFocusX_ = x;
@@ -170,7 +261,7 @@ class KeyboardKey : public Box
             Logger::info("软键盘焦点键: {} x={:.0f} y={:.0f} w={:.0f} h={:.0f}",
                          text_, x, y, width, height);
         }
-        else if (!isFocused())
+        else if (!focused)
         {
             focusLogged_ = false;
         }
@@ -185,43 +276,63 @@ class KeyboardKey : public Box
             hoverLogged_ = false;
         }
 
-        if (!enabled_)
+        // 按下 80–120ms 缩放至 0.97（围绕键中心）。
+        const float scale = pressed ? 0.97f : 1.0f;
+        if (pressed)
         {
-            // 禁用键（如无匹配时的「查看结果」）：覆盖禁用底色。
-            NVGcolor fill = themeColorOr(
-                primary_ ? "brls/button/primary_disabled_background"
-                         : "brls/button/default_disabled_background",
-                nvgRGBA(42, 52, 63, 255));
+            nvgSave(vg);
+            nvgTranslate(vg, x + width * 0.5f, y + height * 0.5f);
+            nvgScale(vg, scale, scale);
+            nvgTranslate(vg, -(x + width * 0.5f), -(y + height * 0.5f));
+        }
+
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, width, height, radius_);
+        nvgFillColor(vg, fill);
+        nvgFill(vg);
+
+        if (ringW > 0.0f)
+        {
             nvgBeginPath(vg);
-            nvgRoundedRect(vg, x, y, width, height, 8.0f);
-            nvgFillColor(vg, fill);
-            nvgFill(vg);
+            nvgRoundedRect(vg, x + ringW * 0.5f, y + ringW * 0.5f,
+                           width - ringW, height - ringW,
+                           std::max(0.0f, radius_ - ringW * 0.5f));
+            nvgStrokeColor(vg, border);
+            nvgStrokeWidth(vg, ringW);
+            nvgStroke(vg);
+        }
+        else if (hasBorder)
+        {
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x + borderW * 0.5f, y + borderW * 0.5f,
+                           width - borderW, height - borderW,
+                           std::max(0.0f, radius_ - borderW * 0.5f));
+            nvgStrokeColor(vg, border);
+            nvgStrokeWidth(vg, borderW);
+            nvgStroke(vg);
         }
 
         Box::draw(vg, x, y, width, height, style, ctx);
-        if (hovered && !isFocused() && enabled_)
-        {
-            // 鼠标悬停 1.5dp 强调色描边（不改变焦点）。
-            NVGcolor accent = themeColorOr("brls/highlight/color1", nvgRGB(111, 199, 255));
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, x + 0.75f, y + 0.75f, width - 1.5f, height - 1.5f, 8.0f);
-            nvgStrokeColor(vg, accent);
-            nvgStrokeWidth(vg, 1.5f);
-            nvgStroke(vg);
-        }
+
+        if (pressed)
+            nvgRestore(vg);
     }
 
   private:
     std::string text_;
-    bool primary_ = false;
+    KeyRole role_ = KeyRole::Normal;
     bool debugFocus_ = false;
     bool focusLogged_ = false;
     bool hoverLogged_ = false;
+    bool enabled_ = true;
+    bool pressed_ = false;
+    std::chrono::steady_clock::time_point pressUntil_{};
+    float uiScale_ = 1.0f;
+    float radius_ = 9.0f;
     float lastFocusX_ = -1.0f;
     float lastFocusY_ = -1.0f;
     float lastFocusW_ = -1.0f;
     float lastFocusH_ = -1.0f;
-    bool enabled_ = true;
     Label* label_ = nullptr;
 };
 
@@ -232,165 +343,128 @@ class KeyboardKey : public Box
         id="brls/container"
         width="100%"
         height="100%"
-        axis="column"
-        justifyContent="flexStart"
-        alignItems="center"
         focusable="false"
         hideHighlight="true">
 
         <brls:Box
-            id="brls/dialog/top_area"
-            width="100%"
-            height="auto"
+            id="brls/dialog/applet"
+            width="960"
+            height="136"
             axis="column"
-            alignItems="center"
-            paddingTop="24"
-            paddingLeft="48"
-            paddingRight="48"
+            justifyContent="flexStart"
+            alignItems="stretch"
             focusable="false"
             hideHighlight="true">
 
             <brls:Box
-                id="brls/dialog/applet"
+                id="brls/dialog/header_row"
                 width="100%"
-                height="auto"
-                cornerRadius="18"
-                borderThickness="1"
-                borderColor="@theme/brls/header/border"
-                backgroundColor="@theme/brls/dialog/background"
-                axis="column"
+                height="40"
+                axis="row"
                 alignItems="center"
-                paddingTop="12"
-                paddingBottom="10"
-                paddingLeft="20"
-                paddingRight="20"
                 focusable="false"
                 hideHighlight="true">
 
-                <brls:Box
-                    id="brls/dialog/header_row"
-                    width="100%"
-                    height="44"
-                    axis="row"
-                    alignItems="center"
-                    focusable="false"
-                    hideHighlight="true">
+                <brls:Label
+                    id="brls/dialog/header"
+                    grow="1"
+                    width="0"
+                    horizontalAlign="left"
+                    fontSize="20"
+                    singleLine="true"
+                    textColor="@theme/muvik/keyboard/text"/>
+            </brls:Box>
 
-                    <brls:Label
-                        id="brls/dialog/header"
-                        grow="1"
-                        width="0"
-                        horizontalAlign="left"
-                        fontSize="24"
-                        textColor="@theme/brls/text"/>
-                </brls:Box>
+            <brls:Box
+                id="brls/dialog/input"
+                width="100%"
+                height="52"
+                axis="row"
+                alignItems="center"
+                cornerRadius="10"
+                borderThickness="1"
+                borderColor="@theme/muvik/keyboard/input_border"
+                backgroundColor="@theme/muvik/keyboard/input_bg"
+                marginTop="2"
+                paddingLeft="16"
+                paddingRight="16">
 
-                <brls:Box
-                    id="brls/dialog/input"
-                    width="100%"
-                    height="64"
-                    axis="row"
-                    alignItems="center"
-                    cornerRadius="12"
-                    borderThickness="1"
-                    borderColor="@theme/brls/header/border"
-                    backgroundColor="@theme/brls/sidebar/background"
-                    marginTop="6"
-                    paddingLeft="20"
-                    paddingRight="16">
+                <brls:Label
+                    id="brls/dialog/label"
+                    grow="1"
+                    width="0"
+                    height="auto"
+                    cursor="-1"
+                    minHeight="28"
+                    fontSize="22"
+                    autoAnimate="false"
+                    singleLine="true"
+                    verticalAlign="center"
+                    textColor="@theme/muvik/keyboard/text"/>
 
-                    <brls:Label
-                        id="brls/dialog/label"
-                        grow="1"
-                        width="auto"
-                        height="auto"
-                        cursor="-1"
-                        minHeight="40"
-                        fontSize="24"
-                        autoAnimate="false"
-                        verticalAlign="center"/>
+                <brls:Label
+                    id="brls/dialog/count"
+                    width="56"
+                    horizontalAlign="right"
+                    fontSize="14"
+                    marginLeft="12"
+                    singleLine="true"
+                    textColor="@theme/muvik/keyboard/text_muted"/>
+            </brls:Box>
 
-                    <brls:Label
-                        id="brls/dialog/count"
-                        width="64"
-                        horizontalAlign="right"
-                        fontSize="14"
-                        textColor="@theme/brls/header/subtitle"
-                        marginLeft="12"/>
-                </brls:Box>
+            <brls:Box
+                id="brls/dialog/status"
+                width="100%"
+                height="18"
+                axis="row"
+                alignItems="center"
+                marginTop="4"
+                focusable="false"
+                hideHighlight="true">
 
-                <brls:Box
-                    id="brls/dialog/status"
-                    width="100%"
-                    height="34"
-                    axis="row"
-                    alignItems="center"
-                    marginTop="4"
-                    paddingLeft="4"
-                    paddingRight="4"
-                    focusable="false"
-                    hideHighlight="true">
+                <brls:Label
+                    id="brls/dialog/status_count"
+                    width="auto"
+                    horizontalAlign="left"
+                    fontSize="15"
+                    marginRight="8"
+                    singleLine="true"
+                    textColor="@theme/muvik/keyboard/status_success"/>
 
-                    <brls:Label
-                        id="brls/dialog/status_count"
-                        width="auto"
-                        horizontalAlign="left"
-                        fontSize="14"
-                        textColor="@theme/brls/highlight/color1"
-                        marginRight="10"
-                        singleLine="true"/>
-
-                    <brls:Label
-                        id="brls/dialog/status_title"
-                        grow="1"
-                        width="0"
-                        horizontalAlign="left"
-                        fontSize="14"
-                        textColor="@theme/brls/text"
-                        singleLine="true"/>
-                </brls:Box>
+                <brls:Label
+                    id="brls/dialog/status_title"
+                    grow="1"
+                    width="0"
+                    horizontalAlign="left"
+                    fontSize="15"
+                    singleLine="true"
+                    textColor="@theme/muvik/keyboard/text"/>
             </brls:Box>
         </brls:Box>
 
         <brls:Box
-            id="brls/dialog/spacer"
-            width="100%"
-            height="auto"
-            grow="1"
-            focusable="false"
-            hideHighlight="true"/>
-
-        <brls:Box
             id="brls/dialog/keyboard_panel"
-            width="100%"
-            height="376"
+            width="1232"
+            height="332"
             axis="column"
             alignItems="center"
             focusable="false"
             hideHighlight="true">
-
-            <brls:Box
-                width="100%"
-                height="1"
-                backgroundColor="@theme/brls/sidebar/separator"
-                focusable="false"
-                hideHighlight="true"/>
 
             <brls:Box
                 id="brls/dialog/keyboard"
                 width="100%"
                 axis="column"
-                alignItems="center"
-                marginTop="8"/>
+                alignItems="center"/>
 
             <brls:Hints
+                id="brls/dialog/hints"
                 allowAButtonTouch="true"
                 forceShown="true"
                 addBaseAction="false"
                 width="auto"
-                height="36"
-                marginTop="4"
-                marginBottom="8"/>
+                height="28"
+                alignItems="center"/>
         </brls:Box>
     </brls:Box>
     )xml";
@@ -399,25 +473,28 @@ class KeyboardKey : public Box
     {
         this->inflateFromXMLString(editTextDialogXML);
 
-        // 输入区卡片右上角 44×44 关闭按钮（与标题同一行）。
+        // 无搜索状态的非搜索输入（WebDAV/插件配置等）主按钮与底栏提示统一为「提交」；
+        // 搜索场景由 VirtualKeyboard 的 statusProvider 改写为「完成 / 查看结果（N）」。
+        submit_label_ = "hints/submit"_i18n;
+
+        // 编辑条右上角圆形关闭按钮（与标题同一行）。
         if (headerRow)
         {
             auto* close = new CloseCircle([this]() { this->requestCancel(); });
+            close_btn_ = close;
             headerRow->addView(close);
         }
 
-        // 根布局子项顺序：输入区 / 弹性间隔 / 键盘面板。
+        // 根布局子项顺序：悬浮编辑条 / 悬浮键盘外壳。
         // 默认焦点固定落在键盘字母区（g），不因标题栏加入关闭按钮而漂移。
-        this->setDefaultFocusedIndex(2);
-
-        // 初始按当前逻辑屏高设置底部键盘面板高度；窗口大小变化时再重排。
+        this->setDefaultFocusedIndex(1);
+        if (inputCard)
+            inputCard->setPositionType(PositionType::ABSOLUTE);
         if (keyboardPanel)
-        {
-            const float h = Application::contentHeight > 0.0f
-                                ? Application::contentHeight : 720.0f;
-            keyboardPanel->setHeight(keyboardLayoutHeight(h));
-        }
+            keyboardPanel->setPositionType(PositionType::ABSOLUTE);
 
+        metricsReady_ = true;
+        this->applyMetrics();
         this->buildKeyboard();
 
         // Muvik 补丁：进入文本输入态，全局键盘快捷键让路给文本编辑。
@@ -588,179 +665,324 @@ class KeyboardKey : public Box
         if (!this->keyboardBox) return;
         this->keyboardBox->clearViews();
 
-        const float screenW = Application::contentWidth > 0.0f
-                                  ? Application::contentWidth : 1280.0f;
-        const float screenH = Application::contentHeight > 0.0f
-                                  ? Application::contentHeight : 720.0f;
-        const float rowH = keyboard_layout::keyRowHeight(screenH);
-        const float rowGap = keyboard_layout::kRowGap;
-        const float keyGap = std::clamp(screenW * 0.0065f, 6.0f, 10.0f);
-        const float sidePad = std::clamp(screenW * 0.025f, 16.0f, 32.0f);
-        const float rowInnerW = std::max(320.0f, screenW - sidePad * 2.0f);
-        const float keyFont = std::clamp(rowH * 0.30f, 16.0f, 20.0f);
+        const keyboard_layout::Metrics& m = metrics_;
+        const float ui = uiScale_;
+        const float gap = m.key_gap * ui;
+        const float keyH = m.key_h * ui;
+        const float rowGap = m.row_gap * ui;
+        const float radius = m.key_radius * ui;
+        const float keyFont = m.key_font * ui;
+        const float funcFont = m.func_font * ui;
+        const float innerW = keyboard_layout::keyboardInnerWidth(m) * ui;
+        const float primaryW = keyboard_layout::primaryWidth(m) * ui;
 
-        auto makeKey = [&](const std::string& text, float width, bool primary,
-                           std::function<void()> cb) -> KeyboardKey* {
-            auto* key = new KeyboardKey(text, primary, debugKeyFocus);
-            key->setFocusable(true);
+        struct KeySpec
+        {
+            std::string text;
+            float units;
+            KeyRole role;
+        };
+
+        std::vector<std::vector<KeySpec>> rows;
+        std::vector<KeySpec> row5;
+        if (keyboardMode == 2)
+        {
+            rows = {
+                { {"!",1,KeyRole::Normal},{"@",1,KeyRole::Normal},{"#",1,KeyRole::Normal},
+                  {"$",1,KeyRole::Normal},{"%",1,KeyRole::Normal},{"^",1,KeyRole::Normal},
+                  {"&",1,KeyRole::Normal},{"*",1,KeyRole::Normal},{"(",1,KeyRole::Normal},
+                  {")",1,KeyRole::Normal},{"+",1,KeyRole::Normal},{"~",1,KeyRole::Normal} },
+                { {"[",1,KeyRole::Normal},{"]",1,KeyRole::Normal},{"{",1,KeyRole::Normal},
+                  {"}",1,KeyRole::Normal},{"<",1,KeyRole::Normal},{">",1,KeyRole::Normal},
+                  {";",1,KeyRole::Normal},{"'",1,KeyRole::Normal},{"\"",1,KeyRole::Normal},
+                  {"|",1,KeyRole::Normal},{"?",1,KeyRole::Normal},{"/",1,KeyRole::Normal} },
+                { {"1",1,KeyRole::Normal},{"2",1,KeyRole::Normal},{"3",1,KeyRole::Normal},
+                  {"4",1,KeyRole::Normal},{"5",1,KeyRole::Normal},{"6",1,KeyRole::Normal},
+                  {"7",1,KeyRole::Normal},{"8",1,KeyRole::Normal},{"9",1,KeyRole::Normal},
+                  {"0",1,KeyRole::Normal},{"-",1,KeyRole::Normal},{"_",1,KeyRole::Normal} },
+                { {"\\",1.2f,KeyRole::Function},{"http://",2.8f,KeyRole::Function},
+                  {"https://",3.0f,KeyRole::Function},{".com",1.8f,KeyRole::Function},
+                  {".cn",1.7f,KeyRole::Function},{"退格",1.5f,KeyRole::Function} },
+            };
+            row5 = { {"字母",1.5f,KeyRole::Function},{"空格",5.0f,KeyRole::Normal},
+                     {"清空",1.5f,KeyRole::Clear} };
+        }
+        else
+        {
+            const bool caps = (keyboardMode == 1);
+            auto letter = [caps](char c) -> std::string {
+                std::string s(1, c);
+                if (caps) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                return s;
+            };
+            std::vector<KeySpec> r1, r2, r3, r4;
+            for (const char* d : {"1","2","3","4","5","6","7","8","9","0","-","."})
+                r1.push_back({d, 1.0f, KeyRole::Normal});
+            for (const char* l : {"q","w","e","r","t","y","u","i","o","p"})
+                r2.push_back({letter(l[0]), 1.0f, KeyRole::Normal});
+            r2.push_back({"/", 1.0f, KeyRole::Normal});
+            r2.push_back({":", 1.0f, KeyRole::Normal});
+            for (const char* l : {"a","s","d","f","g","h","j","k","l"})
+                r3.push_back({letter(l[0]), 1.0f, KeyRole::Normal});
+            r3.push_back({"@", 1.0f, KeyRole::Normal});
+            r3.push_back({"?", 1.0f, KeyRole::Normal});
+            r3.push_back({"&", 1.0f, KeyRole::Normal});
+            r4.push_back({caps ? "小写" : "Shift", 1.5f, KeyRole::Function});
+            for (const char* l : {"z","x","c","v","b","n","m"})
+                r4.push_back({letter(l[0]), 1.0f, KeyRole::Normal});
+            r4.push_back({",", 1.0f, KeyRole::Normal});
+            r4.push_back({"=", 1.0f, KeyRole::Normal});
+            r4.push_back({"退格", 1.5f, KeyRole::Function});
+            rows = { r1, r2, r3, r4 };
+            row5 = { {"符号",1.5f,KeyRole::Function},{"空格",5.0f,KeyRole::Normal},
+                     {"清空",1.5f,KeyRole::Clear} };
+        }
+
+        auto actionFor = [this](const std::string& s) -> std::function<void()> {
+            if (s == "Shift") {
+                return [this]() { this->keyboardMode = 1; this->buildKeyboard(); };
+            } else if (s == "小写" || s == "字母") {
+                return [this]() { this->keyboardMode = 0; this->buildKeyboard(); };
+            } else if (s == "符号") {
+                return [this]() { this->keyboardMode = 2; this->buildKeyboard(); };
+            } else if (s == "退格") {
+                return [this]() { this->backspaceEvent.fire(); };
+            } else if (s == "空格") {
+                return [this]() { this->insertTextEvent.fire(" "); };
+            } else if (s == "清空") {
+                return [this]() { this->clearEvent.fire(); };
+            } else if (s == "完成") {
+                return [this]() { this->requestSubmit(); };
+            } else if (s == "http://" || s == "https://" || s == ".com" || s == ".cn") {
+                std::string v = s;
+                return [this, v]() { this->insertTextEvent.fire(v); };
+            } else {
+                std::string v = s;
+                return [this, v]() { this->insertTextEvent.fire(v); };
+            }
+        };
+
+        auto makeKey = [&](const std::string& shown, const std::string& raw, float width,
+                           KeyRole role, std::function<void()> cb) -> KeyboardKey* {
+            auto* key = new KeyboardKey(shown, role, debugKeyFocus, ui);
             key->setWidth(width);
-            key->setHeight(rowH);
-            key->setMarginLeft(keyGap * 0.5f);
-            key->setMarginRight(keyGap * 0.5f);
-            key->setCornerRadius(8.0f);
-            key->setJustifyContent(JustifyContent::CENTER);
-            key->setAlignItems(AlignItems::CENTER);
-            key->setBackgroundColor(Application::getTheme().getColor("brls/sidebar/separator"));
+            key->setHeight(keyH);
+            key->setKeyRadius(radius);
+            key->setKeyEnabled(true);
 
             auto* lbl = new Label();
-            lbl->setText(text);
-            lbl->setFontSize(keyFont);
-            lbl->setTextColor(Application::getTheme().getColor("brls/text"));
+            lbl->setText(shown);
+            lbl->setFontSize((role == KeyRole::Function || role == KeyRole::Clear) ? funcFont : keyFont);
+            lbl->setTextColor(themeColorOr("muvik/keyboard/key_text", nvgRGB(232, 237, 242)));
             lbl->setHorizontalAlign(HorizontalAlign::CENTER);
             lbl->setVerticalAlign(VerticalAlign::CENTER);
+            lbl->setSingleLine(true);
             key->setKeyLabel(lbl);
             key->addView(lbl);
 
-            key->registerAction("hints/type"_i18n, BUTTON_A, [cb](View*) {
-                if (cb) cb();
-                return true;
+            key->registerAction("hints/type"_i18n, BUTTON_A, [key, cb](View*) {
+                if (key->isKeyEnabled()) {
+                    key->triggerPress();
+                    if (cb) cb();
+                    return true;
+                }
+                return false;
             }, false, false, SOUND_CLICK);
-            // Muvik 补丁：屏幕键盘的按键是普通 Box，必须挂 TapGestureRecognizer
-            // 才能被鼠标/触摸点击（原来只能用手柄 A 键操作）。
-            key->addGestureRecognizer(new TapGestureRecognizer(key));
+
+            // 鼠标/触摸点击 + 按下 0.97 缩放反馈（TapGestureRecognizer 的按下是 UNSURE）。
+            key->addGestureRecognizer(new TapGestureRecognizer(
+                [key, cb](TapGestureStatus status, Sound* sound) {
+                    if (!key->isKeyEnabled()) {
+                        key->setPressed(false);
+                        return;
+                    }
+                    switch (status.state) {
+                        case GestureState::UNSURE:
+                        case GestureState::START:
+                        case GestureState::STAY:
+                            key->setPressed(true);
+                            break;
+                        case GestureState::END:
+                            key->setPressed(false);
+                            key->triggerPress();
+                            if (sound) *sound = Sound::SOUND_CLICK;
+                            if (cb) cb();
+                            break;
+                        case GestureState::FAILED:
+                        case GestureState::INTERRUPTED:
+                        default:
+                            key->setPressed(false);
+                            break;
+                    }
+                }));
             return key;
         };
 
-        std::vector<std::vector<std::string>> layout;
-        if (keyboardMode == 0) {
-            layout = {
-                { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", ".", "/" },
-                { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", ":", "_" },
-                { "a", "s", "d", "f", "g", "h", "j", "k", "l", "@", "?", "&" },
-                { "Shift", "z", "x", "c", "v", "b", "n", "m", ",", "=", "退格" },
-                { "符号", "空格", "清空", "完成" }
-            };
-        } else if (keyboardMode == 1) {
-            layout = {
-                { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", ".", "/" },
-                { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", ":", "_" },
-                { "A", "S", "D", "F", "G", "H", "J", "K", "L", "@", "?", "&" },
-                { "小写", "Z", "X", "C", "V", "B", "N", "M", ",", "=", "退格" },
-                { "符号", "空格", "清空", "完成" }
-            };
-        } else {
-            layout = {
-                { "!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "+", "~", "\\" },
-                { "[", "]", "{", "}", "<", ">", ";", "'", "\"", "|", "?", "/" },
-                { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "_" },
-                { "字母", "http://", "https://", ".com", ".cn", "退格" },
-                { "字母", "空格", "清空", "完成" }
-            };
-        }
-
-        auto weightOf = [](const std::string& k) -> float {
-            if (k == "Shift" || k == "小写" || k == "退格") return 1.5f;
-            if (k == "符号" || k == "字母") return 1.4f;
-            if (k == "空格") return 5.2f;
-            if (k == "清空") return 1.5f;
-            if (k == "完成") return 2.0f;
-            if (k == "http://") return 1.8f;
-            if (k == "https://") return 2.0f;
-            if (k == ".com") return 1.3f;
-            if (k == ".cn") return 1.2f;
-            return 1.0f;
-        };
-
-        for (size_t r = 0; r < layout.size(); r++) {
+        auto addRow = [&](const std::vector<KeySpec>& specs, size_t rowIndex) {
             auto* rowBox = new Box();
             rowBox->setAxis(Axis::ROW);
-            rowBox->setJustifyContent(JustifyContent::CENTER);
+            rowBox->setJustifyContent(JustifyContent::FLEX_START);
             rowBox->setAlignItems(AlignItems::CENTER);
             rowBox->setWidthPercentage(100.0f);
-            rowBox->setHeight(rowH);
-            if (r + 1 < layout.size())
+            rowBox->setHeight(keyH);
+            if (rowIndex + 1 < 5)
                 rowBox->setMarginBottom(rowGap);
 
-            float totalWeight = 0.0f;
-            for (const auto& k : layout[r]) totalWeight += weightOf(k);
-            const float usable = std::max(120.0f,
-                rowInnerW - keyGap * static_cast<float>(layout[r].size()));
-            const float unit = usable / std::max(0.01f, totalWeight);
-
-            for (size_t c = 0; c < layout[r].size(); c++) {
-                const std::string& keyStr = layout[r][c];
-                float w = unit * weightOf(keyStr);
-                std::function<void()> onClick;
-
-                if (keyStr == "Shift") {
-                    onClick = [this]() {
-                        this->keyboardMode = 1;
-                        this->buildKeyboard();
-                    };
-                } else if (keyStr == "小写") {
-                    onClick = [this]() {
-                        this->keyboardMode = 0;
-                        this->buildKeyboard();
-                    };
-                } else if (keyStr == "符号") {
-                    onClick = [this]() {
-                        this->keyboardMode = 2;
-                        this->buildKeyboard();
-                    };
-                } else if (keyStr == "字母") {
-                    onClick = [this]() {
-                        this->keyboardMode = 0;
-                        this->buildKeyboard();
-                    };
-                } else if (keyStr == "退格") {
-                    onClick = [this]() {
-                        this->backspaceEvent.fire();
-                    };
-                } else if (keyStr == "空格") {
-                    onClick = [this]() {
-                        this->insertTextEvent.fire(" ");
-                    };
-                } else if (keyStr == "清空") {
-                    onClick = [this]() {
-                        this->clearEvent.fire();
-                    };
-                } else if (keyStr == "完成") {
-                    onClick = [this]() {
-                        this->requestSubmit();
-                    };
-                } else if (keyStr == "http://") {
-                    onClick = [this]() { this->insertTextEvent.fire("http://"); };
-                } else if (keyStr == "https://") {
-                    onClick = [this]() { this->insertTextEvent.fire("https://"); };
-                } else if (keyStr == ".com") {
-                    onClick = [this]() { this->insertTextEvent.fire(".com"); };
-                } else if (keyStr == ".cn") {
-                    onClick = [this]() { this->insertTextEvent.fire(".cn"); };
-                } else {
-                    std::string s = keyStr;
-                    onClick = [this, s]() {
-                        this->insertTextEvent.fire(s);
-                    };
-                }
-
-                const bool primary = (keyStr == "完成");
-                const std::string label = primary ? submit_label_ : keyStr;
-                KeyboardKey* k = makeKey(label, w, primary, onClick);
+            float usedUnits = 0.0f;
+            for (size_t i = 0; i < specs.size(); i++) {
+                const KeySpec& spec = specs[i];
+                usedUnits += spec.units;
+                float w = keyboard_layout::spanWidth(m, spec.units) * ui;
+                const bool primary = (spec.text == "完成");
+                const std::string shown = primary ? submit_label_ : spec.text;
+                KeyboardKey* k = makeKey(shown, spec.text, w, spec.role,
+                                         actionFor(spec.text));
                 if (primary) {
-                    k->setBackgroundColor(Application::getTheme().getColor("brls/button/primary_enabled_background"));
                     submit_key_ = k;
+                    k->setKeyEnabled(submit_enabled_);
                 }
+                if (i + 1 < specs.size())
+                    k->setMarginRight(gap);
                 rowBox->addView(k);
             }
 
-            if (r == 2) {
-                rowBox->setDefaultFocusedIndex(4);
+            // 第 5 行：符号 1.5u / 空格 5u / 清空 1.5u 左对齐，主动作固定
+            // 220–240 物理像素右对齐；剩余宽度作为分组间隔（不拉大主按钮）。
+            if (rowIndex == 4) {
+                float used = 0.0f;
+                for (const auto& spec : specs)
+                    used += keyboard_layout::spanWidth(m, spec.units) * ui;
+                float spacer = (specs.size() >= 2)
+                    ? innerW - used - primaryW - 4.0f * gap
+                    : 0.0f;
+                if (spacer < gap) spacer = gap;
+                auto* spacerBox = new Box();
+                spacerBox->setWidth(spacer);
+                spacerBox->setHeight(1.0f);
+                spacerBox->setFocusable(false);
+                spacerBox->setMarginRight(gap);
+                rowBox->addView(spacerBox);
+                auto* primaryKey = makeKey(submit_label_, "完成", primaryW,
+                                           KeyRole::Primary, actionFor("完成"));
+                submit_key_ = primaryKey;
+                primaryKey->setKeyEnabled(submit_enabled_);
+                rowBox->addView(primaryKey);
             }
-            this->keyboardBox->addView(rowBox);
-        }
 
-        this->keyboardBox->setHeight(keyboard_layout::keyboardHeight(screenH));
+            if (rowIndex == 2)
+                rowBox->setDefaultFocusedIndex(4);
+            this->keyboardBox->addView(rowBox);
+        };
+
+        for (size_t r = 0; r < rows.size(); r++)
+            addRow(rows[r], r);
+        addRow(row5, 4);
+
+        this->keyboardBox->setHeight(m.keyboard_h * ui);
         this->keyboardBox->setDefaultFocusedIndex(2);
+    }
+
+    void EditTextDialog::applyEditorMetrics()
+    {
+        if (!metricsReady_ || !inputCard)
+            return;
+        const float s = uiScale_;
+        metrics_ = keyboard_layout::metricsFor(metrics_.phys_w, metrics_.phys_h,
+                                               statusVisible_, reducedMotion_);
+        inputCard->setWidth(metrics_.editor_w * s);
+        inputCard->setHeight(metrics_.editor_h * s);
+        inputCard->setPositionLeft(metrics_.editor_x * s);
+        inputCard->setPositionTop(metrics_.editor_y * s);
+        inputCard->setPadding(metrics_.editor_pad_top * s, metrics_.editor_pad_x * s,
+                              metrics_.editor_pad_bottom * s, metrics_.editor_pad_x * s);
+
+        const NVGcolor textCol = themeColorOr("muvik/keyboard/text", nvgRGB(242, 245, 247));
+        const NVGcolor mutedCol = themeColorOr("muvik/keyboard/text_muted", nvgRGB(154, 170, 189));
+        if (headerRow)
+            headerRow->setHeight(metrics_.header_h * s);
+        if (header) {
+            header->setFontSize(metrics_.title_font * s);
+            header->setTextColor(textCol);
+        }
+        if (close_btn_) {
+            close_btn_->setWidth(metrics_.close_size * s);
+            close_btn_->setHeight(metrics_.close_size * s);
+        }
+        if (inputBox) {
+            inputBox->setHeight(metrics_.input_h * s);
+            inputBox->setMarginTop(metrics_.gap_header_input * s);
+            inputBox->setCornerRadius(10.0f * s);
+            inputBox->setPaddingLeft(metrics_.input_pad_x * s);
+            inputBox->setPaddingRight(metrics_.input_pad_x * s);
+        }
+        if (label) {
+            label->setFontSize(metrics_.input_font * s);
+            label->setMinHeight(metrics_.input_font * 1.25f);
+            label->setCursorFollow(true);
+        }
+        if (count) {
+            count->setWidth(metrics_.count_w * s);
+            count->setMarginLeft(12.0f * s);
+            count->setFontSize(metrics_.count_font * s);
+            count->setTextColor(mutedCol);
+        }
+        if (status_box) {
+            status_box->setVisibility(statusVisible_ ? Visibility::VISIBLE : Visibility::GONE);
+            status_box->setHeight(metrics_.status_h * s);
+            status_box->setMarginTop(metrics_.gap_input_status * s);
+        }
+        if (status_count) {
+            status_count->setFontSize(metrics_.status_font * s);
+            status_count->setMarginRight(8.0f * s);
+            status_count->setTextColor(themeColorOr(
+                statusError_ ? "muvik/keyboard/status_warn" : "muvik/keyboard/status_success",
+                statusError_ ? nvgRGB(240, 181, 106) : nvgRGB(114, 201, 242)));
+        }
+        if (status_title) {
+            status_title->setFontSize(metrics_.status_font * s);
+            status_title->setTextColor(textCol);
+        }
+        last_layout_sig_.clear();
+    }
+
+    void EditTextDialog::updateStatusVisibility()
+    {
+        const std::string c = status_count ? status_count->getFullText() : std::string();
+        const std::string t = status_title ? status_title->getFullText() : std::string();
+        const bool visible = !c.empty() || !t.empty();
+        if (visible == statusVisible_)
+            return;
+        statusVisible_ = visible;
+        if (metricsReady_)
+            applyEditorMetrics();
+    }
+
+    void EditTextDialog::applyMetrics()
+    {
+        const float scale = (Application::windowScale > 0.0f) ? Application::windowScale : 1.0f;
+        const float physW = (Application::contentWidth > 0.0f ? Application::contentWidth : 1280.0f) * scale;
+        const float physH = (Application::contentHeight > 0.0f ? Application::contentHeight : 800.0f) * scale;
+        uiScale_ = 1.0f / scale;
+        metrics_ = keyboard_layout::metricsFor(physW, physH, statusVisible_, reducedMotion_);
+
+        applyEditorMetrics();
+
+        if (keyboardPanel) {
+            keyboardPanel->setWidth(metrics_.shell_w * uiScale_);
+            keyboardPanel->setHeight(metrics_.shell_h * uiScale_);
+            keyboardPanel->setPositionLeft(metrics_.shell_x * uiScale_);
+            keyboardPanel->setPositionTop(metrics_.shell_y * uiScale_);
+            keyboardPanel->setPadding(metrics_.pad_top * uiScale_, metrics_.pad_x * uiScale_,
+                                      metrics_.pad_bottom * uiScale_, metrics_.pad_x * uiScale_);
+        }
+        if (hintsBar) {
+            hintsBar->setHeight(metrics_.hints_h * uiScale_);
+            hintsBar->setMarginTop(metrics_.hints_gap * uiScale_);
+            hintsBar->setCompact(true, uiScale_);
+        }
+        if (keyboardBox)
+            keyboardBox->setHeight(metrics_.keyboard_h * uiScale_);
+        last_layout_sig_.clear();
     }
 
     void EditTextDialog::setKeyboardMode(int mode)
@@ -823,14 +1045,23 @@ class KeyboardKey : public Box
             this->status_count->setText(value);
         if (this->status_title)
             this->status_title->setText("");
+        this->statusError_ = false;
+        if (metricsReady_)
+            applyEditorMetrics();
+        this->updateStatusVisibility();
     }
 
-    void EditTextDialog::setSearchStatus(const std::string& countText, const std::string& titleText)
+    void EditTextDialog::setSearchStatus(const std::string& countText, const std::string& titleText,
+                                         bool is_error)
     {
+        this->statusError_ = is_error;
         if (this->status_count)
             this->status_count->setText(countText);
         if (this->status_title)
             this->status_title->setText(titleText);
+        if (metricsReady_)
+            applyEditorMetrics();
+        this->updateStatusVisibility();
     }
 
     void EditTextDialog::setSubmitLabel(const std::string& label)
@@ -858,18 +1089,18 @@ class KeyboardKey : public Box
     void EditTextDialog::startDockAnimation()
     {
         slide_started_ = true;
-        slide_reduced_ = reducedMotion_;
-        slide_duration_ms_ = keyboard_layout::slideMs(slide_reduced_);
-        if (slide_duration_ms_ <= 0.0f)
+        if (reducedMotion_ || metrics_.slide_ms <= 0.0f)
         {
-            slide_progress_ = 1.0f;
-            slide_animating_ = false;
+            editor_progress_ = 1.0f;
+            shell_progress_ = 1.0f;
+            animating_ = false;
         }
         else
         {
-            slide_progress_ = 0.0f;
-            slide_animating_ = true;
-            slide_t0_ = std::chrono::steady_clock::now();
+            editor_progress_ = 0.0f;
+            shell_progress_ = 0.0f;
+            animating_ = true;
+            anim_t0_ = std::chrono::steady_clock::now();
         }
     }
 
@@ -883,12 +1114,7 @@ class KeyboardKey : public Box
     void EditTextDialog::onWindowSizeChanged()
     {
         Box::onWindowSizeChanged();
-        if (keyboardPanel)
-        {
-            const float h = Application::contentHeight > 0.0f
-                                ? Application::contentHeight : 720.0f;
-            keyboardPanel->setHeight(keyboardLayoutHeight(h));
-        }
+        applyMetrics();
         if (init)
             this->buildKeyboard();
         last_layout_sig_.clear();
@@ -896,7 +1122,9 @@ class KeyboardKey : public Box
 
     void EditTextDialog::logLayoutIfSettled(float width, float height)
     {
-        if (slide_progress_ < 0.999f || !inputCard || !inputBox || !keyboardPanel)
+        if (animating_ || editor_progress_ < 0.999f || shell_progress_ < 0.999f)
+            return;
+        if (!inputCard || !inputBox || !keyboardPanel)
             return;
         auto rectOf = [](View* v) -> keyboard_layout::Rect {
             if (!v) return {};
@@ -906,80 +1134,167 @@ class KeyboardKey : public Box
         const keyboard_layout::Rect card = rectOf(inputCard);
         const keyboard_layout::Rect box = rectOf(inputBox);
         const keyboard_layout::Rect panel = rectOf(keyboardPanel);
-        const float keyGap = std::clamp(width * 0.0065f, 6.0f, 10.0f);
-        const float rowH = keyboard_layout::keyRowHeight(height);
-        const float animMs = keyboard_layout::slideMs(slide_reduced_);
+        const keyboard_layout::Rect hints = rectOf(hintsBar);
+        const keyboard_layout::Metrics& m = metrics_;
+        const float animMs = reducedMotion_ ? 0.0f : keyboard_layout::kEditorSlideMs;
+        const float shellAnimMs = reducedMotion_ ? 0.0f : keyboard_layout::kShellSlideMs;
         const std::string sig = fmt::format(
-            "{:.1f}x{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}",
-            width, height, card.x, card.y, card.w, card.h,
-            box.x, box.y, box.w, box.h, panel.x, panel.y, panel.w, panel.h);
-        if (sig == last_layout_sig_)
-            return;
-        last_layout_sig_ = sig;
-        Logger::info(
-            "软键盘布局: 屏幕={:.1f}x{:.1f} 输入区=x{:.1f} y{:.1f} w{:.1f} h{:.1f} 输入框=x{:.1f} y{:.1f} w{:.1f} h{:.1f} 键盘面板=x{:.1f} y{:.1f} w{:.1f} h{:.1f} 底部={:.1f} 键高={:.1f} 键距={:.1f} 动画={:.0f}ms",
+            "{:.1f}x{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}|{:.1f},{:.1f},{:.1f},{:.1f}|{}",
             width, height,
             card.x, card.y, card.w, card.h,
             box.x, box.y, box.w, box.h,
             panel.x, panel.y, panel.w, panel.h,
-            panel.y + panel.h, rowH, keyGap, animMs);
+            hints.x, hints.y, hints.w, hints.h,
+            statusVisible_ ? 1 : 0);
+        if (sig == last_layout_sig_)
+            return;
+        last_layout_sig_ = sig;
+        const float scale = uiScale_ > 0.0f ? 1.0f / uiScale_ : 1.0f;
+        Logger::info(
+            "软键盘布局: 屏幕={:.1f}x{:.1f} 缩放={:.4f} 编辑条=x{:.1f} y{:.1f} w{:.1f} h{:.1f} "
+            "输入框=x{:.1f} y{:.1f} w{:.1f} h{:.1f} 键盘面板=x{:.1f} y{:.1f} w{:.1f} h{:.1f} "
+            "提示栏=x{:.1f} y{:.1f} w{:.1f} h{:.1f} 列数={} 键高={:.1f} 键距={:.1f} 列宽={:.1f} "
+            "键字号={:.1f} 主动作宽={:.1f} 物理键高={:.1f} 物理键距={:.1f} 物理列宽={:.1f} "
+            "物理键字号={:.1f} 物理主动作宽={:.1f} 状态={} 动画={:.0f}ms 外壳动画={:.0f}ms",
+            width, height, scale,
+            card.x, card.y, card.w, card.h,
+            box.x, box.y, box.w, box.h,
+            panel.x, panel.y, panel.w, panel.h,
+            hints.x, hints.y, hints.w, hints.h,
+            keyboard_layout::kColumns,
+            m.key_h / scale, m.key_gap / scale, keyboard_layout::keyColumnWidth(m) / scale,
+            m.key_font / scale,
+            keyboard_layout::primaryWidth(m) / scale,
+            m.key_h, m.key_gap, keyboard_layout::keyColumnWidth(m),
+            m.key_font,
+            keyboard_layout::primaryWidth(m),
+            statusVisible_ ? "显示" : "隐藏",
+            animMs, shellAnimMs);
     }
 
     void EditTextDialog::draw(NVGcontext* vg, float x, float y, float width, float height,
                               Style style, FrameContext* ctx)
     {
-        const float dockH = keyboard_layout::dockHeight(height);
-        if (slide_animating_)
+        if (animating_)
         {
             const float elapsed = std::chrono::duration<float, std::milli>(
-                std::chrono::steady_clock::now() - slide_t0_).count();
-            const float t = slide_duration_ms_ > 0.0f
-                                ? std::clamp(elapsed / slide_duration_ms_, 0.0f, 1.0f)
-                                : 1.0f;
-            slide_progress_ = keyboard_layout::easeOut(t);
-            if (t >= 1.0f)
+                std::chrono::steady_clock::now() - anim_t0_).count();
+            const float durShell = metrics_.slide_ms > 0.0f ? metrics_.slide_ms : 1.0f;
+            const float durEditor = metrics_.editor_slide_ms > 0.0f ? metrics_.editor_slide_ms : 1.0f;
+            const float ts = std::clamp(elapsed / durShell, 0.0f, 1.0f);
+            const float te = std::clamp(elapsed / durEditor, 0.0f, 1.0f);
+            shell_progress_ = keyboard_layout::easeOut(ts);
+            editor_progress_ = keyboard_layout::easeOut(te);
+            if (ts >= 1.0f && te >= 1.0f)
             {
-                slide_progress_ = 1.0f;
-                slide_animating_ = false;
+                shell_progress_ = 1.0f;
+                editor_progress_ = 1.0f;
+                animating_ = false;
             }
         }
-        const float p = std::clamp(slide_progress_, 0.0f, 1.0f);
-        const float panelOffset = (1.0f - p) * dockH;
+        const float ps = std::clamp(shell_progress_, 0.0f, 1.0f);
+        const float pe = std::clamp(editor_progress_, 0.0f, 1.0f);
+        const float ui = uiScale_;
 
-        if (keyboardPanel)
-            keyboardPanel->setTranslationY(panelOffset);
-        if (topArea)
-            topArea->setTranslationY(-(1.0f - p) * 12.0f);
-
-        // 轻微压暗底层页面：保留上下文而不是整屏遮死。
-        NVGcolor scrim = themeColorOr("brls/backdrop", nvgRGBA(0, 0, 0, 190));
-        scrim.a = 0.38f * p;
+        // 背景遮罩：dark rgba(3,7,11,0.58) / OLED rgba(0,0,0,0.68) /
+        // light rgba(30,38,46,0.35)，保留底层页面上下文而不是整屏灰洗。
+        NVGcolor scrim = themeColorOr("muvik/keyboard/scrim", nvgRGBA(3, 7, 11, 148));
+        scrim.a *= ps;
         nvgBeginPath(vg);
         nvgRect(vg, x, y, width, height);
         nvgFillColor(vg, scrim);
         nvgFill(vg);
 
-        // 底部键盘面板：通栏贴底，顶部 20dp 圆角，上方一层柔和阴影。
-        const float panelY = y + height - dockH + panelOffset;
-        if (panelY > y)
-        {
-            const float shadowH = std::min(20.0f, panelY - y);
-            NVGpaint shadow = nvgLinearGradient(vg, 0.0f, panelY - shadowH, 0.0f, panelY,
-                                                nvgRGBA(0, 0, 0, 0), nvgRGBA(0, 0, 0, 90));
+        auto drawShadow = [&](const keyboard_layout::Rect& r, float radius, float alpha) {
+            if (alpha <= 0.001f)
+                return;
+            NVGcolor sc = themeColorOr("muvik/keyboard/shadow", nvgRGBA(0, 0, 0, 71));
+            NVGcolor inner = sc;
+            inner.a *= alpha;
+            NVGcolor outer = sc;
+            outer.a = 0.0f;
+            const float feather = 24.0f * ui;
+            const float oy = 10.0f * ui;
             nvgBeginPath(vg);
-            nvgRect(vg, x, panelY - shadowH, width, shadowH);
-            nvgFillPaint(vg, shadow);
+            nvgRect(vg, r.x - feather, r.y + oy - feather,
+                    r.w + 2.0f * feather, r.h + 2.0f * feather);
+            nvgFillPaint(vg, nvgBoxGradient(vg, r.x, r.y + oy, r.w, r.h,
+                                            radius, feather, inner, outer));
             nvgFill(vg);
-        }
-        const NVGcolor panelBg = themeColorOr("brls/dialog/background", nvgRGB(26, 36, 48));
-        nvgBeginPath(vg);
-        nvgRoundedRectVarying(vg, x, panelY, width, dockH,
-                              keyboard_layout::kTopRadius, keyboard_layout::kTopRadius, 0.0f, 0.0f);
-        nvgFillColor(vg, panelBg);
-        nvgFill(vg);
+        };
 
-        Box::draw(vg, x, y, width, height, style, ctx);
-        if (!slide_animating_)
+        // 输入编辑条：半透明 #182330 96% 面板、1px 描边、圆角 16、轻阴影；
+        // 180ms 从原字段位置附近滑入 + 淡入。
+        const float editorOffset = -(1.0f - pe) * keyboard_layout::kEditorSlidePx * ui;
+        if (inputCard)
+        {
+            inputCard->setTranslationY(editorOffset);
+            const keyboard_layout::Rect r{
+                metrics_.editor_x * ui,
+                metrics_.editor_y * ui + editorOffset,
+                metrics_.editor_w * ui,
+                metrics_.editor_h * ui,
+            };
+            const float radius = metrics_.editor_radius * ui;
+            drawShadow(r, radius, pe);
+            NVGcolor bg = themeColorOr("muvik/keyboard/editor_bg", nvgRGBA(24, 35, 48, 245));
+            bg.a *= pe;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, r.x, r.y, r.w, r.h, radius);
+            nvgFillColor(vg, bg);
+            nvgFill(vg);
+            NVGcolor bd = themeColorOr("muvik/keyboard/editor_border", nvgRGB(48, 67, 84));
+            bd.a *= pe;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, r.x + 0.5f * ui, r.y + 0.5f * ui,
+                           r.w - ui, r.h - ui, std::max(0.0f, radius - 0.5f * ui));
+            nvgStrokeColor(vg, bd);
+            nvgStrokeWidth(vg, 1.0f * ui);
+            nvgStroke(vg);
+            nvgSave(vg);
+            nvgGlobalAlpha(vg, pe);
+            inputCard->frame(ctx);
+            nvgRestore(vg);
+        }
+
+        // 键盘外壳：左右 24 / 底部 16（900 左右 12 / 底部 12），最大宽 1440；
+        // 背景 #182330、顶部圆角 20 / 底部圆角 16；160ms 上移 16px + 淡入。
+        if (keyboardPanel)
+        {
+            const float shellOffset = (1.0f - ps) * keyboard_layout::kShellSlidePx * ui;
+            keyboardPanel->setTranslationY(shellOffset);
+            const keyboard_layout::Rect r{
+                metrics_.shell_x * ui,
+                metrics_.shell_y * ui + shellOffset,
+                metrics_.shell_w * ui,
+                metrics_.shell_h * ui,
+            };
+            const float rt = metrics_.radius_top * ui;
+            const float rb = metrics_.radius_bottom * ui;
+            drawShadow(r, rt, ps);
+            NVGcolor bg = themeColorOr("muvik/keyboard/panel", nvgRGB(24, 35, 48));
+            bg.a *= ps;
+            nvgBeginPath(vg);
+            nvgRoundedRectVarying(vg, r.x, r.y, r.w, r.h, rt, rt, rb, rb);
+            nvgFillColor(vg, bg);
+            nvgFill(vg);
+            NVGcolor bd = themeColorOr("muvik/keyboard/panel_border", nvgRGB(48, 67, 84));
+            bd.a *= ps;
+            nvgBeginPath(vg);
+            nvgRoundedRectVarying(vg, r.x + 0.5f * ui, r.y + 0.5f * ui,
+                                   r.w - ui, r.h - ui,
+                                   std::max(0.0f, rt - 0.5f * ui), std::max(0.0f, rt - 0.5f * ui),
+                                   std::max(0.0f, rb - 0.5f * ui), std::max(0.0f, rb - 0.5f * ui));
+            nvgStrokeColor(vg, bd);
+            nvgStrokeWidth(vg, 1.0f * ui);
+            nvgStroke(vg);
+            nvgSave(vg);
+            nvgGlobalAlpha(vg, ps);
+            keyboardPanel->frame(ctx);
+            nvgRestore(vg);
+        }
+
+        if (!animating_)
             logLayoutIfSettled(width, height);
     }
 
@@ -1040,13 +1355,15 @@ class KeyboardKey : public Box
     {
         if (content.empty())
         {
-            label->setTextColor(Application::getTheme().getColor("brls/text_disabled"));
+            label->setTextColor(themeColorOr("muvik/keyboard/text_muted",
+                                             nvgRGB(154, 170, 189)));
             label->setText(hint);
             label->setCursor((int)CursorPosition::START);
         }
         else
         {
-            label->setTextColor(Application::getTheme().getColor("brls/text"));
+            label->setTextColor(themeColorOr("muvik/keyboard/text",
+                                             nvgRGB(242, 245, 247)));
             label->setText(content);
         }
     }

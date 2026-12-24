@@ -51,6 +51,7 @@ public:
         std::string title;      // 例如 "罗小黑战记2"
         int result_count = 0;   // >0 时完成键显示「查看结果（N）」
         bool has_input = false;
+        bool no_results = false; // true 时状态行用警示色「未找到匹配媒体」
     };
 
     // 弹出手柄文本输入。完成时回调 (text, confirmed)；confirmed=false 表示取消。

@@ -53,9 +53,11 @@ const std::string hintXML = R"xml(
     </brls:Box>
 )xml";
 
-Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch)
+Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch, float uiScale, bool compact)
     : Box(Axis::ROW)
       , action(action)
+      , uiScale_(uiScale)
+      , compact_(compact)
 {
     this->inflateFromXMLString(hintXML);
     this->setFocusable(false);
@@ -85,25 +87,30 @@ Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch)
     NVGcontext* vg = Application::getNVGContext();
     const std::string key = getKeyIcon(static_cast<ControllerButton>(action->getButton()));
     const std::string label = action->getHintText();
+    const float s = compact_ ? uiScale_ : 1.0f;
     if (vg)
     {
         float bounds[4] = {0, 0, 0, 0};
         nvgFontFaceId(vg, Application::getDefaultFont());
-        nvgFontSize(vg, 14.0f);
+        nvgFontSize(vg, 14.0f * s);
         nvgTextBounds(vg, 0, 0, key.c_str(), nullptr, bounds);
-        const float keyW = std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
-        nvgFontSize(vg, 14.0f);
+        const float keyW = compact_
+            ? std::max(20.0f * s, bounds[2] - bounds[0] + 6.0f * s)
+            : std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
+        nvgFontSize(vg, 14.0f * s);
         nvgTextBounds(vg, 0, 0, label.c_str(), nullptr, bounds);
         const float textW = std::max(0.0f, bounds[2] - bounds[0]);
-        this->setWidth(keyW + 6.0f + textW + 4.0f);
+        this->setWidth(compact_ ? (keyW + 6.0f * s + textW + 4.0f * s)
+                                : (keyW + 6.0f + textW + 4.0f));
     }
     else
     {
-        this->setWidth(90.0f);
+        this->setWidth(90.0f * s);
     }
-    this->setHeight(36.0f);
-    this->setMarginLeft(9.0f);
-    this->setMarginRight(9.0f);
+    this->setHeight(compact_ ? 20.0f * s : 36.0f);
+    this->setMarginLeft((compact_ ? 10.0f : 9.0f) * s);
+    this->setMarginRight((compact_ ? 10.0f : 9.0f) * s);
+    this->setFocusable(false);
 }
 
 // Muvik 补丁：底栏提示自绘（紧凑、低对比、跟随主题）。
@@ -120,11 +127,17 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
 
     Theme theme = Application::getTheme();
     const bool valid = action && action->isAvailable() && !Application::isInputBlocks();
+    const float s = compact_ ? uiScale_ : 1.0f;
 
-    NVGcolor keyBg     = theme["brls/button/default_enabled_background"];
-    NVGcolor keyBorder = theme["brls/header/border"];
-    NVGcolor keyFg     = theme["brls/text"];
-    NVGcolor textFg    = theme["brls/sidebar/inactive_item"];
+    auto pick = [&](const char* key, NVGcolor fallback) -> NVGcolor {
+        if (!compact_)
+            return fallback;
+        try { return theme[key]; } catch (const std::exception&) { return fallback; }
+    };
+    NVGcolor keyBg     = pick("muvik/keyboard/hint_key", theme["brls/button/default_enabled_background"]);
+    NVGcolor keyBorder = pick("muvik/keyboard/hint_border", theme["brls/header/border"]);
+    NVGcolor keyFg     = pick("muvik/keyboard/key_text", theme["brls/text"]);
+    NVGcolor textFg    = pick("muvik/keyboard/text_muted", theme["brls/sidebar/inactive_item"]);
     if (!valid)
     {
         NVGcolor disabled = theme["brls/text_disabled"];
@@ -140,28 +153,30 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgFontFaceId(vg, Application::getDefaultFont());
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
-    const float keyFont = 14.0f;
-    const float txtFont = 14.0f;
+    const float keyFont = 14.0f * s;
+    const float txtFont = 14.0f * s;
     nvgFontSize(vg, keyFont);
     float bounds[4] = {0, 0, 0, 0};
     nvgTextBounds(vg, 0, 0, key.c_str(), nullptr, bounds);
-    const float keyW = std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
-    const float keyH = 22.0f;
+    const float keyW = compact_
+        ? std::max(20.0f * s, bounds[2] - bounds[0] + 6.0f * s)
+        : std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
+    const float keyH = compact_ ? 20.0f * s : 22.0f;
 
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, 5.0f);
+    nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, 5.0f * s);
     nvgFillColor(vg, keyBg);
     nvgFill(vg);
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, 5.0f);
+    nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, 5.0f * s);
     nvgStrokeColor(vg, keyBorder);
-    nvgStrokeWidth(vg, 1.0f);
+    nvgStrokeWidth(vg, 1.0f * s);
     nvgStroke(vg);
 
     nvgFontSize(vg, keyFont);
     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
     nvgFillColor(vg, keyFg);
-    nvgText(vg, x + keyW * 0.5f, cy + 0.5f, key.c_str(), nullptr);
+    nvgText(vg, x + keyW * 0.5f, cy + 0.5f * s, key.c_str(), nullptr);
 
     // Hint 的视图宽度已在构造时按完整文案实测；绘制期不再用 nvgTextBounds
     // 二次裁剪 —— 那是在 nvgScale(windowScale) 已生效的帧内调用，非 1.0 缩放下
@@ -171,7 +186,7 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgFillColor(vg, textFg);
     if (!label.empty())
     {
-        nvgText(vg, x + keyW + 6.0f, cy + 0.5f, label.c_str(), nullptr);
+        nvgText(vg, x + keyW + 6.0f * s, cy + 0.5f * s, label.c_str(), nullptr);
     }
 }
 
@@ -383,9 +398,19 @@ void Hints::refillHints(View* focusView)
 
     for (auto action : actions)
     {
-        Hint* hint = new Hint(action, allowAButtonTouch);
+        Hint* hint = new Hint(action, allowAButtonTouch, hintScale_, hintCompact_);
         addView(hint);
     }
+}
+
+void Hints::setCompact(bool compact, float uiScale)
+{
+    if (hintCompact_ == compact && hintScale_ == uiScale)
+        return;
+    hintCompact_ = compact;
+    hintScale_ = uiScale;
+    if (Application::getCurrentFocus() != nullptr)
+        refillHints(Application::getCurrentFocus());
 }
 
 View* Hints::create()

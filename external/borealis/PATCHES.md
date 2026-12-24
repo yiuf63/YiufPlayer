@@ -823,3 +823,37 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 - `Hint::draw` 去掉绘制期基于 `nvgTextBounds` 的二次截断（窗口缩放下 `nvgTextBounds`
   会随变换比例变化，900×600 会把完整文案误截成「查看…」），直接绘制构造期已实测宽度的完整文案。
 - `EditTextDialog` 关闭按钮从绝对定位改为标题行内 44×44；输入标签字号 24dp。
+
+
+## 33. 软键盘重做为三层浮层：悬浮编辑条 + 12 列悬浮键盘外壳 + 独立光标色
+
+**文件**：`library/include/borealis/views/edit_text_dialog.hpp`、
+`library/lib/views/edit_text_dialog.cpp`、
+`library/include/borealis/views/keyboard_layout.hpp`、
+`library/include/borealis/views/hint.hpp`、`library/lib/views/hint.cpp`、
+`library/include/borealis/views/label.hpp`、`library/lib/views/label.cpp`、
+`library/include/borealis/extern/nanovg/nanovg.h`、
+`library/lib/extern/nanovg/nanovg.c`
+
+**修改**：
+- `keyboard_layout.hpp` 重写为物理像素断点指标（Compact ≤1000 / Base 1280 / Large ≥1600）：
+  编辑条 960×112–136 @y32（1920 max 1080、900 100%-32px ≤112）、键盘外壳
+  1280×1232×332 左右 24 底部 16、1920 max 1440 高 366 键高 54 字号 20、
+  900 左右 12 键高 44 字号 15 行距 4；12 列网格、主动作固定 224（900 为 2u）；
+  外壳上移动效 160ms / 编辑条 180ms / reduced motion 0ms。
+- `EditTextDialog` 改为绝对定位三层：自绘主题遮罩（dark/OLED/light 各自 alpha）、
+  悬浮圆角编辑条（96% 主题面板底、1px 描边、阴影、按状态行自动收缩）、悬浮键盘外壳
+  （顶部圆角 20/底部 16、边框、阴影、安全边距）；`draw` 用 `nvgGlobalAlpha` 分层淡入
+  并分别设置 160ms/180ms 进度；外壳从底部上移 16px、编辑条 8px 滑入。布局稳定后输出
+  `软键盘布局:` 日志（逻辑/物理键高、列宽、主动作宽、提示栏矩形、状态、动画）。
+- `KeyboardKey` 重写为角色体系：Normal / Function / Primary / Clear；主题色全部由
+  `muvik/keyboard/*` 提供（项目 `src/theme/muvik_theme.cpp` 写入 dark/OLED/light 三套）；
+  焦点统一 #3C8EBB + 2px #8BD8FF + 白字，按下缩放 0.97（110ms）；禁用主按钮保留可见配色；
+  键位改为 12 列（Shift/退格 1.5u、空格 5u、清空 1.5u、主动作 224 固定靠右；
+  符号层保留全部字符与 URL 快捷）。
+- `Hint`/`Hints` 新增紧凑标尺模式（`setCompact`）：图标 20 / 文字 14 / 间距 20 按
+  `1/windowScale` 缩放，提示栏合并在外壳内，无独立背景。
+- `Label` 新增 `setCursorFollow(true)`：单行输入文本超宽时按光标位置横向滚动并裁剪；
+  `nvgTextCursorColor` 新增独立光标着色，光标改为 2px（主题键 `muvik/keyboard/cursor`）。
+- 非搜索输入（WebDAV/插件配置）主按钮与底栏提示统一为「提交」；状态行无内容时自动
+  `GONE` 使编辑条收缩。

@@ -4427,17 +4427,16 @@ def check_functional(tmpdir, media):
 
 
 def check_softkeyboard_focus(tmpdir, media):
-    """屏幕软键盘：底部停靠布局、焦点文字对比度与多窗口/主题适配。
+    """屏幕软键盘：三层浮层（遮罩 / 悬浮编辑条 / 悬浮键盘外壳）布局与焦点。
 
-    用户反馈：键盘不应是居中悬浮卡片，而应像 Steam Deck 默认键盘一样固定贴底，
-    搜索/输入框留在屏幕高处，两者互不干涉。本组在原有 15 项焦点键对比度检查
-    （深/浅主题、字母/大写/符号、鼠标悬停）之上，新增布局几何断言：
-
-      · 键盘面板底边 ≈ 屏幕高度（贴底，不悬浮）
-      · 输入区/输入框与键盘面板不相交，且保留明显间隔
-      · 面板高度占屏高 45%–52%，横向铺满（≥95% 宽）
-      · 上滑动效 150–220ms；MUVIK_REDUCED_MOTION=1 时降级为 0ms
-      · 900×600 窗口、WebDAV 地址输入（openForText）复用同一布局
+    按评审规格（1280×800 基准，1920/900 各自断点）验证：
+      · 键盘外壳左右/底部有安全边距、不贴屏；高度 330–350（1920 约 366、
+        900 292），12 列主网格、普通键高 48/54/44、字号 18/20/15；
+      · 编辑条宽 960（1920 max 1080、900 宽 868≤112 高）、高 112–136、
+        与键盘不相交且留白（900 至少 160px 结果区）；WebDAV 无状态行收缩；
+      · 提示栏在键盘外壳内部（距底 8px，不再独立黑带）；
+      · 焦点为统一蓝色 #3C8EBB + 2px #8BD8FF，不是纯白反色，文字对比度达标；
+      · 原 15 项焦点/悬停/大小写/符号检查保留，新增 OLED 与尺寸/动效断言。
     """
     section("软键盘焦点")
     import numpy as np
@@ -4456,71 +4455,152 @@ def check_softkeyboard_focus(tmpdir, media):
         v = v / 255.0
         return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
 
+    layout_re = _re.compile(
+        r"软键盘布局:\s*屏幕=(?P<sw>[0-9.]+)x(?P<sh>[0-9.]+)\s+缩放=(?P<sc>[0-9.]+)\s+"
+        r"编辑条=x(?P<ex>[0-9.]+)\s+y(?P<ey>[0-9.]+)\s+w(?P<ew>[0-9.]+)\s+h(?P<eh>[0-9.]+)\s+"
+        r"输入框=x(?P<ix>[0-9.]+)\s+y(?P<iy>[0-9.]+)\s+w(?P<iw>[0-9.]+)\s+h(?P<ih>[0-9.]+)\s+"
+        r"键盘面板=x(?P<px>[0-9.]+)\s+y(?P<py>[0-9.]+)\s+w(?P<pw>[0-9.]+)\s+h(?P<ph>[0-9.]+)\s+"
+        r"提示栏=x(?P<hx>[0-9.]+)\s+y(?P<hy>[0-9.]+)\s+w(?P<hw>[0-9.]+)\s+h(?P<hh>[0-9.]+)\s+"
+        r"列数=(?P<cols>\d+)\s+键高=(?P<kh>[0-9.]+)\s+键距=(?P<kg>[0-9.]+)\s+"
+        r"列宽=(?P<kw>[0-9.]+)\s+键字号=(?P<kf>[0-9.]+)\s+主动作宽=(?P<pw2>[0-9.]+)\s+"
+        r"物理键高=(?P<pkh>[0-9.]+)\s+物理键距=(?P<pkg>[0-9.]+)\s+物理列宽=(?P<pkw>[0-9.]+)\s+"
+        r"物理键字号=(?P<pkf>[0-9.]+)\s+物理主动作宽=(?P<ppw>[0-9.]+)\s+状态=(?P<status>\S+)\s+"
+        r"动画=(?P<anim>\d+)ms\s+外壳动画=(?P<shanin>\d+)ms")
+
     def parse_layout(log_text):
-        m = _re.search(
-            r"软键盘布局:\s*屏幕=([0-9.]+)x([0-9.]+)\s+"
-            r"输入区=x([0-9.]+)\s+y([0-9.]+)\s+w([0-9.]+)\s+h([0-9.]+)\s+"
-            r"输入框=x([0-9.]+)\s+y([0-9.]+)\s+w([0-9.]+)\s+h([0-9.]+)\s+"
-            r"键盘面板=x([0-9.]+)\s+y([0-9.]+)\s+w([0-9.]+)\s+h([0-9.]+)\s+"
-            r"底部=([0-9.]+)\s+键高=([0-9.]+)\s+键距=([0-9.]+)\s+动画=([0-9]+)ms",
-            log_text)
+        m = layout_re.search(log_text)
         if not m:
             return None
-        v = [float(x) for x in m.groups()]
+        g = m.groupdict()
         return {
-            "screen_w": v[0], "screen_h": v[1],
-            "card": (v[2], v[3], v[4], v[5]),
-            "box": (v[6], v[7], v[8], v[9]),
-            "panel": (v[10], v[11], v[12], v[13]),
-            "bottom": v[14], "key_h": v[15], "gap": v[16], "anim_ms": int(v[17]),
+            "screen_w": float(g["sw"]), "screen_h": float(g["sh"]),
+            "scale": float(g["sc"]),
+            "editor": (float(g["ex"]), float(g["ey"]), float(g["ew"]), float(g["eh"])),
+            "box": (float(g["ix"]), float(g["iy"]), float(g["iw"]), float(g["ih"])),
+            "panel": (float(g["px"]), float(g["py"]), float(g["pw"]), float(g["ph"])),
+            "hints": (float(g["hx"]), float(g["hy"]), float(g["hw"]), float(g["hh"])),
+            "cols": int(g["cols"]),
+            "key_h": float(g["kh"]), "gap": float(g["kg"]),
+            "col_w": float(g["kw"]), "key_font": float(g["kf"]),
+            "primary_w": float(g["pw2"]),
+            "phys_key_h": float(g["pkh"]), "phys_gap": float(g["pkg"]),
+            "phys_col_w": float(g["pkw"]), "phys_key_font": float(g["pkf"]),
+            "phys_primary_w": float(g["ppw"]),
+            "status": g["status"],
+            "anim_ms": int(g["anim"]), "shell_anim_ms": int(g["shanin"]),
         }
 
     def overlap(a, b):
         return (a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and
                 a[1] < b[1] + b[3] and b[1] < a[1] + a[3])
 
-    def check_dock(label, layout, expect_anim=True):
-        if not layout:
-            record("软键盘焦点", f"{label}：布局日志", False,
-                   "日志里没有「软键盘布局:」")
-            return
-        panel = layout["panel"]
-        card = layout["card"]
-        box = layout["box"]
-        bottom_ok = abs(layout["bottom"] - layout["screen_h"]) <= 0.6
-        no_overlap = not overlap(card, panel) and not overlap(box, panel)
-        gap = panel[1] - (card[1] + card[3])
-        ratio = panel[3] / max(1.0, layout["screen_h"])
-        width_ratio = panel[2] / max(1.0, layout["screen_w"])
-        record("软键盘焦点", f"{label}：键盘面板底边贴屏幕底边",
-               bottom_ok,
-               f"面板底 {layout['bottom']:.1f} / 屏高 {layout['screen_h']:.1f}")
-        record("软键盘焦点", f"{label}：输入区与键盘面板不相交",
-               no_overlap and gap >= 60.0,
-               f"间隔 {gap:.0f}dp，输入区={card}，面板={panel}")
-        record("软键盘焦点", f"{label}：键盘高度占屏高 45%–52% 且横向铺满",
-               0.45 <= ratio <= 0.52 and width_ratio >= 0.95,
-               f"高占比 {ratio * 100:.1f}%（{panel[3]:.0f}px），宽占比 {width_ratio * 100:.0f}%")
-        if expect_anim:
-            record("软键盘焦点", f"{label}：上滑动效 150–220ms",
-                   150 <= layout["anim_ms"] <= 220,
-                   f"动画={layout['anim_ms']}ms")
+    GEOM = {
+        "base": {
+            "side": 24.0, "bottom": 16.0, "shell_h": (330.0, 350.0),
+            "key_h": (46.0, 50.0), "key_font": (17.0, 19.0),
+            "gap": (7.0, 9.0), "col_w": (88.0, 94.0),
+            "editor_w": (960.0, 960.0), "editor_h": (112.0, 136.0),
+            "editor_top": (30.0, 34.0), "min_gap": 32.0,
+            "primary": (220.0, 240.0),
+        },
+        "large": {
+            "side": 240.0, "bottom": 20.0, "shell_h": (350.0, 390.0),
+            "key_h": (52.0, 56.0), "key_font": (19.0, 21.0),
+            "gap": (7.0, 9.0), "col_w": (104.0, 112.0),
+            "editor_w": (1080.0, 1080.0), "editor_h": (112.0, 140.0),
+            "editor_top": (30.0, 34.0), "min_gap": 32.0,
+            "primary": (220.0, 240.0),
+        },
+        "compact": {
+            "side": 12.0, "bottom": 12.0, "shell_h": (270.0, 310.0),
+            "key_h": (42.0, 44.0), "key_font": (15.0, 16.0),
+            "gap": (3.5, 5.0), "col_w": (64.0, 70.0),
+            "editor_w": (866.0, 870.0), "editor_h": (90.0, 112.5),
+            "editor_top": (14.0, 18.0), "min_gap": 160.0,
+            "primary": None,
+        },
+    }
 
-    # (case, theme, mode, expected focused label, hover mode)
-    # hover 目标根据前一个 dark_pad 的真实焦点矩形与键距推算（g 右侧相邻的 h），
-    # 这样键盘面板贴底后不需要硬编码坐标。
+    def check_geometry(label, L, win_w, win_h, kind, expect_status=None):
+        if not L:
+            record("软键盘焦点", f"{label}：布局日志", False, "日志里没有「软键盘布局:」")
+            return
+        G = GEOM[kind]
+        sc = L["scale"]
+        phys_w = L["screen_w"] * sc
+        phys_h = L["screen_h"] * sc
+        rw_ok = abs(phys_w - win_w) <= 2.0 and abs(phys_h - win_h) <= 2.0
+        e = [v * sc for v in L["editor"]]
+        b = [v * sc for v in L["box"]]
+        p = [v * sc for v in L["panel"]]
+        h = [v * sc for v in L["hints"]]
+        side_l = p[0]
+        side_r = phys_w - (p[0] + p[2])
+        bottom = phys_h - (p[1] + p[3])
+        margin_ok = (abs(side_l - G["side"]) <= 1.2 and abs(side_r - G["side"]) <= 1.2
+                     and abs(bottom - G["bottom"]) <= 1.2 and side_l > 4 and bottom > 4)
+        record("软键盘焦点", f"{label}：键盘不贴边且窗口尺寸正确",
+               rw_ok and margin_ok,
+               f"屏幕 {phys_w:.0f}×{phys_h:.0f}，左右 {side_l:.0f}/{side_r:.0f}，底 {bottom:.0f}")
+        sh_ok = G["shell_h"][0] <= p[3] <= G["shell_h"][1]
+        record("软键盘焦点", f"{label}：键盘外壳高度合理",
+               sh_ok, f"外壳 {p[2]:.0f}×{p[3]:.0f}（目标 {G['shell_h'][0]:.0f}–{G['shell_h'][1]:.0f}）")
+        # 12 列主网格：单列宽应与外壳/内边距/键距公式一致；1.5u/5u/2u 比例通过
+        pad_x = 24.0 if kind == "base" else (24.0 if kind == "large" else 12.0)
+        col_calc = ((p[2] - 2.0 * pad_x) - 11.0 * L["phys_gap"]) / 12.0
+        col_ok = (L["cols"] == 12
+                  and G["col_w"][0] <= L["phys_col_w"] <= G["col_w"][1]
+                  and abs(L["phys_col_w"] - col_calc) <= 0.6
+                  and G["key_h"][0] <= L["phys_key_h"] <= G["key_h"][1]
+                  and G["gap"][0] <= L["phys_gap"] <= G["gap"][1]
+                  and G["key_font"][0] <= L["phys_key_font"] <= G["key_font"][1])
+        if G["primary"] is not None:
+            prim_ok = G["primary"][0] <= L["phys_primary_w"] <= G["primary"][1]
+            prim_detail = f"主动作 {L['phys_primary_w']:.0f}（220–240 固定）"
+        else:
+            prim_ok = abs(L["phys_primary_w"] - (2.0 * L["phys_col_w"] + L["phys_gap"])) <= 0.8
+            prim_detail = f"主动作 {L['phys_primary_w']:.1f}≈2u"
+        record("软键盘焦点", f"{label}：12 列主网格与键宽/字号比例",
+               col_ok and prim_ok,
+               f"{L['cols']} 列，列宽 {L['phys_col_w']:.1f}（算得 {col_calc:.1f}），"
+               f"键高 {L['phys_key_h']:.0f}，字号 {L['phys_key_font']:.0f}，{prim_detail}")
+        h_inside = (h[0] >= p[0] - 0.8 and h[1] >= p[1] - 0.8
+                    and h[0] + h[2] <= p[0] + p[2] + 0.8
+                    and h[1] + h[3] <= p[1] + p[3] + 0.8 and h[2] > 10)
+        h_bottom_gap = (p[1] + p[3]) - (h[1] + h[3])
+        record("软键盘焦点", f"{label}：提示栏在键盘外壳内（距底约 8px）",
+               h_inside and 6.0 <= h_bottom_gap <= 10.0,
+               f"提示栏 {h[0]:.0f},{h[1]:.0f} {h[2]:.0f}×{h[3]:.0f}，距外壳底 {h_bottom_gap:.1f}")
+        overlap_free = (not overlap(e, p)) and (not overlap(b, p))
+        gap = p[1] - (e[1] + e[3])
+        editor_ok = (G["editor_w"][0] <= e[2] <= G["editor_w"][1]
+                     and G["editor_h"][0] <= e[3] <= G["editor_h"][1]
+                     and G["editor_top"][0] <= e[1] <= G["editor_top"][1])
+        record("软键盘焦点", f"{label}：编辑条与键盘不相交且留白充足",
+               overlap_free and gap >= G["min_gap"] and editor_ok,
+               f"编辑条 {e[2]:.0f}×{e[3]:.0f} @y{e[1]:.0f}，间隔 {gap:.0f}px")
+        if expect_status is not None:
+            record("软键盘焦点", f"{label}：状态行状态正确",
+                   L["status"] == expect_status,
+                   f"日志状态={L['status']}，期望={expect_status}")
+        if kind in ("base", "large"):
+            record("软键盘焦点", f"{label}：动效 150–220ms / 外壳 160ms",
+                   L["anim_ms"] == 180 and L["shell_anim_ms"] == 160,
+                   f"编辑条 {L['anim_ms']}ms / 外壳 {L['shell_anim_ms']}ms")
+
+    # ── 焦点键对比度 / 非纯白 / 悬停（1280×720，保留原 15 项语义）──
     cases = [
         ("dark_pad", "dark", 0, "g", None),
         ("light_pad", "light", 0, "g", None),
+        ("oled_pad", "oled", 0, "g", None),
         ("dark_caps", "dark", 1, "G", None),
         ("light_symbols", "light", 2, "5", None),
-        # 鼠标悬停不抢键盘焦点：焦点仍是 g，但悬停目标应为右侧 h。
         ("dark_hover", "dark", 0, "g", "auto"),
     ]
     g_rect = None
-    g_gap = 8.3
-    dark_layout = None
-    for idx, (name, theme, mode, expect, hover) in enumerate(cases):
+    g_gap = 8.0
+    layouts = {}
+    for name, theme, mode, expect, hover in cases:
         cfg = Path(tmpdir) / f"cfg_kbfocus_{name}"
         cfg.mkdir(parents=True, exist_ok=True)
         env = {
@@ -4539,22 +4619,18 @@ def check_softkeyboard_focus(tmpdir, media):
             env["MUVIK_MOUSE_POS_DELAY"] = "1300"
         rc, log, files = grab(tmpdir, f"kbfocus_{name}", env)
         layout = parse_layout(log)
-        if name == "dark_pad":
-            dark_layout = layout
-            if layout:
-                g_gap = layout["gap"]
-        hits = _re.findall(
-            r"软键盘焦点键:\s*(\S+)\s+x=(\d+)\s+y=(\d+)\s+w=(\d+)\s+h=(\d+)",
-            log)
+        layouts[name] = layout
+        if name == "dark_pad" and layout:
+            g_gap = layout["gap"]
+        focus_hits = _re.findall(
+            r"软键盘焦点键:\s*(\S+)\s+x=(\d+)\s+y=(\d+)\s+w=(\d+)\s+h=(\d+)", log)
         hover_hits = _re.findall(
-            r"软键盘悬停键:\s*(\S+)\s+x=(\d+)\s+y=(\d+)\s+w=(\d+)\s+h=(\d+)",
-            log)
-        label, detail = name, ""
-        if not hits:
+            r"软键盘悬停键:\s*(\S+)\s+x=(\d+)\s+y=(\d+)\s+w=(\d+)\s+h=(\d+)", log)
+        if not focus_hits:
             record("软键盘焦点", f"{name}：焦点键信息", False,
                    "日志里没有「软键盘焦点键」")
             continue
-        lab, fx, fy, fw, fh = hits[-1]
+        lab, fx, fy, fw, fh = focus_hits[-1]
         fx, fy, fw, fh = int(fx), int(fy), int(fw), int(fh)
         if name == "dark_pad":
             g_rect = (fx, fy, fw, fh)
@@ -4571,69 +4647,111 @@ def check_softkeyboard_focus(tmpdir, media):
             continue
         img = load_ppm_local(str(files[0]))
         ih, iw = img.shape[:2]
-        # 屏幕逻辑尺寸取自布局日志；1080p 等窗口会按 windowScale 缩放帧像素。
         if layout:
             sw, sh = layout["screen_w"], layout["screen_h"]
         else:
             sw, sh = 1280.0, 720.0
         sx, sy = iw / sw, ih / sh
-        x0 = int(round(fx * sx)) + 8
-        y0 = int(round(fy * sy)) + 5
-        x1 = int(round((fx + fw) * sx)) - 8
-        y1 = int(round((fy + fh) * sy)) - 5
+        x0, y0 = int(round(fx * sx)) + 8, int(round(fy * sy)) + 5
+        x1, y1 = int(round((fx + fw) * sx)) - 8, int(round((fy + fh) * sy)) - 5
         if x1 - x0 < 8 or y1 - y0 < 8:
             record("软键盘焦点", f"{name}：焦点键裁切", False,
                    f"焦点矩形 {fx},{fy},{fw},{fh}")
             continue
-        crop = img[y0:y1, x0:x1].astype(float)
+        crop_u8 = img[y0:y1, x0:x1]
+        crop = crop_u8.astype(float)
         lum = (0.2126 * lin(crop[:, :, 0]) +
                0.7152 * lin(crop[:, :, 1]) +
                0.0722 * lin(crop[:, :, 2])).ravel()
         bg = float(np.median(lum))
         if bg < 0.5:
-            text_frac = float((lum > bg + 0.15).mean())
+            text_frac = float((lum > bg + 0.12).mean())
         else:
-            text_frac = float((lum < bg - 0.15).mean())
+            text_frac = float((lum < bg - 0.12).mean())
         lo, hi = float(lum.min()), float(lum.max())
         ratio = (max(lo, hi) + 0.05) / (min(lo, hi) + 0.05)
-        ok = ratio >= 4.0 and text_frac >= 0.01
+        # 统一蓝色焦点 #3C8EBB（#117FB4 浅色主按钮）vs 白字：大号文字对比度 ≥3.2；
+        # 同时断言背景不是纯白反色（不是深色主题下的白色焦点键）。
+        med = np.median(crop_u8.reshape(-1, 3), axis=0)
+        not_white = not (med[0] > 190 and med[1] > 190 and med[2] > 190)
+        bluish = med[2] > med[0] + 15
+        ok = ratio >= 3.2 and text_frac >= 0.004 and not_white and bluish
         record("软键盘焦点", f"{name}：焦点键文字对比度达标",
-               ok, f"对比度 {ratio:.2f}，字符像素占比 {text_frac * 100:.1f}%")
-        # 额外确认模式切换真的重建了布局（大写 G / 符号 5）
-        if lab == expect:
-            detail = f"焦点键={lab}，对比度 {ratio:.2f}"
-        else:
+               ok, f"对比度 {ratio:.2f}，字符像素占比 {text_frac * 100:.1f}%，"
+                   f"底色 RGB=({med[0]:.0f},{med[1]:.0f},{med[2]:.0f})")
+        record("软键盘焦点", f"{name}：焦点键不是纯白反色",
+               not_white and bluish,
+               f"底色 RGB=({med[0]:.0f},{med[1]:.0f},{med[2]:.0f})")
+        detail = f"焦点键={lab}，对比度 {ratio:.2f}"
+        if lab != expect:
             detail = f"焦点键={lab}（期望 {expect}）"
         record("软键盘焦点", f"{name}：布局/悬停焦点", lab == expect, detail)
 
-    # ── 布局几何（深色 1280×720 基准）──
-    check_dock("1280×720", dark_layout)
+    check_geometry("1280×720", layouts.get("dark_pad"), 1280, 720, "base", expect_status="隐藏")
 
-    # ── 900×600 窗口 + reduced motion ──
+    # ── 1280×800 搜索（状态行显示，编辑条 136 高）──
+    cfg = Path(tmpdir) / "cfg_kbfocus_base800"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(tmpdir, "kbfocus_base800", {
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_OPEN_KEYBOARD": "1",
+        "MUVIK_SEARCH": "Sample",
+        "MUVIK_WINDOW": "1280x800",
+        "MUVIK_FRAMEGRAB_AT_MS": "3000",
+    })
+    base800 = parse_layout(log)
+    check_geometry("1280×800", base800, 1280, 800, "base", expect_status="显示")
+    if files:
+        img = load_ppm_local(str(files[0]))
+        record("软键盘焦点", "1280×800：抓帧尺寸正确",
+               img.shape[:2] == (800, 1280), f"实际 {img.shape[1]}×{img.shape[0]}")
+    else:
+        record("软键盘焦点", "1280×800：抓帧", False, f"rc={rc}")
+
+    # ── 1920×1080（Large 断点，物理尺寸不整体等比放大）──
+    cfg = Path(tmpdir) / "cfg_kbfocus_hd"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(tmpdir, "kbfocus_hd", {
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_OPEN_KEYBOARD": "1",
+        "MUVIK_SEARCH": "Sample",
+        "MUVIK_WINDOW": "1920x1080",
+        "MUVIK_FRAMEGRAB_AT_MS": "3200",
+    })
+    hd = parse_layout(log)
+    check_geometry("1920×1080", hd, 1920, 1080, "large", expect_status="显示")
+    if files:
+        img = load_ppm_local(str(files[0]))
+        record("软键盘焦点", "1920×1080：抓帧尺寸正确",
+               img.shape[:2] == (1080, 1920), f"实际 {img.shape[1]}×{img.shape[0]}")
+    else:
+        record("软键盘焦点", "1920×1080：抓帧", False, f"rc={rc}")
+
+    # ── 900×600（Compact 断点 + reduced motion 0ms）──
     cfg = Path(tmpdir) / "cfg_kbfocus_small"
     cfg.mkdir(parents=True, exist_ok=True)
     rc, log, files = grab(tmpdir, "kbfocus_small", {
         "XDG_CONFIG_HOME": str(cfg),
         "MUVIK_OPEN_KEYBOARD": "1",
+        "MUVIK_SEARCH": "Sample",
         "MUVIK_WINDOW": "900x600",
         "MUVIK_REDUCED_MOTION": "1",
-        "MUVIK_FRAMEGRAB_AT_MS": "2500",
+        "MUVIK_FRAMEGRAB_AT_MS": "3000",
     })
-    small_layout = parse_layout(log)
-    check_dock("900×600", small_layout, expect_anim=False)
-    if small_layout:
+    small = parse_layout(log)
+    check_geometry("900×600", small, 900, 600, "compact", expect_status="显示")
+    if small:
         record("软键盘焦点", "900×600：reduced motion 动画降级为 0ms",
-               small_layout["anim_ms"] == 0,
-               f"动画={small_layout['anim_ms']}ms")
+               small["anim_ms"] == 0 and small["shell_anim_ms"] == 0,
+               f"编辑条 {small['anim_ms']}ms / 外壳 {small['shell_anim_ms']}ms")
     if files:
         img = load_ppm_local(str(files[0]))
-        ih, iw = img.shape[:2]
-        record("软键盘焦点", "900×600：抓帧尺寸为 900×600",
-               (iw, ih) == (900, 600), f"实际 {iw}×{ih}")
+        record("软键盘焦点", "900×600：抓帧尺寸正确",
+               img.shape[:2] == (600, 900), f"实际 {img.shape[1]}×{img.shape[0]}")
     else:
         record("软键盘焦点", "900×600：抓帧", False, f"rc={rc}")
 
-    # ── 非搜索输入（WebDAV 地址）复用同一停靠布局 ──
+    # ── 非搜索输入（WebDAV 地址）复用同一浮层，无状态行时编辑条收缩 ──
     cfg = Path(tmpdir) / "cfg_kbfocus_webdav"
     cfg.mkdir(parents=True, exist_ok=True)
     rc, log, files = grab(tmpdir, "kbfocus_webdav", {
@@ -4643,13 +4761,16 @@ def check_softkeyboard_focus(tmpdir, media):
         "MUVIK_KEYBOARD_MODE": "2",
         "MUVIK_FRAMEGRAB_AT_MS": "3000",
     })
-    webdav_layout = parse_layout(log)
-    check_dock("WebDAV 地址输入", webdav_layout)
+    webdav = parse_layout(log)
+    check_geometry("WebDAV 地址输入", webdav, 1280, 800, "base", expect_status="隐藏")
+    if webdav:
+        record("软键盘焦点", "WebDAV 地址输入：无状态行编辑条收缩不留空白",
+               webdav["editor"][3] * webdav["scale"] <= 116.0,
+               f"编辑条高 {webdav['editor'][3] * webdav['scale']:.0f}（搜索为 136）")
     if files:
         img = load_ppm_local(str(files[0]))
-        ih, iw = img.shape[:2]
         record("软键盘焦点", "WebDAV 地址输入：抓帧渲染",
-               iw == 1280 and ih == 800, f"实际 {iw}×{ih}")
+               img.shape[:2] == (800, 1280), f"实际 {img.shape[1]}×{img.shape[0]}")
     else:
         record("软键盘焦点", "WebDAV 地址输入：抓帧", False, f"rc={rc}")
 
@@ -5199,7 +5320,7 @@ def check_keyboard(tmpdir, media):
     # 同时用布局日志确认键盘面板底边贴底（视觉验证见 softkeyboard 组）。
     import re as _re_kb
     m = _re_kb.search(
-        r"软键盘布局:.*?键盘面板=x([0-9.]+) y([0-9.]+) w([0-9.]+) h([0-9.]+) 底部=([0-9.]+)",
+        r"软键盘布局:.*?键盘面板=x([0-9.]+) y([0-9.]+) w([0-9.]+) h([0-9.]+)",
         log)
     record("软键盘", "日志确认键盘面板布局几何", bool(m),
            "见「软键盘布局:」" if m else "日志里没有「软键盘布局:」")

@@ -1590,12 +1590,26 @@ void FileBrowserActivity::promptSearch() {
     // 两组重复且被遮罩压暗的按键提示。
     brls::View* footer = frame_ ? frame_->getFooter() : nullptr;
     if (footer) footer->setVisibility(brls::Visibility::GONE);
+    // 打开搜索时暂时把底页恢复为完整媒体库：编辑条浮层负责实时结果状态，
+    // 背景只作为上下文，避免底页无结果空态与状态行重复提示；取消时还原旧筛选。
+    const std::string previous_query = library_query_;
+    if (!previous_query.empty()) {
+        library_query_.clear();
+        renderLibraryContent();
+    }
     view::VirtualKeyboard::show(
         i18n::tr("library.search_title", "搜索媒体库"),
-        library_query_,
-        [this, footer](std::string text, bool confirmed) {
+        previous_query,
+        [this, footer, previous_query](std::string text, bool confirmed) {
             if (footer) footer->setVisibility(brls::Visibility::VISIBLE);
-            if (!confirmed) return;
+            if (!confirmed) {
+                if (!previous_query.empty()) {
+                    library_query_ = previous_query;
+                    refreshToolbar();
+                    renderLibraryContent();
+                }
+                return;
+            }
             // 空串 = 清空搜索
             library_query_ = text;
             refreshToolbar();
@@ -1621,6 +1635,7 @@ void FileBrowserActivity::promptSearch() {
             if (all.empty()) {
                 st.count = i18n::tr("library.search_no_results", "未找到匹配媒体");
                 st.result_count = 0;
+                st.no_results = true;
                 return st;
             }
             st.result_count = static_cast<int>(all.size());

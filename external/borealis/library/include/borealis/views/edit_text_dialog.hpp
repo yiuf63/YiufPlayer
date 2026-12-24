@@ -4,6 +4,8 @@
 #include <borealis/core/box.hpp>
 #include <borealis/views/label.hpp>
 #include <borealis/core/bind.hpp>
+#include <borealis/views/hint.hpp>
+#include <borealis/views/keyboard_layout.hpp>
 
 namespace brls
 {
@@ -25,8 +27,9 @@ class EditTextDialog : public Box
     void setCountText(const std::string& value);
     // Muvik 补丁：输入框下方的实时状态行（搜索命中数/片名等）。
     void setStatusText(const std::string& value);
-    // Muvik 补丁：搜索反馈（数量行 + 首项名称），固定 38dp 高度不撑动键盘。
-    void setSearchStatus(const std::string& countText, const std::string& titleText);
+    // Muvik 补丁：搜索反馈（数量行 + 首项名称）；无结果用警示色，空状态自动收起。
+    void setSearchStatus(const std::string& countText, const std::string& titleText,
+                         bool is_error = false);
     // Muvik 补丁：动态改写主提交键（完成 / 查看结果（N））。
     void setSubmitLabel(const std::string& label);
     // Muvik 补丁：无匹配时禁用提交（保留继续编辑能力）。
@@ -45,7 +48,7 @@ class EditTextDialog : public Box
     void setDebugKeyFocus(bool enabled);
     bool isTranslucent() override;
     void onLayout() override;
-    // Muvik 补丁：键盘顶部面板贴底 + 输入区在上方的过渡/重排/绘制。
+    // Muvik 补丁：三层浮层（遮罩 / 悬浮编辑条 / 悬浮键盘外壳）的绘制与动效。
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               Style style, FrameContext* ctx) override;
     void willAppear(bool resetState) override;
@@ -71,6 +74,9 @@ class EditTextDialog : public Box
     bool init = false;
 
     void buildKeyboard();
+    void applyMetrics();
+    void applyEditorMetrics();
+    void updateStatusVisibility();
     void startDockAnimation();
     void logLayoutIfSettled(float width, float height);
     void releaseTextInput();
@@ -80,18 +86,24 @@ class EditTextDialog : public Box
     Box* submit_key_ = nullptr;
     bool submit_enabled_ = true;
 
-    // 底部停靠动画（180ms 上滑；MUVIK_REDUCED_MOTION=1 时 0ms）
+    // 三层浮层动效：键盘外壳 160ms 上移 16px + 淡入；编辑条 180ms；
+    // MUVIK_REDUCED_MOTION=1 时两者均 0ms。
     bool slide_started_ = false;
     bool reducedMotion_ = false;
-    bool slide_reduced_ = false;
-    bool slide_animating_ = false;
-    float slide_progress_ = 1.0f;
-    float slide_duration_ms_ = 180.0f;
-    std::chrono::steady_clock::time_point slide_t0_{};
+    bool animating_ = false;
+    float editor_progress_ = 1.0f;
+    float shell_progress_ = 1.0f;
+    std::chrono::steady_clock::time_point anim_t0_{};
     std::string last_layout_sig_;
 
+    keyboard_layout::Metrics metrics_{};
+    float uiScale_ = 1.0f; // 物理像素 → 逻辑坐标（1 / windowScale）
+    bool statusVisible_ = false;
+    bool statusError_ = false;
+    Box* close_btn_ = nullptr;
+    bool metricsReady_ = false;
+
     BRLS_BIND(brls::Label, header, "brls/dialog/header");
-    BRLS_BIND(brls::Box, topArea, "brls/dialog/top_area");
     BRLS_BIND(brls::Box, inputCard, "brls/dialog/applet");
     BRLS_BIND(brls::Box, inputBox, "brls/dialog/input");
     BRLS_BIND(brls::Box, headerRow, "brls/dialog/header_row");
@@ -102,6 +114,7 @@ class EditTextDialog : public Box
     BRLS_BIND(brls::Label, status_count, "brls/dialog/status_count");
     BRLS_BIND(brls::Label, status_title, "brls/dialog/status_title");
     BRLS_BIND(brls::Box, keyboardBox, "brls/dialog/keyboard");
+    BRLS_BIND(brls::Hints, hintsBar, "brls/dialog/hints");
     BRLS_BIND(brls::Box, container, "brls/container");
 };
 }
