@@ -1543,7 +1543,7 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
 
     // 更多（低频设置：A-B / 睡眠 / 字幕样式 / 音轨 / 画面 / 锁定）
     place(ui::Icon::Sliders, TouchAction::More, 17.0f, OsdFocusItem::More,
-          i18n::tr("player.osd_tip_more", "更多 · 音轨 / 倍速"));
+          i18n::tr("player.osd_tip_more", "更多 · 倍速/音轨"));
     // 选集（播放列表抽屉）
     place(ui::Icon::Playlist, TouchAction::Playlist, 17.0f, OsdFocusItem::Playlist,
           i18n::tr("player.osd_tip_playlist", "播放列表"));
@@ -1581,10 +1581,10 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         last_user_action_time_ = now;
     OsdFocusItem tip_item = OsdFocusItem::None;
     if (osd_hover_item_ != OsdFocusItem::None &&
-        now - osd_hover_t0_ >= std::chrono::milliseconds(350)) {
+        now - osd_hover_t0_ >= std::chrono::milliseconds(250)) {
         tip_item = osd_hover_item_;
     } else if (!mouse_mode && osd_hover_item_ == OsdFocusItem::None &&
-               now - osd_focus_t0_ >= std::chrono::milliseconds(200)) {
+               true) {
         for (const auto& t : right_tips) {
             if (t.item == osd_focus_) { tip_item = t.item; break; }
         }
@@ -1597,9 +1597,9 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
             const float ph = 26.0f;
             const float px = std::clamp(t.cx - pw * 0.5f, x + m, x + width - m - pw);
             const float py = scy - osd::SETTINGS_D * 0.5f - 8.0f - ph;
-            ui::fillRoundRect(vg, px, py, pw, ph, ph * 0.5f,
-                              nvgRGBA(11, 14, 19, (int)(235 * a)));
-            ui::strokeRoundRect(vg, px, py, pw, ph, ph * 0.5f,
+            ui::fillRoundRect(vg, px, py, pw, ph, 7.0f,
+                              nvgRGBA(16, 25, 35, (int)(240 * a)));
+            ui::strokeRoundRect(vg, px, py, pw, ph, 7.0f,
                                 nvgRGBA(255, 255, 255, (int)(36 * a)), 1.0f);
             ui::text(vg, px + pw * 0.5f, py + ph * 0.5f + 0.5f, 13.0f,
                      nvgRGBA(255, 255, 255, (int)(245 * a)),

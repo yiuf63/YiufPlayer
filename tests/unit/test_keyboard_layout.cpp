@@ -22,7 +22,7 @@ int main() {
         const Metrics m = metricsFor(1280.0f, 800.0f, true, false);
         CHECK_TRUE(near(m.editor_w, 960.0f), "编辑条宽 960（720–960）");
         CHECK_TRUE(near(m.editor_x, 160.0f), "编辑条居中 x=160");
-        CHECK_TRUE(m.editor_h >= 150.0f && m.editor_h <= 158.0f, "有状态行编辑条高 154");
+        CHECK_TRUE(m.editor_h >= 144.0f && m.editor_h <= 152.0f, "有状态行编辑条高 148");
         CHECK_TRUE(near(m.shell_y - (m.editor_y + m.editor_h), 16.0f), "编辑条锚定在键盘上方 16");
         CHECK_TRUE(near(m.shell_x, 40.0f), "键盘宽 = 编辑条 + 两侧 120");
         CHECK_TRUE(near(m.phys_w - (m.shell_x + m.shell_w), 40.0f), "键盘右侧与左侧对称");
@@ -54,8 +54,10 @@ int main() {
         CHECK_TRUE(rectInside(hints, shell), "提示栏在键盘外壳内部");
         CHECK_TRUE(near(hintsTop + m.hints_h + m.pad_bottom, m.shell_y + m.shell_h),
                    "提示栏底 + 底内边距 = 外壳底");
-        CHECK_TRUE(near(m.hint_font, 16.0f) && near(m.hint_icon, 22.0f) && near(m.hint_gap, 20.0f),
-                   "提示栏图标 22 / 文字 16 / 间距 20");
+        CHECK_TRUE(near(m.status_font, 13.0f) && near(m.count_font, 12.0f),
+                   "辅助文字 13 / 计数 12");
+        CHECK_TRUE(near(m.hint_font, 12.0f) && near(m.hint_icon, 18.0f) && near(m.hint_gap, 20.0f),
+                   "提示栏图标 18 / 文字 12 / 间距 20");
     }
     {
         const Metrics m = metricsFor(1280.0f, 800.0f, false, false);
@@ -73,7 +75,7 @@ int main() {
         CHECK_TRUE(m.key_h >= 52.0f && m.key_h <= 56.0f, "1920 键高 52–56");
         CHECK_TRUE(near(m.key_font, 23.0f), "1920 字母字号 23");
         CHECK_TRUE(near(m.editor_w, 1080.0f), "1920 编辑条最大宽 1080");
-        CHECK_TRUE(near(m.editor_h, 154.0f), "1920 编辑条高 154");
+        CHECK_TRUE(near(m.editor_h, 148.0f), "1920 编辑条高 148");
         CHECK_TRUE(near(primaryWidth(m), spanWidth(m, 3.0f), 0.05f),
                    "1920 主按钮占 3 列并与网格右缘对齐");
         CHECK_TRUE(rectsOverlap(Rect{0,0,1,1}, Rect{0,0,1,1}), "重叠辅助函数可用");

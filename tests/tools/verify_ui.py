@@ -1959,10 +1959,10 @@ def check_sheet(tmpdir, media):
     # 面板本身（y≈325..778，x≈236..1219）盖住了内容，也会让亮像素变少。
     # 「面板盖住内容」和「遮罩压暗背景」在这个指标上是混在一起的。
     #
-    # 改看**面板上方**（y 150..300）—— 那块只有遮罩、没有面板：
-    #   有遮罩 17.2 / 无遮罩 20.6 / 基线 20.6
-    top_on = g_on[int(g_on.shape[0] * 0.19):int(g_on.shape[0] * 0.375), :]
-    top_off = g_off[int(g_off.shape[0] * 0.19):int(g_off.shape[0] * 0.375), :]
+    # 改看**面板上方**（y 8%..24%）—— 五行 chip 行距统一为 54dp 后面板更高，
+    # 这块仍只有遮罩、没有面板（面板顶边约在 28% 处）：
+    top_on = g_on[int(g_on.shape[0] * 0.08):int(g_on.shape[0] * 0.24), :]
+    top_off = g_off[int(g_off.shape[0] * 0.08):int(g_off.shape[0] * 0.24), :]
     m_on, m_off = float(top_on.mean()), float(top_off.mean())
     record("视口浮层", "面板外区域被遮罩压暗", m_on < m_off - 1.0,
            f"面板上方均值 {m_off:.1f} → {m_on:.1f}")
@@ -4499,7 +4499,7 @@ def check_softkeyboard_focus(tmpdir, media):
             "side": 40.0, "bottom": 16.0, "shell_h": (330.0, 350.0),
             "key_h": (46.0, 50.0), "key_font": (19.0, 21.0),
             "gap": (7.0, 9.0), "col_w": (86.0, 92.0),
-            "editor_w": (960.0, 960.0), "editor_h": (150.0, 158.0),
+            "editor_w": (960.0, 960.0), "editor_h": (144.0, 152.0),
             "min_gap": 16.0,
             "primary": None,
         },
@@ -4507,7 +4507,7 @@ def check_softkeyboard_focus(tmpdir, media):
             "side": 300.0, "bottom": 20.0, "shell_h": (350.0, 390.0),
             "key_h": (52.0, 56.0), "key_font": (22.0, 24.0),
             "gap": (7.0, 9.0), "col_w": (96.0, 101.0),
-            "editor_w": (1080.0, 1080.0), "editor_h": (150.0, 158.0),
+            "editor_w": (1080.0, 1080.0), "editor_h": (144.0, 152.0),
             "min_gap": 16.0,
             "primary": None,
         },
@@ -4766,8 +4766,8 @@ def check_softkeyboard_focus(tmpdir, media):
     check_geometry("WebDAV 地址输入", webdav, 1280, 800, "base", expect_status="显示")
     if webdav:
         record("软键盘焦点", "WebDAV 地址输入：固定反馈行（格式提示）不跳动",
-               webdav["editor"][3] * webdav["scale"] >= 150.0,
-               f"编辑条高 {webdav['editor'][3] * webdav['scale']:.0f}（与搜索同 154）")
+               webdav["editor"][3] * webdav["scale"] >= 144.0,
+               f"编辑条高 {webdav['editor'][3] * webdav['scale']:.0f}（与搜索同 148）")
     if files:
         img = load_ppm_local(str(files[0]))
         record("软键盘焦点", "WebDAV 地址输入：抓帧渲染",

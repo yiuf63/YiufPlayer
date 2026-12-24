@@ -271,7 +271,7 @@
     "swap_ab_desc": "Nintendo Switch 风格或 Xbox/Steam 风格按键布局，即时生效",
     "layout_switch": "Switch 布局（右键确认 / 下键返回）",
     "layout_xbox": "Xbox 布局（下键确认 / 右键返回）",
-    "keymap_icon": "手柄按键提示图标",
+    "keymap_icon": "按键图标样式",
     "keymap_icon_desc": "底栏手柄按键提示图标风格（支持 Xbox、PS 与 Switch）",
     "plugins": "插件",
     "plugins_manage": "插件管理",
@@ -499,7 +499,7 @@
     "sub_reset": "重置",
     "sub_advance_btn": "提前 0.5 秒",
     "sub_delay_btn": "延后 0.5 秒",
-    "osd_tip_more": "更多 · 音轨 / 倍速",
+    "osd_tip_more": "更多 · 倍速/音轨",
     "osd_tip_playlist": "播放列表",
     "osd_tip_speed": "倍速",
     "osd_tip_subtitle": "字幕",
@@ -509,7 +509,8 @@
     "stereo": "立体声",
     "playback_speed": "播放速度",
     "current": "当前 ",
-    "press_a_cycle": " · 按 A 切换"
+    "press_a_cycle": " · 按 A 切换",
+    "playing_state": "播放中"
   },
   "plugins": {
     "title": "插件管理",
@@ -591,7 +592,10 @@
     "dir_prefix": "插件目录：\n",
     "dir_manage": "\n\n在桌面模式下可通过该路径管理插件文件。\n",
     "dir_rescan": "放入或删除文件后，按 Y 键重新扫描即可热重载。",
-    "tag_example": "示例"
+    "tag_example": "示例",
+    "source_local": "本地",
+    "source_workshop": "创意工坊",
+    "source_dlc": "DLC"
   },
   "audio": {
     "now_playing_prefix": "正在播放：",
@@ -635,7 +639,10 @@
     "resume_prefix": "续播 ",
     "has_sub_plain": "含字幕",
     "season_prefix": "第 ",
-    "season_suffix": " 季"
+    "season_suffix": " 季",
+    "resume_ep_dot": "继续播放 · 第 ",
+    "play_ep1": "播放第 1 集",
+    "played_prefix": "已播放 "
   },
   "nav": {
     "prev_tab": "上一页",
@@ -779,7 +786,9 @@
     "search_try_other": "换个关键词，或再点一次搜索框清空",
     "author_prefix": "作者: ",
     "tag_workshop": "[创意工坊]",
-    "tag_custom": "[自定义]"
+    "tag_custom": "[自定义]",
+    "resume_badge": "续播 ",
+    "unplayed": "未播放"
   },
   "set": {
     "font_scale_desc": "按观看距离选择：掌机握持、桌面、外接电视各不相同",
@@ -807,6 +816,7 @@
     "done": "完成",
     "confirm_url": "确认地址",
     "url_invalid": "地址需以 http:// 或 https:// 开头",
-    "search_feedback_hint": "支持拼音和首字母，例如 lxh"
+    "search_feedback_hint": "支持拼音和首字母，例如 lxh",
+    "close_search": "关闭搜索"
   }
 }

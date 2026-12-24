@@ -48,6 +48,16 @@ public:
     // badge 使用强调色 / 带勾选图标（当前轨道「使用中」）。
     void setBadgeAccent(bool accent) { badge_accent_ = accent; }
     void setBadgeCheck(bool check) { badge_check_ = check; }
+    // 低强调描边标签（插件页“示例”等），高 22、12dp 字、圆角 6。
+    void setBadgeTag(bool tag) { badge_tag_ = tag; }
+    // 当前播放状态文字（播放列表“播放中”）；空字符串时保留旧的小三角。
+    void setPlayingLabel(std::string label) { playing_label_ = std::move(label); }
+    // 覆盖左侧图标底板尺寸 / 正文字号（弹窗双行行高、历史页独立行高）。
+    void setIconSize(float size) { icon_tile_ = size; }
+    void setFontSizes(float title_size, float subtitle_size) {
+        title_font_ = title_size;
+        subtitle_font_ = subtitle_size;
+    }
     // 续播进度 0..1；传 <0 隐藏。
     void setProgress(float ratio);
     // 进度条距卡片内底边距离（默认 8dp；剧集页 9dp）。
@@ -112,6 +122,11 @@ private:
     bool value_accent_ = true;
     bool badge_accent_ = false;
     bool badge_check_ = false;
+    bool badge_tag_ = false;
+    std::string playing_label_;
+    float icon_tile_ = 0.0f;
+    float title_font_ = 0.0f;
+    float subtitle_font_ = 0.0f;
     bool chevron_ = false;
     bool selected_ = false;
     bool quiet_focus_ = false;

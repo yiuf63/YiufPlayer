@@ -230,7 +230,7 @@ brls::Box* ViewSheet::makeRow(
         chip->setCompact(true);
         chip->setChipMode(true);
         chip->setActive(on);
-        if (i + 1 < opts.size()) chip->setMarginRight(6.0f);
+        if (i + 1 < opts.size()) chip->setMarginRight(8.0f);
 
         const size_t idx = i;
         chip->registerClickAction([on_pick, idx](brls::View*) {
@@ -291,7 +291,7 @@ void ViewSheet::rebuild() {
             p->group = (i == 0) ? LibraryGroup::Folder : LibraryGroup::Flat;
             syncChips();
             notifyChanged();
-        }, 12.0f));
+        }, 20.0f));
 
     panel_->addView(makeRow(i18n::tr("view_sheet.content", "内容"),
         {{i18n::tr("view_sheet.content_all", "视频与音乐"), [p]() { return p->content == LibraryContent::All; }},
@@ -303,7 +303,7 @@ void ViewSheet::rebuild() {
                                  : LibraryContent::AudioOnly;
             syncChips();
             notifyChanged();
-        }, 12.0f));
+        }, 20.0f));
 
     panel_->addView(makeRow(i18n::tr("view_sheet.sort", "排序"),
         {{i18n::tr("view_sheet.sort_name", "名称"), [p]() { return p->sort == LibrarySort::Name; }},
@@ -317,7 +317,7 @@ void ViewSheet::rebuild() {
                               : LibrarySort::Progress;
             syncChips();
             notifyChanged();
-        }, 6.0f));
+        }, 20.0f));
 
     panel_->addView(makeRow(i18n::tr("view_sheet.direction", "方向"),
         {{i18n::tr("view_sheet.order_asc", "升序"), [p]() { return !p->descending; }},
@@ -326,7 +326,7 @@ void ViewSheet::rebuild() {
             p->descending = (i == 1);
             syncChips();
             notifyChanged();
-        }, 12.0f));
+        }, 20.0f));
 
     panel_->addView(makeRow(i18n::tr("view_sheet.filter", "筛选"),
         {{i18n::tr("view_sheet.filter_all", "不限"), [p]() { return p->filter == LibraryFilter::All; }},
@@ -338,7 +338,7 @@ void ViewSheet::rebuild() {
                                  : LibraryFilter::Finished;
             syncChips();
             notifyChanged();
-        }, 12.0f));
+        }, 20.0f));
 
     // ── 底部：恢复默认（已默认则禁用）+ 右侧「即时生效」说明 ──
     {
@@ -347,7 +347,7 @@ void ViewSheet::rebuild() {
         foot->setAlignItems(brls::AlignItems::CENTER);
         foot->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
         foot->setWidthPercentage(100.0f);
-        foot->setMarginTop(10.0f);
+        foot->setMarginTop(4.0f);
 
         auto* reset = new ToolButton(i18n::tr("view_sheet.reset", "恢复默认"), ui::Icon::None, 13.0f);
         reset->setCompact(true);

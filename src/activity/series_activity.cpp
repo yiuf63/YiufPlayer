@@ -147,6 +147,7 @@ brls::View* SeriesActivity::createContentView() {
             // 若按创建瞬间的 has_still 决定高度，缩略图到达后头部无法长出背景图。
             this->setMinHeight(156.0f);
             this->setPadding(16.0f, 24.0f, 16.0f, 24.0f);
+            this->setJustifyContent(brls::JustifyContent::CENTER);
             this->setFocusable(false);
 
             const float content_w = std::max(320.0f,
@@ -154,19 +155,19 @@ brls::View* SeriesActivity::createContentView() {
                      ? static_cast<float>(brls::Application::contentWidth)
                      : 1280.0f) - 96.0f - 48.0f);
             NVGcontext* vg = brls::Application::getNVGContext();
-            const float title_size = 28.0f * ui::font::scale();
+            const float title_size = 26.0f * ui::font::scale();
             const std::string wrapped_title = wrapToLines(
                 vg, title, title_size, content_w * 0.97f, 2);
 
             auto* title_lbl = new brls::Label();
             title_lbl->setText(wrapped_title);
             title_lbl->setFontSize(title_size);
-            title_lbl->setLineHeight(36.0f / title_size);
+            title_lbl->setLineHeight(34.0f / title_size);
             title_lbl_ = title_lbl;
             title_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
             title_lbl->setVerticalAlign(brls::VerticalAlign::TOP);
             title_lbl->setSingleLine(false);
-            title_lbl->setMarginBottom(4.0f);
+            title_lbl->setMarginBottom(5.0f);
             this->addView(title_lbl);
 
             auto* meta_lbl = new brls::Label();
@@ -176,7 +177,7 @@ brls::View* SeriesActivity::createContentView() {
             meta_lbl_ = meta_lbl;
             meta_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
             meta_lbl->setSingleLine(true);
-            meta_lbl->setMarginBottom(overview_.empty() ? 12.0f : 8.0f);
+            meta_lbl->setMarginBottom(overview_.empty() ? 12.0f : 10.0f);
             this->addView(meta_lbl);
 
             if (!overview_.empty()) {
@@ -333,22 +334,19 @@ brls::View* SeriesActivity::createContentView() {
     if (series_.last_watched_idx >= 0 && series_.last_watched_idx < (int)series_.episodes.size()) {
         const int real_ep = series_.episodeOf(static_cast<size_t>(series_.last_watched_idx));
         if (real_ep > 0) {
-            play_label = i18n::tr("series.resume_ep", "继续播放：第 ") +
+            play_label = i18n::tr("series.resume_ep_dot", "继续播放 · 第 ") +
                          std::to_string(real_ep) +
                          i18n::tr("series.total_suffix", " 集");
         } else {
             play_label = i18n::tr("series.resume_generic", "继续播放");
         }
-        if (series_.last_watched_pos > 0) {
-            play_label += " (" + MediaScanner::formatDuration(series_.last_watched_pos) + ")";
-        }
     } else {
-        play_label = i18n::tr("series.from_ep1", "从第 1 集开始播放");
+        play_label = i18n::tr("series.play_ep1", "播放第 1 集");
     }
 
-    play_btn_ = new ToolButton(play_label, ui::Icon::Play, 14.0f);
+    play_btn_ = new ToolButton(play_label, ui::Icon::Play, 15.0f);
     play_btn_->setActive(true);
-    play_btn_->setHeight(40.0f);
+    play_btn_->setHeight(38.0f);
     play_btn_->registerClickAction([this](brls::View*) {
         int idx = (series_.last_watched_idx >= 0) ? series_.last_watched_idx : 0;
         playEpisode(static_cast<size_t>(idx));
@@ -356,10 +354,21 @@ brls::View* SeriesActivity::createContentView() {
     });
     actions->addView(play_btn_);
 
+    if (series_.last_watched_pos > 0) {
+        auto* played_lbl = new brls::Label();
+        played_lbl->setText(i18n::tr("series.played_prefix", "已播放 ") +
+                            MediaScanner::formatDuration(series_.last_watched_pos));
+        played_lbl->setFontSize(ui::font::detail());
+        played_lbl->setTextColor(ui::hex(0xAAB8C7));
+        played_lbl->setSingleLine(true);
+        played_lbl->setMarginLeft(10.0f);
+        actions->addView(played_lbl);
+    }
+
     if (series_.last_watched_idx > 0) {
         auto* restart = new ToolButton(i18n::tr("series.from_start", "从头播放"),
                                        ui::Icon::SeekBack, 14.0f);
-        restart->setHeight(40.0f);
+        restart->setHeight(38.0f);
         restart->setMarginLeft(12.0f);
         restart->registerClickAction([this](brls::View*) {
             playEpisode(0);

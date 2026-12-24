@@ -52,6 +52,8 @@ enum class Icon {
     Grid,         // 2×2（平铺视图）
     List,         // 三行（列表视图）
     Filter,       // 漏斗（筛选）
+    Gamepad,      // 手柄轮廓 + 强调按键
+    Buttons,      // ABXY 四键布局
 };
 
 // 以 (cx, cy) 为中心绘制，size 为图标外框边长（逻辑像素）。

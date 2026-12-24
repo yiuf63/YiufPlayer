@@ -174,7 +174,8 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
                     i18n::tr("keyboard.view_results", "查看结果") + "（0）");
                 dialog->setSubmitEnabled(false);
             } else {
-                dialog->setSubmitLabel(i18n::tr("keyboard.done", "完成"));
+                // 空搜索：确认动作等价于关闭/清空搜索，文案与行为一致。
+                dialog->setSubmitLabel(i18n::tr("keyboard.close_search", "关闭搜索"));
                 dialog->setSubmitEnabled(true);
             }
         } else if (kind == InputKind::Url) {

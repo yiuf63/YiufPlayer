@@ -271,7 +271,7 @@
     "swap_ab_desc": "Nintendo Switch or Xbox/Steam style button layout, applies instantly",
     "layout_switch": "Switch Layout (East Confirm / South Back)",
     "layout_xbox": "Xbox Layout (South Confirm / East Back)",
-    "keymap_icon": "Button Prompt Icons",
+    "keymap_icon": "Button icon style",
     "keymap_icon_desc": "Bottom bar button prompt style (Xbox, PlayStation, Switch)",
     "plugins": "Plugins",
     "plugins_manage": "Plugin Management",
@@ -499,7 +499,7 @@
     "sub_reset": "Reset",
     "sub_advance_btn": "Earlier 0.5s",
     "sub_delay_btn": "Later 0.5s",
-    "osd_tip_more": "More · Audio / Speed",
+    "osd_tip_more": "More · Speed / Audio",
     "osd_tip_playlist": "Playlist",
     "osd_tip_speed": "Speed",
     "osd_tip_subtitle": "Subtitles",
@@ -509,7 +509,8 @@
     "stereo": "Stereo",
     "playback_speed": "Playback speed",
     "current": "Current ",
-    "press_a_cycle": " · Press A to cycle"
+    "press_a_cycle": " · Press A to cycle",
+    "playing_state": "Playing"
   },
   "plugins": {
     "title": "Plugins",
@@ -591,7 +592,10 @@
     "dir_prefix": "Plugin directory:\n",
     "dir_manage": "\n\nManage plugin files at this path in Desktop Mode.\n",
     "dir_rescan": "After adding or removing files, press Y to rescan and hot reload.",
-    "tag_example": "Example"
+    "tag_example": "Example",
+    "source_local": "Local",
+    "source_workshop": "Workshop",
+    "source_dlc": "DLC"
   },
   "audio": {
     "now_playing_prefix": "Now playing: ",
@@ -635,7 +639,10 @@
     "resume_prefix": "Resume ",
     "has_sub_plain": "Subtitles",
     "season_prefix": "Season ",
-    "season_suffix": ""
+    "season_suffix": "",
+    "resume_ep_dot": "Resume · Ep ",
+    "play_ep1": "Play episode 1",
+    "played_prefix": "Watched "
   },
   "nav": {
     "prev_tab": "Previous",
@@ -779,7 +786,9 @@
     "search_try_other": "Try another keyword, or click the search box to clear",
     "author_prefix": "By: ",
     "tag_workshop": "[Workshop]",
-    "tag_custom": "[Custom]"
+    "tag_custom": "[Custom]",
+    "resume_badge": "Resume ",
+    "unplayed": "Unplayed"
   },
   "set": {
     "font_scale_desc": "Pick by viewing distance: handheld, desktop and TV differ",
@@ -807,6 +816,7 @@
     "done": "Done",
     "confirm_url": "Confirm address",
     "url_invalid": "Address must start with http:// or https://",
-    "search_feedback_hint": "Pinyin & initials supported, e.g. lxh"
+    "search_feedback_hint": "Pinyin & initials supported, e.g. lxh",
+    "close_search": "Close search"
   }
 }

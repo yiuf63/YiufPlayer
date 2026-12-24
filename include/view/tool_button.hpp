@@ -62,7 +62,7 @@ private:
 public:
     // 按文字估算宽度（中文按 1 个字宽，ASCII 按 0.55）。构造按钮前先算宽。
     static float widthFor(const std::string& text, ui::Icon icon, bool chevron,
-                          bool compact);
+                          bool compact, float fontSize = 14.0f);
 };
 
 } // namespace muvik

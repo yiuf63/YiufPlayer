@@ -79,8 +79,8 @@ struct Metrics {
     float primary_font = 19.0f;
     float hints_gap = 12.0f;
     float hints_h = 28.0f;
-    float hint_font = 16.0f;
-    float hint_icon = 22.0f;
+    float hint_font = 12.0f;
+    float hint_icon = 18.0f;
     float hint_gap = 20.0f;
     float slide_ms = kShellSlideMs;
     float editor_slide_ms = kEditorSlideMs;
@@ -120,8 +120,8 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.input_pad_x = 12.0f;
             m.count_w = 60.0f;
             m.count_font = 12.0f;
-            m.status_h = 20.0f;
-            m.status_font = 14.0f;
+            m.status_h = 18.0f;
+            m.status_font = 12.0f;
             m.gap_header_input = 2.0f;
             m.gap_input_status = 2.0f;
             m.editor_h = m.editor_pad_top + m.header_h + m.gap_header_input
@@ -142,10 +142,10 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.func_font = 14.0f;
             m.primary_font = 15.0f;
             m.hints_gap = 8.0f;
-            m.hints_h = 28.0f;
-            m.hint_font = 16.0f;
-            m.hint_icon = 22.0f;
-            m.hint_gap = 16.0f;
+            m.hints_h = 20.0f;
+            m.hint_font = 12.0f;
+            m.hint_icon = 18.0f;
+            m.hint_gap = 20.0f;
             break;
 
         case Density::Large:
@@ -162,10 +162,10 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.input_font = 24.0f;
             m.input_pad_x = 16.0f;
             m.count_w = 72.0f;
-            m.count_font = 14.0f;
-            m.status_h = 24.0f;
-            m.status_font = 17.0f;
-            m.gap_input_status = 10.0f;
+            m.count_font = 12.0f;
+            m.status_h = 20.0f;
+            m.status_font = 13.0f;
+            m.gap_input_status = 8.0f;
             m.editor_h = m.editor_pad_top + m.header_h + m.gap_header_input
                          + m.input_h
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
@@ -183,8 +183,8 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.key_font = 23.0f;
             m.func_font = 19.0f;
             m.primary_font = 21.0f;
-            m.hints_gap = 12.0f;
-            m.hints_h = 28.0f;
+            m.hints_gap = 18.0f;
+            m.hints_h = 20.0f;
             break;
 
         case Density::Base:
@@ -202,10 +202,10 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.input_font = 24.0f;
             m.input_pad_x = 16.0f;
             m.count_w = 64.0f;
-            m.count_font = 14.0f;
-            m.status_h = 24.0f;
-            m.status_font = 17.0f;
-            m.gap_input_status = 10.0f;
+            m.count_font = 12.0f;
+            m.status_h = 20.0f;
+            m.status_font = 13.0f;
+            m.gap_input_status = 8.0f;
             m.editor_h = m.editor_pad_top + m.header_h + m.gap_header_input
                          + m.input_h
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
@@ -223,8 +223,8 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.key_font = 20.0f;
             m.func_font = 17.0f;
             m.primary_font = 19.0f;
-            m.hints_gap = 12.0f;
-            m.hints_h = 28.0f;
+            m.hints_gap = 18.0f;
+            m.hints_h = 20.0f;
             break;
     }
 

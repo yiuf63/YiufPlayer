@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 #include <thread>
 #include "utils/i18n.hpp"
 #include "activity/plugin_manager_activity.hpp"
@@ -44,6 +45,29 @@ MediaCell* makeRow(ui::Icon icon, std::string title, std::string subtitle,
         });
     }
     return cell;
+}
+
+// 插件页路径：先缩 ~，若仍超过 maxlen 则保留起始两级与末两级，
+// 避免过早把有辨识度的末级目录截掉（Steam 工坊路径较长）。
+std::string pluginPathDisplay(const std::string& path, size_t maxlen = 86) {
+    std::string p = path;
+    if (const char* home = std::getenv("HOME")) {
+        const size_t hl = std::string(home).size();
+        if (hl > 0 && p.rfind(home, 0) == 0) p = "~" + p.substr(hl);
+    }
+    if (p.size() <= maxlen) return p;
+    std::vector<std::string> segs;
+    std::string cur;
+    for (char c : p) {
+        if (c == '/' || c == '\\') {
+            if (!cur.empty()) { segs.push_back(cur); cur.clear(); }
+        } else {
+            cur.push_back(c);
+        }
+    }
+    if (!cur.empty()) segs.push_back(cur);
+    if (segs.size() <= 4) return p;
+    return segs[0] + "/" + segs[1] + "…/" + segs[segs.size() - 2] + "/" + segs.back();
 }
 
 } // namespace
@@ -168,7 +192,7 @@ void PluginManagerActivity::render() {
     // 既占宽又暴露用户名（第 194 轮核对）。
     std::string ws_desc = ws_paths.empty()
         ? (i18n::tr("plugins.workshop_missing", "未检测到创意工坊目录（Steam AppID: ") + PluginManager::getInstance().getSteamAppId() + "）")
-        : (i18n::tr("plugins.workshop_found", "已检测到创意工坊：") + AppPaths::shortenForDisplay(ws_paths[0]));
+        : (i18n::tr("plugins.workshop_found", "已检测到创意工坊：") + pluginPathDisplay(ws_paths[0]));
     list_->addView(makeRow(ui::Icon::Plugin, i18n::tr("plugins.workshop", "Steam 创意工坊"), ws_desc,
                            []() {
         brls::Application::notify(i18n::tr("plugins.workshop_desc", "Steam 创意工坊：订阅 MOD 后启动自动加载"));
@@ -178,7 +202,7 @@ void PluginManagerActivity::render() {
     std::string dlc_desc = dlc_paths.empty()
         ? i18n::tr("plugins.dlc_desc", "检测同级 dlc/ 与 Steam DLC 目录")
         : (i18n::tr("plugins.dlc_found", "已检测到 DLC 目录：") +
-           AppPaths::shortenForDisplay(dlc_paths[0]));
+           pluginPathDisplay(dlc_paths[0]));
     list_->addView(makeRow(ui::Icon::Drive, i18n::tr("plugins.dlc", "Steam DLC 扩展"), dlc_desc,
                            []() {
         brls::Application::notify(i18n::tr("plugins.dlc_detail", "Steam DLC：放入 dlc/ 或 Steam DLC 目录后自动识别"));
@@ -236,9 +260,14 @@ void PluginManagerActivity::render() {
         if (caps.empty()) caps = i18n::tr("plugins.no_ext", "无可用扩展点");
         caps += "  ·  v" + p.version;
         if (!p.author.empty()) caps += "  ·  " + p.author;
+        std::string source_label = i18n::tr("plugins.source_local", "本地");
+        if (p.source_type == PluginSourceType::Workshop)
+            source_label = i18n::tr("plugins.source_workshop", "创意工坊");
+        else if (p.source_type == PluginSourceType::DLC)
+            source_label = i18n::tr("plugins.source_dlc", "DLC");
+        caps = source_label + " · " + caps;
 
-        std::string badge = p.source_badge.empty() ? i18n::tr("plugins.tag_local", "[本地]") : p.source_badge;
-        std::string title = badge + " " + p.name;
+        std::string title = p.name;
         std::string name = p.name;
         std::string path = p.path;
         const bool is_source = p.has_video_source;
@@ -407,6 +436,7 @@ void PluginManagerActivity::render() {
         }, true);
         if (p.is_example) {
             plugin_cell->setBadge(i18n::tr("plugins.tag_example", "示例"));
+            plugin_cell->setBadgeTag(true);
         }
         list_->addView(plugin_cell);
     }

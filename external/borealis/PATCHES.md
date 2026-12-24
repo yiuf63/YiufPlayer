@@ -912,3 +912,12 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
   900 仍为屏宽-24），编辑条距外壳 16（900 为 8），输入框与键盘层级更紧；
 - 输入框改为 2px 主题强调色焦点描边（#6CCBFF / light #117FB4）；
 - 字符键焦点内描边 3px，主按钮焦点保留 2px 白内环；主按钮文字色 #07131D。
+
+## 37. 软键盘辅助文字字号/计数/提示栏紧凑规格
+
+**文件**：`library/include/borealis/views/keyboard_layout.hpp`、`library/lib/views/hint.cpp`
+
+**修改**：
+- 编辑条固定反馈行：Base/Large 高 20（900 为 18）、字号 13（900 为 12）、行高约 20，
+  计数统一 12dp，输入框与反馈行间距 8；编辑条高 148（900 为 106）。
+- 提示栏紧凑模式：文字 12dp、键帽 18×18dp、组间距 20dp、底留白 8dp。

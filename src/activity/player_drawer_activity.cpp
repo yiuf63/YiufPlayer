@@ -183,7 +183,10 @@ brls::View* PlayerDrawerActivity::createContentView() {
         if (row.has_thumb) cell->setThumbnail(row.thumb, 80.0f, 45.0f);
         if (!row.badge.empty()) cell->setBadge(row.badge);
         if (row.progress >= 0.0f) cell->setProgress(row.progress);
-        if (row.playing) cell->setPlaying(true);
+        if (row.playing) {
+            cell->setPlaying(true);
+            cell->setPlayingLabel(i18n::tr("player.playing_state", "播放中"));
+        }
         if (row.selected) cell->setSelected(true);
         const bool close = row.close_on_activate;
         auto cb = row.on_activate;

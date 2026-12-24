@@ -2096,8 +2096,10 @@ def main():
         pm_paths = ROOT / "src" / "activity" / "plugin_manager_activity.cpp"
         if pm_paths.exists():
             ptxt = pm_paths.read_text(encoding="utf-8", errors="ignore")
-            raw_ws = "ws_paths[0]" in ptxt and "shortenForDisplay(ws_paths[0])" not in ptxt
-            raw_dlc = "dlc_paths[0]" in ptxt and "shortenForDisplay(dlc_paths[0])" not in ptxt
+            raw_ws = "ws_paths[0]" in ptxt and not (
+                "shortenForDisplay(ws_paths[0])" in ptxt or "pluginPathDisplay(ws_paths[0])" in ptxt)
+            raw_dlc = "dlc_paths[0]" in ptxt and not (
+                "shortenForDisplay(dlc_paths[0])" in ptxt or "pluginPathDisplay(dlc_paths[0])" in ptxt)
             check("插件页的工坊/DLC 目录做了缩写", not (raw_ws or raw_dlc),
                   "工坊或 DLC 路径直接显示全路径" if (raw_ws or raw_dlc) else "")
 

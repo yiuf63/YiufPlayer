@@ -22,7 +22,7 @@ namespace muvik {
 namespace {
 
 // 对话框里的一行 = 卡片行（比主界面矮一档，这样 6~7 条能一屏看完）。
-constexpr float kDialogRowHeight = 60.0f;
+constexpr float kDialogRowHeight = 72.0f;   // 卡片净高 60dp，双行文字留白 ≥12px
 // 音轨 / 字幕选择弹窗共用外壳规格：左右/上下 24px 物理（16 逻辑）、
 // 标题区 56px 物理（38 逻辑）、标题到列表 16px 物理（10 逻辑）、行高 88px 物理（60 逻辑）。
 constexpr float kAudioDialogW = 600.0f;
@@ -39,6 +39,8 @@ MediaCell* addRow(brls::Box* list, ui::Icon icon, const std::string& title,
     auto* cell = new MediaCell(icon, title, subtitle);
     cell->setHeight(kDialogRowHeight);
     cell->setHorizontalInset(0.0f);   // 列表宽度 = 容器可用宽度 100%
+    cell->setIconSize(34.0f);
+    cell->setFontSizes(16.0f, 13.0f);
     if (!badge.empty()) {
         cell->setBadge(badge);
         cell->setBadgeAccent(badge_accent);
@@ -147,7 +149,7 @@ TrackDialogShell makeShell(const std::string& title, float preferred_width) {
     shell.container->setAxis(brls::Axis::COLUMN);
     shell.container->setWidthPercentage(100.0f);
     shell.container->setAlignItems(brls::AlignItems::STRETCH);
-    shell.container->setPadding(kDialogPadY, kDialogPadX, kDialogPadY, kDialogPadX);
+    shell.container->setPadding(kDialogPadY, kDialogPadX, 20.0f, kDialogPadX);
 
     shell.scroller = new brls::ScrollingFrame();
     shell.scroller->setWidthPercentage(100.0f);

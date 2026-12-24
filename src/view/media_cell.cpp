@@ -116,7 +116,9 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         ui::drawScene(vg, tx, ty, tw, th, 8.0f, 8.0f, 8.0f, 8.0f, thumb_);
         content_x = tx + tw + 16.0f;
     } else {
-        const float tile = std::clamp(height - 26.0f, 30.0f, 42.0f);
+        const float tile = icon_tile_ > 0.0f
+                               ? icon_tile_
+                               : std::clamp(height - 26.0f, 30.0f, 42.0f);
         const float tile_x = card_x + 16.0f;
         const float tile_y = y + height * 0.5f - tile * 0.5f;
         ui::fillRoundRect(vg, tile_x, tile_y, tile, tile, 10.0f,
@@ -163,9 +165,20 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     float content_right = right - (chevron_ ? 22.0f : 0.0f)
                               - (check_state_ >= 0 ? check_w : 0.0f);
     if (playing_) {
-        ui::drawIcon(vg, ui::Icon::Play, content_right - 7.0f,
-                     y + height * 0.5f, 14.0f, pal.accent, 2.0f);
-        content_right -= 14.0f + 16.0f;
+        if (!playing_label_.empty()) {
+            const float lw = ui::textWidth(vg, 12.0f, playing_label_);
+            const float col = lw + 18.0f;
+            ui::drawIcon(vg, ui::Icon::Play, content_right - col + 7.0f,
+                         y + height * 0.5f, 14.0f, pal.accent, 2.0f);
+            ui::text(vg, content_right, y + height * 0.5f, 12.0f, pal.accent,
+                     NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, playing_label_,
+                     ui::Weight::Strong);
+            content_right -= col + 14.0f;
+        } else {
+            ui::drawIcon(vg, ui::Icon::Play, content_right - 7.0f,
+                         y + height * 0.5f, 14.0f, pal.accent, 2.0f);
+            content_right -= 14.0f + 16.0f;
+        }
     }
     if (!value_.empty()) {
         const float vw = ui::textWidth(vg, ui::font::detail(), value_);
@@ -178,19 +191,31 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     const float badge_text_w = badge_.empty()
                                    ? 0.0f
                                    : ui::textWidth(vg, ui::font::detail(), badge_);
-    const float badge_w = badge_text_w + (badge_check_ ? 18.0f : 0.0f);
-    if (!badge_.empty()) {
-        const NVGcolor bc = badge_accent_ || badge_check_
+    float badge_w = badge_text_w + (badge_check_ ? 18.0f : 0.0f);
+    if (!badge_.empty() && badge_tag_) {
+        badge_w = ui::textWidth(vg, 12.0f, badge_) + 16.0f;
+        const float tx = badge_right - badge_w;
+        const float ty = y + height * 0.5f - 11.0f;
+        ui::strokeRoundRect(vg, tx, ty, badge_w, 22.0f, 6.0f,
+                            ui::rgba(pal.outline, 0.9f), 1.0f);
+        ui::text(vg, tx + badge_w * 0.5f, y + height * 0.5f, 12.0f,
+                 p.bg.r < 0.5f ? ui::hex(0xA9B8C7) : pal.textDim,
+                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge_, ui::Weight::Strong);
+        content_right -= badge_w + 16.0f;
+    } else if (!badge_.empty()) {
+        const float reserved = badge_check_ ? std::max(badge_w, 76.0f) : badge_w;
+        const NVGcolor bc = badge_accent_
                                 ? (p.bg.r < 0.5f ? ui::hex(0x62C7F2) : p.accent)
                                 : (p.bg.r < 0.5f ? ui::hex(0xA9B8C7)
                                                  : ui::mix(pal.textDim, pal.text, 0.4f));
         if (badge_check_) {
-            ui::drawIcon(vg, ui::Icon::Check, badge_right - badge_w + 7.0f,
+            ui::drawIcon(vg, ui::Icon::Check,
+                         badge_right - badge_text_w - 18.0f + 7.0f,
                          y + height * 0.5f, 12.0f, bc, 2.2f);
         }
         ui::text(vg, badge_right, y + height * 0.5f, ui::font::detail(),
                  bc, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, badge_, ui::Weight::Strong);
-        content_right -= badge_w + 20.0f;
+        content_right -= reserved + 20.0f;
     }
     if (chevron_) {
         ui::drawIcon(vg, ui::Icon::ChevronRight, right - 7.0f, y + height * 0.5f, 16.0f,
@@ -205,19 +230,24 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     const bool title_empty = title_.empty();
     const float centerY = y + height * 0.5f;
 
+    const float title_fs = title_font_ > 0.0f ? title_font_ : ui::font::body();
+    const float sub_fs = subtitle_font_ > 0.0f ? subtitle_font_ : ui::font::detail();
+    const bool custom_text = title_font_ > 0.0f || subtitle_font_ > 0.0f;
     if (!title_empty) {
-        const float title_y = has_subtitle
-            ? (has_progress ? card_y + card_h * 0.34f : centerY - 10.0f)
-            : (has_progress ? card_y + card_h * 0.42f : centerY);
-        ui::textClipped(vg, text_x, title_y, ui::font::body(), pal.text,
+        float title_y;
+        if (!has_subtitle) title_y = has_progress ? card_y + card_h * 0.42f : centerY;
+        else if (has_progress) title_y = card_y + card_h * (custom_text ? 0.32f : 0.34f);
+        else title_y = centerY - 10.0f;
+        ui::textClipped(vg, text_x, title_y, title_fs, pal.text,
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE,
                         title_, text_max, ui::Weight::Strong);
     }
     if (has_subtitle) {
-        const float sub_y = title_empty
-            ? centerY
-            : (has_progress ? card_y + card_h * 0.60f : centerY + 14.0f);
-        ui::textClipped(vg, text_x, sub_y, ui::font::detail(), pal.textDim,
+        float sub_y;
+        if (title_empty) sub_y = centerY;
+        else if (has_progress) sub_y = card_y + card_h * (custom_text ? 0.57f : 0.60f);
+        else sub_y = centerY + (custom_text ? 12.5f : 14.0f);
+        ui::textClipped(vg, text_x, sub_y, sub_fs, pal.textDim,
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, text_max);
     }
 

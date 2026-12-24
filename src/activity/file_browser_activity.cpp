@@ -375,6 +375,8 @@ struct CellMeta {
     std::string sub;
     std::string badge;
     float progress = -1.0f;
+    bool badge_accent = false;
+    bool badge_check = false;
 };
 
 // 一行最多放几张卡。
@@ -506,31 +508,29 @@ CellMeta readVideoMeta(const MediaItem& item) {
         if (rec.completed) {
             m.badge = i18n::tr("lib.watched", "已看完");
             m.progress = 1.0f;
-        } else if (rec.duration > 0) {
+            m.badge_check = true;
+        } else if (rec.duration > 0 && rec.position > 0) {
             m.progress = static_cast<float>(static_cast<double>(rec.position) /
                                             static_cast<double>(rec.duration));
-            // 只有**真的能续播**时才写「已看 N%」。
-            //
-            // 实测问题（fixture: resume-eligibility）：45 秒样片存了 12 秒，
-            // 卡片写「已看 26%」，按 A 进去却从头播 —— 因为播放端要求
-            // position > 15。用户看到「已看 26%」就以为会接着播。
-            //
-            // 不够门槛的显示「最近打开」：承认看过，但不承诺跳转。
             if (canResume(rec)) {
+                // 可续播：右侧显示真实续播时间，和剧集详情/历史一致。
+                m.badge = i18n::tr("lib.resume_badge", "续播 ") +
+                          MediaScanner::formatDuration(rec.position);
+                m.badge_accent = true;
+            } else {
+                // 未达续播门槛：显示实际观看百分比，不再与“最近添加”分区名冲突。
                 char buf[32];
-                // snprintf 要 const char*，tr 返回 std::string，先取出
-                const std::string fmt =
-                    i18n::tr("lib.progress_pct", "已看 %d%%");
+                const std::string fmt = i18n::tr("lib.progress_pct", "已看 %d%%");
                 std::snprintf(buf, sizeof(buf), fmt.c_str(),
                               static_cast<int>(m.progress * 100.0f));
                 m.badge = buf;
-            } else {
-                m.badge = i18n::tr("lib.recent", "最近打开");
-                // 进度条也一并藏掉：既然不会跳回去，画一条 26% 的进度
-                // 反而是在暗示「下次从这里继续」。
-                m.progress = -1.0f;
             }
+        } else {
+            m.badge = i18n::tr("lib.unplayed", "未播放");
         }
+    } else {
+        // 没有可靠播放记录时只给明确状态，不推测进度。
+        m.badge = i18n::tr("lib.unplayed", "未播放");
     }
     return m;
 }
@@ -1459,6 +1459,8 @@ MediaCell* FileBrowserActivity::makeVideoCell(const MediaItem& item,
     const CellMeta m = readVideoMeta(item);
     auto* cell = new MediaCell(ui::Icon::Video, m.title, m.sub);
     if (!m.badge.empty()) cell->setBadge(m.badge);
+    cell->setBadgeAccent(m.badge_accent);
+    cell->setBadgeCheck(m.badge_check);
     if (m.progress >= 0.0f) cell->setProgress(m.progress);
     // 列表行也用 16:9 缩略图：一屏十几行「[视频] 01. 开头」的列表，
     // 靠文件名认片比靠画面慢得多
@@ -3241,7 +3243,7 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
         {
             const int cur_fps = DisplayMode::getTargetFps();
             auto* fps_row = new MediaCell(
-                ui::Icon::Sliders,
+                ui::Icon::Speed,
                 i18n::tr("settings.fps_limit", "帧率上限"),
                 i18n::tr("settings.fps_limit_desc_short", "跟随显示器刷新率或自定义限帧"));
             fps_row->setValue(fpsValueLabel(cur_fps));
@@ -3257,7 +3259,7 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
         {
             const bool swap = InputSettings::isSwapAB();
             auto* swap_row = new MediaCell(
-                ui::Icon::Sliders,
+                ui::Icon::Gamepad,
                 i18n::tr("settings.swap_ab", "手柄确认键"),
                 i18n::tr("settings.swap_ab_desc_short", "Switch / Xbox 按键布局，即时生效"));
             swap_row->setValue(swap ? i18n::tr("settings.layout_switch_short", "Switch 布局")
@@ -3276,8 +3278,8 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
         }
         {
             auto* keymap_row = new MediaCell(
-                ui::Icon::Sliders,
-                i18n::tr("settings.keymap_icon", "手柄按键提示图标"),
+                ui::Icon::Buttons,
+                i18n::tr("settings.keymap_icon", "按键图标样式"),
                 i18n::tr("settings.keymap_icon_desc_short", "Xbox / PS / Switch 图标风格"));
             keymap_row->setValue(Keymap::styleToString(Keymap::getStyle()));
             keymap_row->setChevron(true);
@@ -4526,8 +4528,11 @@ void FileBrowserActivity::renderRecentContent() {
             e.subtitle);
         cell->setIdentity(item.path);
         cell->setHorizontalInset(0.0f);   // 与首页/文件统一 48dp 外缘
+        cell->setHeight(84.0f);           // 历史独立行高：卡片 72dp、行距 12dp
+        cell->setFontSizes(16.0f, 13.0f);
+        cell->setProgressBottomInset(8.0f);
         if (item.is_video() || item.is_audio()) {
-            cell->setThumbnail(sceneSpecFor(item));
+            cell->setThumbnail(sceneSpecFor(item), 96.0f, 54.0f);
             if (!ThumbnailCache::getInstance().has(item.path)) {
                 thumb_paths_to_request.push_back(item.path);
             }

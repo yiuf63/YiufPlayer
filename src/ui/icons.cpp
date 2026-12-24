@@ -387,6 +387,36 @@ void iconList(NVGcontext* vg) {
     }
 }
 
+void iconGamepad(NVGcontext* vg) {
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, 3.2f, 7.2f, 17.6f, 10.2f, 4.8f);
+    nvgStroke(vg);
+    // 左侧方向键
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, 8.0f, 10.6f);
+    nvgLineTo(vg, 8.0f, 14.0f);
+    nvgMoveTo(vg, 6.3f, 12.3f);
+    nvgLineTo(vg, 9.7f, 12.3f);
+    nvgStroke(vg);
+    // 右侧单个强调按键
+    nvgBeginPath(vg);
+    nvgCircle(vg, 15.6f, 12.2f, 1.7f);
+    nvgFill(vg);
+}
+
+void iconButtons(NVGcontext* vg) {
+    // ABXY 四键布局：四个圆角键位保持 1.6 线宽
+    const float xs[2] = {8.6f, 15.4f};
+    const float ys[2] = {8.6f, 15.4f};
+    for (int r = 0; r < 2; ++r) {
+        for (int c = 0; c < 2; ++c) {
+            nvgBeginPath(vg);
+            nvgCircle(vg, xs[c], ys[r], 2.4f);
+            nvgStroke(vg);
+        }
+    }
+}
+
 void iconFilter(NVGcontext* vg) {
     nvgBeginPath(vg);
     nvgMoveTo(vg, 4.0f, 5.4f);
@@ -460,6 +490,8 @@ void drawIcon(NVGcontext* vg, Icon icon, float cx, float cy, float size,
         case Icon::Grid:          iconGrid(vg); break;
         case Icon::List:          iconList(vg); break;
         case Icon::Filter:        iconFilter(vg); break;
+        case Icon::Gamepad:       iconGamepad(vg); break;
+        case Icon::Buttons:       iconButtons(vg); break;
         case Icon::None:          break;
     }
 

@@ -37,22 +37,22 @@ float measureWidth(float size, const std::string& s) {
 } // namespace
 
 float ToolButton::widthFor(const std::string& text, ui::Icon icon, bool chevron,
-                           bool compact) {
+                           bool compact, float fontSize) {
     const float pw = padXOf(compact);
     float w = pw * 2.0f;
     if (icon != ui::Icon::None) w += iconSizeOf(compact) + 7.0f;
-    w += measureWidth(compact ? 13.0f : 14.0f, text);
+    w += measureWidth(fontSize, text);
     if (chevron) w += 6.0f + 11.0f;
     return w;
 }
 
 
 ToolButton::ToolButton(std::string text, ui::Icon icon, float fontSize)
-    : text_(std::move(text)), icon_(icon), font_size_(fontSize) {
+    : text_(std::move(text)), icon_(icon), font_size_(fontSize), base_font_size_(fontSize) {
     this->setFocusable(true);
     this->setHideHighlight(true);   // 焦点由我们自己画
     this->setHeight(HEIGHT);
-    this->setWidth(widthFor(text_, icon_, false, false));
+    this->setWidth(widthFor(text_, icon_, false, false, fontSize));
     // **触屏也要能点。**
     //
     // 工具行里的「搜索」「视图与排序」、视图菜单里的选项 chip 都是
@@ -77,19 +77,19 @@ brls::View* ToolButton::hitTest(brls::Point point) {
 
 void ToolButton::setText(std::string text) {
     text_ = std::move(text);
-    this->setWidth(widthFor(text_, icon_, chevron_, compact_));
+    this->setWidth(widthFor(text_, icon_, chevron_, compact_, font_size_));
 }
 
 void ToolButton::setIcon(ui::Icon icon) {
     icon_ = icon;
-    this->setWidth(widthFor(text_, icon_, chevron_, compact_));
+    this->setWidth(widthFor(text_, icon_, chevron_, compact_, font_size_));
 }
 
 void ToolButton::setActive(bool active) { active_ = active; }
 
 void ToolButton::setChevron(bool show) {
     chevron_ = show;
-    this->setWidth(widthFor(text_, icon_, chevron_, compact_));
+    this->setWidth(widthFor(text_, icon_, chevron_, compact_, font_size_));
 }
 
 void ToolButton::setCompact(bool compact) {
