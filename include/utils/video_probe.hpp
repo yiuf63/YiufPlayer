@@ -25,10 +25,15 @@ struct VideoProbe {
 
     bool valid() const { return width > 0 || duration_ms > 0; }
 
-    // 分辨率档位标签："4K" / "1080P" / "720P" / "SD"。
-    // 按较短边判定，这样 1920x804 这种带黑边的片源仍算 1080P。
+    // 分辨率档位标签："2160p" / "1440p" / "1080p" / "720p" / "480p" / "SD"。
+    // 按较长边（横竖屏都取长边）判定：1920x804 这类 2.39:1 宽银幕片源
+    // 按长边 1920 仍是 1080p，不会因为短边只有 804 被误降成 720p。
     std::string resolutionLabel() const;
 };
+
+// 按源视频尺寸给出统一的档位标签（媒体库 / 剧集 / 播放器 OSD 共用）。
+// 空或非法尺寸返回空串；不再默认填 720p。
+std::string resolutionLabelFor(int width, int height);
 
 // 读元信息。失败返回全 0 的 VideoProbe（不抛异常）。
 VideoProbe probeVideo(const std::string& path);

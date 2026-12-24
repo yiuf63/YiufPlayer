@@ -465,6 +465,20 @@ class Application
         setInputType(fromKeyboard ? InputType::KEYBOARD : InputType::GAMEPAD);
     }
 
+    // Muvik 补丁：鼠标悬停视图。
+    // 与 currentFocus 分离：鼠标移到卡片上只记录 hover 目标（绘制 1.5dp
+    // 悬停边框），不改变键盘/手柄的导航焦点。点击后才由 TapGesture 改焦点。
+    static View* getHoveredView()
+    {
+        if (hoveredView && isViewDead(hoveredView))
+            hoveredView = nullptr;
+        return hoveredView;
+    }
+    static void setHoveredView(View* v)
+    {
+        hoveredView = v;
+    }
+
     // Muvik 补丁：返回当前栈顶 Activity。
     //
     // 用途：视频渲染发生在 postDrawHook（nvgEndFrame 之后），而 Dialog 是
@@ -529,6 +543,7 @@ class Application
     inline static std::deque<View*> deletionPool;
 
     inline static View* currentFocus = nullptr;
+    inline static View* hoveredView = nullptr;
     inline static std::vector<TouchState> currentTouchState;
     inline static MouseState currentMouseState;
     inline static NotificationManager* notificationManager;

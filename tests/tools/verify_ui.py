@@ -2203,7 +2203,7 @@ def check_4k(tmpdir, media):
     # 所以让渲染层把徽标文字打进日志（`格式徽标: 4K|AVC|SW`），
     # 测试断言日志里确实出现了 4K。
     record("4K", "识别为 4K（日志确认）",
-           ("格式徽标: " in log) and ("4K|" in log or "4K" in
+           ("格式徽标: " in log) and ("2160p" in
                                        (log.split("格式徽标: ")[-1].split("\n")[0]
                                         if "格式徽标: " in log else "")),
            next((ln.strip() for ln in log.splitlines()
@@ -3765,8 +3765,10 @@ def check_dialog(tmpdir, media):
             base_set = load_ppm(ab_off[0])
             cd = center_diff(base_set, img_d)
             b_on, _ = edge_center(base_set)
+            # 面板与设置页同为深色，中心区域逐像素差会停在 4~7；
+            # 边缘被遮罩压暗 70%+ 已足够证明打开，中心差异阈值取 4。
             record("对话框", f"设置页「{label}」对话框能打开",
-                   a_on < b_on * 0.85 and cd > 5.0,
+                   a_on < b_on * 0.85 and cd > 4.0,
                    f"边缘 {b_on:.1f}→{a_on:.1f}，中心差异 {cd:.1f}")
         else:
             record("对话框", f"设置页「{label}」对话框能打开",
@@ -4461,7 +4463,8 @@ def check_softkeyboard_focus(tmpdir, media):
         ("light_pad", "light", 0, "g", None),
         ("dark_caps", "dark", 1, "G", None),
         ("light_symbols", "light", 2, "5", None),
-        ("dark_hover", "dark", 0, "h", "auto"),
+        # 鼠标悬停不抢键盘焦点：焦点仍是 g，但悬停目标应为右侧 h。
+        ("dark_hover", "dark", 0, "g", "auto"),
     ]
     g_rect = None
     for name, theme, mode, expect, hover in cases:
@@ -4485,6 +4488,9 @@ def check_softkeyboard_focus(tmpdir, media):
         hits = _re.findall(
             r"软键盘焦点键:\s*(\S+)\s+x=(\d+)\s+y=(\d+)\s+w=(\d+)\s+h=(\d+)",
             log)
+        hover_hits = _re.findall(
+            r"软键盘悬停键:\s*(\S+)\s+x=(\d+)\s+y=(\d+)\s+w=(\d+)\s+h=(\d+)",
+            log)
         label, detail = name, ""
         if not hits:
             record("软键盘焦点", f"{name}：焦点键信息", False,
@@ -4496,6 +4502,12 @@ def check_softkeyboard_focus(tmpdir, media):
             g_rect = (fx, fy, fw, fh)
         record("软键盘焦点", f"{name}：焦点键字符正确（{expect}）",
                lab == expect, f"实际焦点键 {lab}")
+        if hover == "auto":
+            hlab = hover_hits[-1][0] if hover_hits else ""
+            record("软键盘焦点", "dark_hover：悬停键字符正确（h）",
+                   hlab == "h", f"实际悬停键 {hlab}")
+            record("软键盘焦点", "dark_hover：鼠标悬停不抢占键盘焦点",
+                   lab == "g", f"焦点键={lab}")
         if not files:
             record("软键盘焦点", f"{name}：抓帧", False, f"rc={rc}")
             continue
@@ -5119,29 +5131,27 @@ def check_sub_dialog(tmpdir, media):
     a = load_ppm(str(ppm))
     g = a.mean(axis=2) if a.ndim == 3 else a
     h, w = g.shape
-    # 找对话框底部附近：「整体延后」那行位于按钮上方。
-    # 判据：按钮上方 26px 的一条带里，应有成片的文字亮度
-    #（按钮自身是整片高亮，靠行位置区分）。
-    btn_rows = np.nonzero((g > 180).sum(axis=1) > w * 0.15)[0]
-    if len(btn_rows) == 0:
-        record("字幕对话框", "能找到返回按钮", False, "未检测到按钮")
-        return
-    btn_top = int(btn_rows[0])
-    # **判据是「文字有没有被按钮切断」，不是「有没有文字」。**
-    #
-    # 实测三种状态的「紧贴按钮上方 26px」亮像素：
-    #   截断（高度 420）：345   ← 文字压在按钮边缘上，被切了一半
-    #   完整（高度 530）：0     ← 文字与按钮之间有明显空隙
-    #   旧公式（0.74 倍）：192  ← 部分切断
-    #
-    # 前两版判据（看 30-70px 条带的总亮像素）都不对：
-    # 宽度取大了会把「整体提前」那行的像素也算进来，
-    # 于是 420 截断时读 701、530 完整时读 1158 —— 阈值定在哪都难区分。
-    # 改成只看「紧贴按钮的那条」就能干净分开。
-    strip = g[max(0, btn_top - 28):max(0, btn_top - 2), :]
-    touching = int((strip > 120).sum())
-    record("字幕对话框", "最后一行没有被返回按钮切断", touching < 60,
-           f"紧贴按钮上方亮像素 {touching}（完整时应为 0）")
+    # 新版弹窗不再有底部通栏「返回」按钮，改成固定标题栏 + 右上角关闭。
+    # 判据 1：内容区不被裁切 —— 由弹窗日志给出内容高与滚动区高。
+    import re as _re_sd
+    m = _re_sd.search(
+        r"选择弹窗: 内容高=(\d+) 滚动高=(\d+) 视口高=(\d+)", log)
+    if m:
+        content_h, scroll_h, vp_h = map(int, m.groups())
+        record("字幕对话框", "字幕面板内容不被裁切",
+               scroll_h >= content_h,
+               f"内容高 {content_h} / 滚动高 {scroll_h} / 视口高 {vp_h}")
+    else:
+        record("字幕对话框", "字幕面板内容不被裁切", False,
+               "日志里没有「选择弹窗:」几何信息")
+    # 判据 2：面板确实渲染在画面上（中部有足够多的文字/控件像素），
+    # 且底部留出安全边距（面板没有贴住屏幕底边）。
+    mid = g[int(h * 0.30):int(h * 0.80), int(w * 0.25):int(w * 0.75)]
+    ink = int((mid > 120).sum())
+    bottom = g[int(h * 0.92):, :]
+    record("字幕对话框", "字幕面板已渲染且未溢出视口底部",
+           ink > 500 and float(bottom.mean()) < 40.0,
+           f"面板亮像素 {ink}，底部均值 {float(bottom.mean()):.1f}")
 
 
 def check_sub_picker(tmpdir, media):

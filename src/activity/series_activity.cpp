@@ -23,6 +23,7 @@
 #include "utils/playback_history.hpp"
 #include "utils/scanner.hpp"
 #include "utils/video_probe.hpp"
+#include "utils/media_name_parser.hpp"
 #include "view/media_cell.hpp"
 #include "view/now_playing_bar.hpp"
 #include "view/tool_button.hpp"
@@ -130,24 +131,87 @@ brls::View* SeriesActivity::createContentView() {
     // 本地可得信息（本地文件 / 分辨率 / 集数）已在 meta 行里给出。
     const std::string overview = series_.overview;
 
-    // 简介为空时收一点 hero 高度，避免底部留一块解释性空白。
-    const float HERO_H = has_still ? (overview.empty() ? 152.0f : 196.0f)
-                                   : (overview.empty() ? 128.0f : 164.0f);
-
+    // 头部：背景图 + 纵向自动布局的标题 / 元信息 / 简介 / 主操作按钮。
+    // 旧版把标题/元信息用固定 Y 坐标自绘，主操作行再用负 margin 叠上去，
+    // 真实长元信息会被按钮焦点环盖住。现在全部交给 Yoga 纵向布局，
+    // 容器最小高度 156dp，长标题最多两行并随内容增高。
     class SeriesHero : public brls::Box {
     public:
         SeriesHero(std::string title, std::string meta, std::string overview,
-                   bool has_still, SeriesGroup* sg, float height)
-            : title_(std::move(title)), meta_(std::move(meta)),
-              overview_(std::move(overview)), has_still_(has_still),
-              sg_(sg), height_(height) {
-            this->setHeight(height_);
+                   bool has_still, SeriesGroup* sg)
+            : meta_(std::move(meta)), overview_(std::move(overview)),
+              has_still_(has_still), sg_(sg) {
+            this->setAxis(brls::Axis::COLUMN);
             this->setWidthPercentage(100.0f);
+            this->setMinHeight(156.0f);
+            this->setPadding(16.0f, 24.0f, 16.0f, 24.0f);
             this->setFocusable(false);
+
+            const auto& pal = ui::palette();
+            const NVGcolor title_color = has_still_ ? ui::hex(0xFFFFFF) : pal.text;
+            const NVGcolor meta_color = has_still_
+                ? ui::hex(0xAAB8C7)
+                : ui::rgba(pal.textDim, 0.95f);
+            const NVGcolor overview_color = has_still_
+                ? ui::rgba(ui::hex(0xFFD2D2), 0.88f)
+                : ui::rgba(pal.text, 0.84f);
+
+            const float content_w = std::max(320.0f,
+                (brls::Application::contentWidth > 0.0f
+                     ? static_cast<float>(brls::Application::contentWidth)
+                     : 1280.0f) - 96.0f - 48.0f);
+            NVGcontext* vg = brls::Application::getNVGContext();
+            const float title_size = 29.0f * ui::font::scale();
+            const std::string wrapped_title = wrapToLines(
+                vg, title, title_size, content_w * 0.97f, 2);
+
+            auto* title_lbl = new brls::Label();
+            title_lbl->setText(wrapped_title);
+            title_lbl->setFontSize(title_size);
+            title_lbl->setLineHeight(36.0f / title_size);
+            title_lbl->setTextColor(title_color);
+            title_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
+            title_lbl->setVerticalAlign(brls::VerticalAlign::TOP);
+            title_lbl->setSingleLine(false);
+            title_lbl->setMarginBottom(6.0f);
+            this->addView(title_lbl);
+
+            auto* meta_lbl = new brls::Label();
+            meta_lbl->setText(meta_);
+            meta_lbl->setFontSize(ui::font::detail());
+            meta_lbl->setLineHeight(20.0f / std::max(1.0f, ui::font::detail()));
+            meta_lbl->setTextColor(meta_color);
+            meta_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
+            meta_lbl->setSingleLine(true);
+            meta_lbl->setMarginBottom(overview_.empty() ? 14.0f : 8.0f);
+            this->addView(meta_lbl);
+
+            if (!overview_.empty()) {
+                const std::string wrapped_overview = wrapToLines(
+                    vg, overview_, ui::font::detail(), content_w * 0.62f, 2);
+                auto* ov_lbl = new brls::Label();
+                ov_lbl->setText(wrapped_overview);
+                ov_lbl->setFontSize(ui::font::detail());
+                ov_lbl->setLineHeight(21.0f / std::max(1.0f, ui::font::detail()));
+                ov_lbl->setTextColor(overview_color);
+                ov_lbl->setHorizontalAlign(brls::HorizontalAlign::LEFT);
+                ov_lbl->setSingleLine(false);
+                ov_lbl->setMarginBottom(14.0f);
+                this->addView(ov_lbl);
+            }
+
+            actions_ = new brls::Box();
+            actions_->setAxis(brls::Axis::ROW);
+            actions_->setAlignItems(brls::AlignItems::CENTER);
+            actions_->setWidthPercentage(100.0f);
+            actions_->setFocusable(false);
+            this->addView(actions_);
         }
+
+        brls::Box* actions() const { return actions_; }
+
         void draw(NVGcontext* vg, float x, float y, float width, float height,
                   brls::Style style, brls::FrameContext* ctx) override {
-            (void)style; (void)ctx;
             const auto& pal = ui::palette();
             const float r = ui::radius::md;
             const float ix = x + 4.0f, iy = y + 2.0f;
@@ -156,7 +220,6 @@ brls::View* SeriesActivity::createContentView() {
             if (has_still_ && sg_ && !sg_->episodes.empty()) {
                 ui::SceneSpec spec = sceneSpecFor(sg_->representativeItem());
                 ui::drawScene(vg, ix, iy, iw, ih, r, r, r, r, spec);
-                // 左侧 + 底部压暗，保证文字可读
                 NVGpaint side = nvgLinearGradient(vg, ix, iy, ix + iw * 0.78f, iy,
                                                   nvgRGBAf(0, 0, 0, 0.86f),
                                                   nvgRGBAf(0, 0, 0, 0.0f));
@@ -172,7 +235,6 @@ brls::View* SeriesActivity::createContentView() {
                 nvgFillPaint(vg, bottom);
                 nvgFill(vg);
             } else {
-                // 无图（thin 包 / 尚未抽帧）：不使用假封面，只铺一层低对比表面。
                 ui::fillRoundRect(vg, ix, iy, iw, ih, r, pal.surface);
                 NVGpaint side = nvgLinearGradient(vg, ix, iy, ix + iw * 0.62f, iy,
                                                   ui::rgba(pal.accent, 0.10f),
@@ -183,85 +245,69 @@ brls::View* SeriesActivity::createContentView() {
                 nvgFill(vg);
             }
             ui::strokeRoundRect(vg, ix, iy, iw, ih, r, ui::rgba(pal.outline, 0.55f), 1.0f);
-
-            const float left = ix + 26.0f;
-            const float max_w = iw - 52.0f;
-
-            // 信息阅读顺序：唯一剧名 → 元信息 → 简介（主操作由下方真实按钮承载）
-            // 有剧照时文字压在黑色渐变上，固定用浅色；无剧照时文字在
-            // 主题表面上，必须用主题文字色，否则浅色主题会白底白字。
-            const NVGcolor title_color = has_still_ ? ui::hex(0xFFFFFF) : pal.text;
-            const NVGcolor meta_color = has_still_
-                ? ui::rgba(ui::hex(0xE6ECF2), 0.95f)
-                : ui::rgba(pal.textDim, 0.95f);
-            const NVGcolor overview_color = has_still_
-                ? ui::rgba(ui::hex(0xF2F5F7), 0.86f)
-                : ui::rgba(pal.text, 0.84f);
-            const float title_size = ui::font::display() * 1.10f;
-            ui::textClipped(vg, left, iy + 34.0f, title_size, title_color,
-                            NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, max_w,
-                            ui::Weight::Strong);
-            ui::textClipped(vg, left, iy + 68.0f, ui::font::detail(),
-                            meta_color,
-                            NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta_, max_w);
-
-            // 简介：最多两行（nanoVG 无自动折行，按宽度显式截断）
-            const float desc_max = iw * 0.60f;
-            const float line_h = 21.0f;
-            std::string rest = overview_;
-            for (int line = 0; line < 2 && !rest.empty(); ++line) {
-                nvgFontFaceId(vg, brls::Application::getDefaultFont());
-                nvgFontSize(vg, ui::font::detail());
-                size_t cut = 0;
-                std::string chunk;
-                for (size_t i = 0; i < rest.size();) {
-                    unsigned char c = static_cast<unsigned char>(rest[i]);
-                    size_t len = (c < 0x80) ? 1 : ((c >> 5) == 0x6) ? 2 : ((c >> 4) == 0xE) ? 3 : 4;
-                    std::string trial = chunk + rest.substr(i, len);
-                    if (ui::textWidth(vg, ui::font::detail(), trial) > desc_max) break;
-                    chunk = trial;
-                    i += len;
-                    cut = i;
-                }
-                if (line == 1 && cut < rest.size() && !chunk.empty()) {
-                    std::string trimmed = chunk;
-                    size_t q = trimmed.size() - 1;
-                    while (q > 0 && (static_cast<unsigned char>(trimmed[q]) & 0xC0) == 0x80) --q;
-                    trimmed.erase(q);
-                    chunk = ui::ellipsize(vg, ui::font::detail(), trimmed + "…", desc_max);
-                }
-                if (chunk.empty()) break;
-                ui::text(vg, left, iy + 94.0f + line * line_h, ui::font::detail(),
-                         overview_color,
-                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, chunk);
-                rest = rest.substr(std::min(cut, rest.size()));
-                if (cut == 0) break;
-            }
             Box::draw(vg, x, y, width, height, style, ctx);
         }
+
     private:
-        std::string title_, meta_, overview_;
+        static std::string wrapToLines(NVGcontext* vg, const std::string& text,
+                                       float size, float max_w, int max_lines) {
+            if (text.empty()) return text;
+            if (!vg) return text;
+            std::vector<std::string> lines;
+            std::string cur;
+            float cur_w = 0.0f;
+            for (size_t i = 0; i < text.size();) {
+                unsigned char c = static_cast<unsigned char>(text[i]);
+                size_t len = (c < 0x80) ? 1 : ((c >> 5) == 0x6) ? 2
+                           : ((c >> 4) == 0xE) ? 3 : 4;
+                if (i + len > text.size()) len = 1;
+                const std::string ch = text.substr(i, len);
+                if (ch == "\n") {
+                    lines.push_back(cur);
+                    cur.clear();
+                    cur_w = 0.0f;
+                    i += len;
+                    continue;
+                }
+                const float w = ui::textWidth(vg, size, ch);
+                if (cur_w + w > max_w && !cur.empty()) {
+                    lines.push_back(cur);
+                    cur.clear();
+                    cur_w = 0.0f;
+                }
+                cur += ch;
+                cur_w += w;
+                i += len;
+            }
+            if (!cur.empty()) lines.push_back(cur);
+            if (lines.empty()) return text;
+            if (static_cast<int>(lines.size()) > max_lines) {
+                lines.resize(static_cast<size_t>(max_lines));
+                if (!lines.back().empty()) lines.back() = ui::ellipsize(
+                    vg, size, lines.back() + "\xE2\x80\xA6", max_w);
+            }
+            std::string out;
+            for (size_t i = 0; i < lines.size(); ++i) {
+                if (i) out += "\n";
+                out += lines[i];
+            }
+            return out;
+        }
+
+        std::string meta_, overview_;
         bool has_still_;
         SeriesGroup* sg_;
-        float height_;
+        brls::Box* actions_ = nullptr;
     };
 
     const std::string title = series_.title.empty()
         ? i18n::tr("media.series_detail", "剧集详情") : series_.title;
-    root->addView(new SeriesHero(title, meta, overview, has_still, &series_, HERO_H));
+    auto* hero = new SeriesHero(title, meta, overview, has_still, &series_);
+    hero->setMarginBottom(24.0f);
+    root->addView(hero);
 
-    // ── 主操作行（在简介之后、选集之前）──
-    auto* actions = new brls::Box();
-    actions->setAxis(brls::Axis::ROW);
-    actions->setAlignItems(brls::AlignItems::CENTER);
-    actions->setWidthPercentage(100.0f);
-    actions->setHeight(40.0f);
-    // 负 margin 把主操作行叠放到主视觉左下角（与标题/简介共用 30 内边距）；
-    // 底部留 32，让选集标题落在主视觉下方 16 处。
-    actions->setMarginTop(-56.0f);
-    actions->setMarginBottom(32.0f);
-    actions->setPaddingLeft(30.0f);
-    actions->setPaddingRight(30.0f);
+    // ── 主操作行（在头部容器内，随内容纵向排列）──
+    auto* actions = hero->actions();
 
     std::string play_label;
     if (series_.last_watched_idx >= 0 && series_.last_watched_idx < (int)series_.episodes.size()) {
@@ -282,6 +328,7 @@ brls::View* SeriesActivity::createContentView() {
 
     play_btn_ = new ToolButton(play_label, ui::Icon::Play, 14.0f);
     play_btn_->setActive(true);
+    play_btn_->setHeight(40.0f);
     play_btn_->registerClickAction([this](brls::View*) {
         int idx = (series_.last_watched_idx >= 0) ? series_.last_watched_idx : 0;
         playEpisode(static_cast<size_t>(idx));
@@ -292,6 +339,7 @@ brls::View* SeriesActivity::createContentView() {
     if (series_.last_watched_idx > 0) {
         auto* restart = new ToolButton(i18n::tr("series.from_start", "从头播放"),
                                        ui::Icon::SeekBack, 14.0f);
+        restart->setHeight(40.0f);
         restart->setMarginLeft(12.0f);
         restart->registerClickAction([this](brls::View*) {
             playEpisode(0);
@@ -299,7 +347,6 @@ brls::View* SeriesActivity::createContentView() {
         });
         actions->addView(restart);
     }
-    root->addView(actions);
 
     // ── 选集列表标题 ──
     root->addView(new SectionHeader(i18n::tr("series.episodes_title", "选集") + " · " +
@@ -455,19 +502,51 @@ void SeriesActivity::refreshEpisodeList() {
         return out;
     };
 
+    // 先算一遍各集标题，判断是否全部相同（例如多个文件解析出的片名
+    // 都是 "Evangelion"）。全相同时不再重复无意义的公共名称，改用
+    // 可区分的文件短名（S01E01 / S01E02）。
+    std::vector<std::string> base_titles(series_.episodes.size());
+    bool any_nonempty = false, all_equal = true;
+    std::string common_norm;
+    auto norm_title = [](std::string s) {
+        std::string out;
+        for (char c : s) {
+            if (c == '.' || c == '_' || c == '-' || c == ' ' || c == '\t') continue;
+            out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return out;
+    };
+    for (size_t i = 0; i < series_.episodes.size(); ++i) {
+        base_titles[i] = episode_title(series_.episodes[i]);
+        const std::string nt = norm_title(base_titles[i]);
+        if (nt.empty()) continue;
+        if (!any_nonempty) {
+            any_nonempty = true;
+            common_norm = nt;
+        } else if (nt != common_norm) {
+            all_equal = false;
+        }
+    }
+    const bool titles_duplicated = !any_nonempty || all_equal;
+
     for (size_t i = 0; i < series_.episodes.size(); ++i) {
         const auto& item = series_.episodes[i];
         const int real_ep = series_.episodeOf(i);
         const std::string ep_label = real_ep > 0
             ? (i18n::tr("series.ep_prefix", "第 ") + std::to_string(real_ep) +
                i18n::tr("series.total_suffix", " 集"))
-            : i18n::tr("series.unnumbered", "未编号文件");
-        const std::string ep_title = episode_title(item);
-        const std::string row_title = ep_title.empty() ? ep_label
-                                                       : ep_label + " · " + ep_title;
+            : i18n::tr("series.unnumbered", "未编号");
+        std::string row_title;
+        if (titles_duplicated || base_titles[i].empty()) {
+            row_title = MediaNameParser::episodeShortName(item.name, series_.title);
+            if (row_title.empty()) row_title = item.displayTitle();
+        } else {
+            row_title = base_titles[i];
+        }
 
         const VideoProbe probe = probeVideo(item.path);
         const int64_t dur = item.duration > 0 ? item.duration : probe.duration_ms / 1000;
+        // 副标题只拼接有效字段：02:00 · 720p · 含字幕（任一项为空则跳过）。
         std::string detail;
         auto add_part = [&detail](const std::string& p) {
             if (p.empty()) return;
@@ -477,38 +556,30 @@ void SeriesActivity::refreshEpisodeList() {
         if (dur > 0) add_part(MediaScanner::formatDuration(dur));
         const std::string res = probe.resolutionLabel();
         if (!res.empty()) add_part(res);
-        if (!item.matched_subtitles.empty()) add_part(i18n::tr("series.has_sub", "含字幕"));
+        if (!item.matched_subtitles.empty()) add_part(i18n::tr("series.has_sub_plain", "含字幕"));
 
         HistoryRecord rec;
         const bool has_rec = hist.getRecord(item.path, rec);
+        const bool completed = has_rec && rec.completed;
+        const bool resumable = has_rec && !rec.completed && rec.duration > 0 && rec.position > 10;
         std::string status = i18n::tr("series.unwatched", "未播放");
-        if (has_rec) {
-            if (rec.completed) status = i18n::tr("common.played", "已看完");
-            else if (rec.duration > 0 && rec.position > 10)
-                status = i18n::tr("series.watched_prefix", "看到 ") +
-                         MediaScanner::formatDuration(rec.position) +
-                         (static_cast<int>(i) == series_.last_watched_idx
-                              ? i18n::tr("series.continue_suffix", " · 续播") : "");
-        }
-        add_part(status);
+        if (completed) status = i18n::tr("common.played", "已看完");
+        else if (resumable) status = i18n::tr("series.resume_prefix", "续播 ") +
+                                     MediaScanner::formatDuration(rec.position);
 
         auto* cell = new MediaCell(ui::Icon::Video, row_title, detail);
+        cell->setLeadingField(ep_label);       // 固定 64dp 独立集号列
         cell->setThumbnail(sceneSpecFor(item));
         cell->setIdentity(item.path);
         cell->setHeight(76.0f);
-        if (has_rec) {
-            if (rec.completed) {
-                cell->setBadge(i18n::tr("common.played", "已看完"));
-                cell->setProgress(1.0f);
-            } else if (rec.duration > 0 && rec.position > 10) {
-                const float ratio = static_cast<float>((double)rec.position / rec.duration);
-                cell->setProgress(ratio);
-                std::string badge = i18n::tr("series.watched_prefix", "看到 ") +
-                                    MediaScanner::formatDuration(rec.position);
-                if (static_cast<int>(i) == series_.last_watched_idx)
-                    badge += i18n::tr("series.continue_suffix", " · 续播");
-                cell->setBadge(badge);
-            }
+        cell->setHorizontalInset(0.0f);        // 与头部/分组标题同一条 48dp 边线
+        cell->setBadge(status);                // 右侧唯一播放状态
+        if (resumable) {
+            cell->setBadgeAccent(true);
+            cell->setProgress(static_cast<float>(
+                std::clamp(static_cast<double>(rec.position) / rec.duration, 0.0, 1.0)));
+        } else if (completed) {
+            cell->setProgress(1.0f);
         }
         cell->registerClickAction([this, i](brls::View*) {
             playEpisode(i);

@@ -34,6 +34,9 @@ public:
 
     // 紧凑档：菜单里的选项用（高 34、内边距更小）
     void setCompact(bool compact);
+    // 选项 chip 模式：已选中且聚焦时保持浅蓝底 + 额外 2dp 白色描边，
+    // 不再整块翻成实心强调色（与「主操作按钮」区分）。
+    void setChipMode(bool chip) { chip_mode_ = chip; }
 
 private:
     void draw(NVGcontext* vg, float x, float y, float width, float height,
@@ -46,6 +49,7 @@ private:
     bool active_ = false;
     bool chevron_ = false;
     bool compact_ = false;
+    bool chip_mode_ = false;
 
 public:
     // 按文字估算宽度（中文按 1 个字宽，ASCII 按 0.55）。构造按钮前先算宽。

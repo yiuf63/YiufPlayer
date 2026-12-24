@@ -323,7 +323,12 @@
     "scraper_title": "刮削器",
     "scraper_not_configured": "未配置",
     "scraper_optional_desc_short": "安装刮削插件后可显示海报、简介与评分",
-    "scraper_default_desc_short": "文件夹未单独指定时使用"
+    "scraper_default_desc_short": "文件夹未单独指定时使用",
+    "scraper_not_installed": "未安装",
+    "scraper_not_installed_desc": "可在插件管理中安装刮削源",
+    "scraper_needs_config": "待配置",
+    "scraper_needs_config_desc": "完成服务配置后可获取影片信息",
+    "scraper_default_auto_value": "自动"
   },
   "about": {
     "title": "关于 Yiuf Player",
@@ -367,7 +372,8 @@
     "reset": "恢复默认",
     "card_size": "卡片大小",
     "card_normal": "标准",
-    "card_large": "大图"
+    "card_large": "大图",
+    "direction": "方向"
   },
   "player": {
     "play": "播放",
@@ -481,7 +487,12 @@
     "switch_audio": "切换音轨或静音",
     "aspect_ratio_desc_short": "按当前比例循环切换",
     "touch_lock_desc": "防止误触；双击屏幕解锁",
-    "hw_decoded": "硬解"
+    "hw_decoded": "硬解",
+    "last_watched_prefix": "上次看到 ",
+    "sub_offset": "字幕偏移",
+    "sub_advance_short": "-0.5s",
+    "sub_delay_short": "+0.5s",
+    "sub_reset": "重置"
   },
   "plugins": {
     "title": "插件管理",
@@ -562,7 +573,8 @@
     "compat_why": "这是为了防止跨编译器/标准库版本导致的内存布局错位崩溃。",
     "dir_prefix": "插件目录：\n",
     "dir_manage": "\n\n在桌面模式下可通过该路径管理插件文件。\n",
-    "dir_rescan": "放入或删除文件后，按 Y 键重新扫描即可热重载。"
+    "dir_rescan": "放入或删除文件后，按 Y 键重新扫描即可热重载。",
+    "tag_example": "示例"
   },
   "audio": {
     "now_playing_prefix": "正在播放：",
@@ -602,7 +614,9 @@
     "unwatched": "未播放",
     "local_meta": "本地文件",
     "from_start": "从头播放",
-    "resume_generic": "继续播放"
+    "resume_generic": "继续播放",
+    "resume_prefix": "续播 ",
+    "has_sub_plain": "含字幕"
   },
   "nav": {
     "prev_tab": "上一页",
@@ -768,5 +782,9 @@
     "yellow": "黄色",
     "cyan": "青色",
     "green": "绿色"
+  },
+  "keyboard": {
+    "view_results": "查看结果",
+    "done": "完成"
   }
 }

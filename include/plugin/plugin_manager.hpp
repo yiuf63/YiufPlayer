@@ -70,6 +70,8 @@ struct LoadedPlugin {
     bool has_video_source = false;
     bool has_scraper = false;
     bool has_storage = false;
+    // 模板 / 示例插件：可以加载展示能力，但不算「已配置好的默认可用源」。
+    bool is_example = false;
     void* dl_handle = nullptr;  // 内部 C 句柄，不对外暴露
 
     PluginSourceType source_type = PluginSourceType::Local;

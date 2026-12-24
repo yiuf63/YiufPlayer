@@ -14,7 +14,6 @@ namespace muvik {
 
 namespace {
 
-constexpr float INSET_X = 8.0f;
 constexpr float INSET_TOP = 2.0f;
 constexpr float INSET_BOTTOM = 8.0f;
 
@@ -41,18 +40,21 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
 
     const auto& pal = ui::palette();
     const bool focused = this->isFocused();
+    const bool hovered = ui::isMouseHovered(this);
     const float r = ui::radius::md;
 
-    const float cx = x + INSET_X;
+    const float cx = x + inset_left_;
     const float cy = y + INSET_TOP;
-    const float cw = width - INSET_X * 2.0f;
+    const float cw = width - inset_left_ - inset_right_;
     const float ch = height - INSET_TOP - INSET_BOTTOM;
 
     // 整张缩略图铺满卡片，片名/副标题压在底部 scrim 上（Apple TV / Infuse
     // 的流媒体卡片语言）。旧版「图在上 + 52px 独立文字栏」会把 16:9 画面
     // 压成 16:11，且一屏两套排版（卡片有栏、目录卡叠印）显得拼装。
     ui::fillRoundRect(vg, cx, cy, cw, ch, r,
-                      focused ? ui::mix(pal.surfaceRaised, pal.accent, 0.10f) : pal.surface);
+                      focused ? ui::mix(pal.surfaceRaised, pal.accent, 0.10f)
+                              : (hovered ? ui::mix(pal.surfaceRaised, pal.accent, 0.05f)
+                                         : pal.surface));
 
     ui::drawScene(vg, cx, cy, cw, ch, r, r, r, r, sceneSpecFor(item_));
 
@@ -120,6 +122,9 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
 
     if (focused) {
         ui::drawFocusGlow(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.9f));
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.95f), 2.0f);
+    } else if (hovered) {
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.85f), 1.5f);
     } else {
         ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.55f), 1.0f);
     }

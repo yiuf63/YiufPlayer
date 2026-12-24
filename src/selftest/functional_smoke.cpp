@@ -892,9 +892,14 @@ void runPcInputSmoke() {
     }});
     steps.push_back({150, "[pc] 断言悬停焦点", [st]() {
         if (!st->target) return;
-        check("[pc] 鼠标悬停把焦点移到目标行",
-              brls::Application::getCurrentFocus() == st->target,
-              "当前焦点=" + std::string(
+        // 鼠标悬停只记录 hover 目标，不抢键盘/手柄的导航焦点。
+        check("[pc] 鼠标悬停记录悬停目标且不抢占导航焦点",
+              brls::Application::getHoveredView() == st->target &&
+                  brls::Application::getCurrentFocus() != st->target,
+              "悬停=" + std::string(
+                  brls::Application::getHoveredView()
+                      ? brls::Application::getHoveredView()->describe() : "空") +
+                  " 焦点=" + std::string(
                   brls::Application::getCurrentFocus()
                       ? brls::Application::getCurrentFocus()->describe() : "空"));
         check("[pc] 鼠标移动切换输入类型为 MOUSE",

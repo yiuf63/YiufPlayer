@@ -323,7 +323,12 @@
     "scraper_title": "Scraper",
     "scraper_not_configured": "Not configured",
     "scraper_optional_desc_short": "Install a scraper plugin for posters, overviews and ratings",
-    "scraper_default_desc_short": "Used when a folder follows the default"
+    "scraper_default_desc_short": "Used when a folder follows the default",
+    "scraper_not_installed": "Not installed",
+    "scraper_not_installed_desc": "Install a scraper in Plugin Manager",
+    "scraper_needs_config": "Needs setup",
+    "scraper_needs_config_desc": "Complete the service setup to fetch metadata",
+    "scraper_default_auto_value": "Auto"
   },
   "about": {
     "title": "About Yiuf Player",
@@ -367,7 +372,8 @@
     "reset": "Reset",
     "card_size": "Size",
     "card_normal": "Normal",
-    "card_large": "Large"
+    "card_large": "Large",
+    "direction": "Order"
   },
   "player": {
     "play": "Play",
@@ -481,7 +487,12 @@
     "switch_audio": "Switch audio track or mute",
     "aspect_ratio_desc_short": "Cycle aspect ratio",
     "touch_lock_desc": "Prevent accidental touches; double-tap to unlock",
-    "hw_decoded": "HW Decode"
+    "hw_decoded": "HW Decode",
+    "last_watched_prefix": "Last watched ",
+    "sub_offset": "Subtitle offset",
+    "sub_advance_short": "-0.5s",
+    "sub_delay_short": "+0.5s",
+    "sub_reset": "Reset"
   },
   "plugins": {
     "title": "Plugins",
@@ -562,7 +573,8 @@
     "compat_why": "This prevents crashes from layout mismatch across compiler or stdlib versions.",
     "dir_prefix": "Plugin directory:\n",
     "dir_manage": "\n\nManage plugin files at this path in Desktop Mode.\n",
-    "dir_rescan": "After adding or removing files, press Y to rescan and hot reload."
+    "dir_rescan": "After adding or removing files, press Y to rescan and hot reload.",
+    "tag_example": "Example"
   },
   "audio": {
     "now_playing_prefix": "Now playing: ",
@@ -602,7 +614,9 @@
     "unwatched": "Unwatched",
     "local_meta": "Local file",
     "from_start": "Play from start",
-    "resume_generic": "Resume"
+    "resume_generic": "Resume",
+    "resume_prefix": "Resume ",
+    "has_sub_plain": "Subtitles"
   },
   "nav": {
     "prev_tab": "Previous",
@@ -768,5 +782,9 @@
     "yellow": "Yellow",
     "cyan": "Cyan",
     "green": "Green"
+  },
+  "keyboard": {
+    "view_results": "View results",
+    "done": "Done"
   }
 }

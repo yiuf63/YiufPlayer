@@ -2,6 +2,8 @@
 #include "utils/media_name_parser.hpp"
 #include <algorithm>
 #include <cctype>
+#include <regex>
+#include <vector>
 
 namespace muvik {
 
@@ -126,6 +128,140 @@ std::string MediaNameParser::queryFromFilename(const std::string& filename) {
     int64_t y = 0;
     parse(filename, q, y);
     return q;
+}
+
+int MediaNameParser::episodeNumber(const std::string& filename) {
+    if (filename.empty()) return 0;
+    std::string stem = filename;
+    auto dot = stem.find_last_of('.');
+    if (dot != std::string::npos && dot > 0 && stem.size() - dot <= 6) {
+        stem = stem.substr(0, dot);
+    }
+    std::smatch m;
+    // S01E02 / s04.e06
+    {
+        static const std::regex re(R"([sS](\d{1,2})[\.\s_\-]*[eE](\d{1,4}))");
+        if (std::regex_search(stem, m, re)) {
+            try { return std::stoi(m[2].str()); } catch (...) { return 0; }
+        }
+    }
+    // 第 2 集 / 第02话
+    {
+        static const std::regex re(R"(第\s*(\d{1,4})\s*[话集回期])");
+        if (std::regex_search(stem, m, re)) {
+            try { return std::stoi(m[1].str()); } catch (...) { return 0; }
+        }
+    }
+    // 1x02
+    {
+        static const std::regex re(R"((\d{1,2})[xX](\d{1,4}))");
+        if (std::regex_search(stem, m, re)) {
+            try { return std::stoi(m[2].str()); } catch (...) { return 0; }
+        }
+    }
+    // EP02 / E02
+    {
+        static const std::regex re(R"((?:^|[\s\._\-\[])e[pP]?\s*(\d{1,4})(?:$|[\s\._\-\]]))");
+        if (std::regex_search(stem, m, re)) {
+            try { return std::stoi(m[1].str()); } catch (...) { return 0; }
+        }
+    }
+    // [02]
+    {
+        static const std::regex re(R"(\[(\d{1,4})(?:v\d+)?\])");
+        if (std::regex_search(stem, m, re)) {
+            try { return std::stoi(m[1].str()); } catch (...) { return 0; }
+        }
+    }
+    // 前缀纯序号 01. xxx
+    {
+        static const std::regex re(R"(^(\d{1,3})[\s\.\-_])");
+        if (std::regex_search(stem, m, re)) {
+            try { return std::stoi(m[1].str()); } catch (...) { return 0; }
+        }
+    }
+    return 0;
+}
+
+namespace {
+std::string lowerCopy(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::vector<std::string> splitTokens(const std::string& s) {
+    std::vector<std::string> out;
+    std::string cur;
+    auto flush = [&]() {
+        if (!cur.empty()) { out.push_back(cur); cur.clear(); }
+    };
+    for (unsigned char c : s) {
+        if (c == '.' || c == '_' || c == '-' || c == ' ' || c == '\t' ||
+            c == '[' || c == ']' || c == '(' || c == ')' ||
+            c == '{' || c == '}' || c == '+') {
+            flush();
+        } else {
+            cur.push_back(static_cast<char>(c));
+        }
+    }
+    flush();
+    return out;
+}
+
+bool isTechnicalToken(const std::string& t) {
+    static const char* kTags[] = {
+        "480p", "720p", "1080p", "2160p", "1440p", "4k", "8k", "hdr",
+        "hdr10", "hevc", "avc", "x264", "x265", "h264", "h265",
+        "aac", "ac3", "dts", "ddp", "web", "web-dl", "webdl", "webrip",
+        "bluray", "blu-ray", "brrip", "bdrip", "remux", "10bit", "8bit",
+        "proper", "repack", "chinese", "sub", "chs", "jap", "eng",
+        "dl", "blu", "ray", "bd", "rip", "dv", "hdr10p",
+    };
+    const std::string l = lowerCopy(t);
+    for (const char* tag : kTags) if (l == tag) return true;
+    // 独立 4 位年份
+    if (l.size() == 4) {
+        bool digits = true;
+        for (char c : l) if (!std::isdigit(static_cast<unsigned char>(c))) digits = false;
+        if (digits) {
+            int y = 0;
+            try { y = std::stoi(l); } catch (...) {}
+            if (y >= 1900 && y <= 2100) return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+std::string MediaNameParser::episodeShortName(const std::string& filename,
+                                              const std::string& seriesTitle) {
+    if (filename.empty()) return {};
+    std::string stem = filename;
+    auto dot = stem.find_last_of('.');
+    if (dot != std::string::npos && dot > 0 && stem.size() - dot <= 6) {
+        stem = stem.substr(0, dot);
+    }
+    const auto title_tokens = splitTokens(seriesTitle);
+    const auto tokens = splitTokens(stem);
+    std::vector<std::string> keep;
+    for (const auto& t : tokens) {
+        const std::string lt = lowerCopy(t);
+        if (isTechnicalToken(t)) continue;
+        bool common = false;
+        for (const auto& tt : title_tokens) {
+            if (lowerCopy(tt) == lt) { common = true; break; }
+        }
+        if (common) continue;
+        keep.push_back(t);
+    }
+    // 若去掉公共词后只剩空（比如单文件与剧名完全相同），退回原始 stem。
+    if (keep.empty()) return stem;
+    std::string out;
+    for (const auto& t : keep) {
+        if (!out.empty()) out += " ";
+        out += t;
+    }
+    return out;
 }
 
 } // namespace muvik

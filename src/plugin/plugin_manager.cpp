@@ -269,6 +269,23 @@ std::vector<std::string> PluginManager::getDlcSearchPaths() const {
     return paths;
 }
 
+namespace {
+std::string lowerStr(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+bool looksLikeExamplePlugin(const std::string& id, const std::string& name) {
+    const std::string lid = lowerStr(id);
+    const std::string lname = lowerStr(name);
+    auto has = [](const std::string& hay, const char* needle) {
+        return hay.find(needle) != std::string::npos;
+    };
+    return has(lid, "demo") || has(lid, "example") || has(lid, "template") ||
+           has(lname, "demo") || has(lname, "example") || has(lname, "template") ||
+           has(name, "示例") || has(name, "模板");
+}
+} // namespace
+
 bool PluginManager::loadPlugin(const std::string& file_path, PluginSourceType source, const std::string& workshop_id) {
     if (file_path.empty()) return false;
 
@@ -311,6 +328,7 @@ bool PluginManager::loadPlugin(const std::string& file_path, PluginSourceType so
             info.has_video_source = js_plug->hasMediaStream() || js_plug->hasStorage();
             info.has_scraper = js_plug->hasScraper();
             info.has_storage = js_plug->hasStorage();
+            info.is_example = looksLikeExamplePlugin(info.id, info.name);
             info.source_type = source;
             info.workshop_item_id = workshop_id;
             if (source == PluginSourceType::Workshop) {
@@ -388,6 +406,7 @@ bool PluginManager::loadPlugin(const std::string& file_path, PluginSourceType so
     info.author = desc->plugin_author ? desc->plugin_author : "";
     info.has_video_source = desc->create_video_source != nullptr;
     info.has_scraper = desc->create_scraper != nullptr;
+    info.is_example = looksLikeExamplePlugin(info.id, info.name);
     info.dl_handle = handle;
     info.source_type = source;
     info.workshop_item_id = workshop_id;

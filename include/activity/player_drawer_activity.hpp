@@ -29,6 +29,7 @@ struct PlayerDrawerRow {
     bool has_thumb = false;
     float progress = -1.0f;
     bool selected = false;
+    bool playing = false;      // 当前播放项：浅蓝底 + 右侧播放图标（不含左侧蓝条）
     bool close_on_activate = true;
     std::function<void()> on_activate;
 };

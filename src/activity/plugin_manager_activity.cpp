@@ -202,7 +202,7 @@ void PluginManagerActivity::render() {
         const bool is_source = p.has_video_source;
         std::string stem = fs::path(p.path).stem().string();
 
-        list_->addView(makeRow(ui::Icon::Plugin, title, caps,
+        auto* plugin_cell = makeRow(ui::Icon::Plugin, title, caps,
                                [this, p, name, path, is_source, stem]() {
             brls::Box* box = new brls::Box();
             box->setAxis(brls::Axis::COLUMN);
@@ -362,7 +362,11 @@ void PluginManagerActivity::render() {
 
             d->addButton(i18n::tr("common.close", "关闭"), []() {});
             d->open();
-        }, true));
+        }, true);
+        if (p.is_example) {
+            plugin_cell->setBadge(i18n::tr("plugins.tag_example", "示例"));
+        }
+        list_->addView(plugin_cell);
     }
 
     // ---- 已安装目录（含解压后未被加载的） ----

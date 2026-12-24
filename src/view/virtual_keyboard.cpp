@@ -3,6 +3,7 @@
 #include <borealis/core/application.hpp>
 #include <borealis/core/input.hpp>
 #include <borealis/views/edit_text_dialog.hpp>
+#include "utils/i18n.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -112,7 +113,7 @@ void openForText(std::function<void(std::string)> f, const std::string& headerTe
 void VirtualKeyboard::show(const std::string& header, const std::string& initial,
                            std::function<void(std::string, bool)> onDone, int maxLength,
                            const std::string& hint,
-                           std::function<std::string(const std::string&)> statusProvider) {
+                           std::function<Status(const std::string&)> statusProvider) {
     if (maxLength <= 0) maxLength = 128;
 
     auto* dialog = new brls::EditTextDialog();
@@ -145,7 +146,19 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
         dialog->setCursor(state->cursor);
         dialog->setCountText(std::to_string(cpCount(state->text)) + "/" +
                              std::to_string(state->maxLength));
-        dialog->setStatusText(statusProvider ? statusProvider(state->text) : std::string());
+        if (statusProvider) {
+            const Status st = statusProvider(state->text);
+            dialog->setSearchStatus(st.count, st.title);
+            if (st.result_count > 0) {
+                dialog->setSubmitLabel(
+                    i18n::tr("keyboard.view_results", "查看结果") +
+                    "（" + std::to_string(st.result_count) + "）");
+            } else {
+                dialog->setSubmitLabel(i18n::tr("keyboard.done", "完成"));
+            }
+        } else {
+            dialog->setStatusText(std::string());
+        }
     };
 
     auto insertText = [state, dialog, alive, refresh](const std::string& raw) {

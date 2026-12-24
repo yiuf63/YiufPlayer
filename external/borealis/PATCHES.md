@@ -754,3 +754,26 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 ## 29. 软键盘输入框圆角容器与 hint 透传
 
 `EditTextDialog` 的输入 Label 原来直接铺在面板上，没有边界；搜索等场景也无法把「拼音/首字母」提示和实时命中结果传进去。现在 XML 增加 `brls/dialog/input`（680×64、圆角 10、主题表面底色 + 1px 边框、左右 18 内边距）包裹 Label 与计数（`4/64` 放框内右侧）；输入框下方新增 `brls/dialog/status` 状态行，`setStatusText()` 控制显隐。`VirtualKeyboard::show` 新增可选 hint 与 statusProvider 参数，分别转给 `setHintText` / `setStatusText`（空 hint 仍回退框架默认「请输入...」）。见 `library/lib/views/edit_text_dialog.cpp` 与 `src/view/virtual_keyboard.cpp`。
+
+
+## 30. 搜索实时反馈、动态提交键与鼠标悬停独立于焦点
+
+**文件**：`library/include/borealis/views/edit_text_dialog.hpp`、
+`library/lib/views/edit_text_dialog.cpp`、`library/lib/views/dialog.cpp`、
+`library/include/borealis/core/application.hpp`、`library/lib/core/application.cpp`
+
+**修改**：
+- `EditTextDialog` 输入框与键盘之间的状态行改为固定 38dp 高的容器
+  （上下各 6dp 外边距），内部左侧为强调色数量行、右侧为主文字色首项
+  标题（单行省略）；新增 `setSearchStatus(count, title)` 与
+  `setSubmitLabel(label)`。搜索结果变化时只改文字、不重建键盘，键帽焦点
+  保持不动；有结果时提交键显示「查看结果（N）」，无结果/空输入时恢复
+  「完成」。
+- 软键盘按键的 A 动作提示改为「输入」；Start 提交与 X 删除不再 hidden，
+  底部提示栏显示 `A 输入 / X 删除 / Start 提交 / B 返回`，键帽仍用 A 触发。
+- `brls::Dialog` 面板圆角 18 → 20，与音轨/字幕共用选择弹窗外壳一致。
+- 鼠标移动不再直接 `giveFocus`，改为记录 `Application::hoveredView`
+  （`getHoveredView()/setHoveredView()`）；输入源切离鼠标时清空。业务
+  组件用 `ui::isMouseHovered(view)` 绘制 1.5dp 悬停边框，键盘/手柄焦点
+  仍为 2dp 高亮描边；点击后由 TapGesture 授予焦点。`View` 销毁后
+  `getHoveredView()` 通过死亡登记表判空，不会返回悬空指针。

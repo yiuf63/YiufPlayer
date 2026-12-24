@@ -57,13 +57,24 @@ class KeyboardKey : public Box
         label_ = label;
     }
 
+    void setKeyText(const std::string& text)
+    {
+        text_ = text;
+        if (label_)
+            label_->setText(text);
+    }
+
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               Style style, FrameContext* ctx) override
     {
+        const bool hovered = Application::getInputType() == InputType::MOUSE &&
+                             Application::getHoveredView() == this;
         if (label_)
         {
             if (isFocused())
                 label_->setTextColor(themeColorOr("brls/highlight/text", nvgRGB(255, 255, 255)));
+            else if (hovered)
+                label_->setTextColor(themeColorOr("brls/highlight/color1", nvgRGB(111, 199, 255)));
             else if (primary_)
                 label_->setTextColor(themeColorOr("brls/button/primary_enabled_text", nvgRGB(255, 255, 255)));
             else
@@ -80,8 +91,28 @@ class KeyboardKey : public Box
         {
             focusLogged_ = false;
         }
+        if (debugFocus_ && hovered && !hoverLogged_)
+        {
+            hoverLogged_ = true;
+            Logger::info("软键盘悬停键: {} x={:.0f} y={:.0f} w={:.0f} h={:.0f}",
+                         text_, x, y, width, height);
+        }
+        else if (!hovered)
+        {
+            hoverLogged_ = false;
+        }
 
         Box::draw(vg, x, y, width, height, style, ctx);
+        if (hovered && !isFocused())
+        {
+            // 鼠标悬停 1.5dp 强调色描边（不改变焦点）。
+            NVGcolor accent = themeColorOr("brls/highlight/color1", nvgRGB(111, 199, 255));
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x + 0.75f, y + 0.75f, width - 1.5f, height - 1.5f, 6.0f);
+            nvgStrokeColor(vg, accent);
+            nvgStrokeWidth(vg, 1.5f);
+            nvgStroke(vg);
+        }
     }
 
   private:
@@ -89,6 +120,7 @@ class KeyboardKey : public Box
     bool primary_ = false;
     bool debugFocus_ = false;
     bool focusLogged_ = false;
+    bool hoverLogged_ = false;
     Label* label_ = nullptr;
 };
 
@@ -159,15 +191,36 @@ class KeyboardKey : public Box
                     marginLeft="12"/>
             </brls:Box>
 
-            <brls:Label
+            <brls:Box
                 id="brls/dialog/status"
                 width="680"
-                horizontalAlign="left"
-                fontSize="14"
-                textColor="@theme/brls/header/subtitle"
-                marginTop="2"
-                marginBottom="2"
-                visibility="gone"/>
+                height="38"
+                axis="row"
+                alignItems="center"
+                marginTop="6"
+                marginBottom="6"
+                paddingLeft="4"
+                paddingRight="4"
+                focusable="false">
+
+                <brls:Label
+                    id="brls/dialog/status_count"
+                    width="auto"
+                    horizontalAlign="left"
+                    fontSize="14"
+                    textColor="@theme/brls/highlight/color1"
+                    marginRight="8"
+                    singleLine="true"/>
+
+                <brls:Label
+                    id="brls/dialog/status_title"
+                    grow="1"
+                    width="0"
+                    horizontalAlign="left"
+                    fontSize="14"
+                    textColor="@theme/brls/text"
+                    singleLine="true"/>
+            </brls:Box>
 
             <brls:Box
                 id="brls/dialog/keyboard"
@@ -201,10 +254,10 @@ class KeyboardKey : public Box
 
         // 提交完成 (手柄 START 键 / ☰ / 键盘 Enter)
         this->registerAction(
-            "hints/ok"_i18n, BUTTON_START, [this](...)
+            "hints/submit"_i18n, BUTTON_START, [this](...)
             {
                 this->requestSubmit();
-                return true; }, true);
+                return true; }, false);
         this->registerAction(
             { BRLS_KBD_KEY_ENTER }, [this](...)
             {
@@ -257,7 +310,7 @@ class KeyboardKey : public Box
         this->registerAction("hints/delete"_i18n, BUTTON_X, [this](...)
             {
                 this->backspaceEvent.fire();
-                return true; }, true, true);
+                return true; }, false, true);
 
         // 快捷空格 (手柄 Y 键)
         this->registerAction("空格", BUTTON_Y, [this](...)
@@ -385,10 +438,10 @@ class KeyboardKey : public Box
             key->setKeyLabel(lbl);
             key->addView(lbl);
 
-            key->registerClickAction([cb](View*) {
+            key->registerAction("hints/type"_i18n, BUTTON_A, [cb](View*) {
                 if (cb) cb();
                 return true;
-            });
+            }, false, false, SOUND_CLICK);
             // Muvik 补丁：屏幕键盘的按键是普通 Box，必须挂 TapGestureRecognizer
             // 才能被鼠标/触摸点击（原来只能用手柄 A 键操作）。
             key->addGestureRecognizer(new TapGestureRecognizer(key));
@@ -499,9 +552,11 @@ class KeyboardKey : public Box
                 }
 
                 const bool primary = (keyStr == "完成");
-                KeyboardKey* k = makeKey(keyStr, w, primary, onClick);
+                const std::string label = primary ? submit_label_ : keyStr;
+                KeyboardKey* k = makeKey(label, w, primary, onClick);
                 if (primary) {
                     k->setBackgroundColor(Application::getTheme().getColor("brls/button/primary_enabled_background"));
+                    submit_key_ = k;
                 }
 
                 rowBox->addView(k);
@@ -572,8 +627,27 @@ class KeyboardKey : public Box
 
     void EditTextDialog::setStatusText(const std::string& value)
     {
-        this->status->setText(value);
-        this->status->setVisibility(value.empty() ? Visibility::GONE : Visibility::VISIBLE);
+        if (this->status_count)
+            this->status_count->setText(value);
+        if (this->status_title)
+            this->status_title->setText("");
+    }
+
+    void EditTextDialog::setSearchStatus(const std::string& countText, const std::string& titleText)
+    {
+        if (this->status_count)
+            this->status_count->setText(countText);
+        if (this->status_title)
+            this->status_title->setText(titleText);
+    }
+
+    void EditTextDialog::setSubmitLabel(const std::string& label)
+    {
+        if (label.empty() || label == submit_label_)
+            return;
+        submit_label_ = label;
+        if (submit_key_)
+            static_cast<KeyboardKey*>(submit_key_)->setKeyText(label);
     }
 
     bool EditTextDialog::isTranslucent()

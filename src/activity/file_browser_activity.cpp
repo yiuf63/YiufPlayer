@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -426,6 +427,45 @@ void fillDisplayTitles(std::vector<MediaLibrary::Group>& groups) {
                            filled, total);
     }
 }
+
+namespace {
+
+// 标题归一化键：忽略大小写与分隔符，用于判断「同名媒体」。
+std::string normTitleKey(const std::string& s) {
+    std::string out;
+    for (unsigned char c : s) {
+        if (c == ' ' || c == '.' || c == '_' || c == '-' || c == '(' || c == ')' ||
+            c == '[' || c == ']' || c == '\t') continue;
+        out.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return out;
+}
+
+// 条目的基础展示标题：优先刮削标题，否则 prettified 文件名。
+std::string baseTitleForItem(const MediaItem& item) {
+    if (!item.display_title.empty()) return item.display_title;
+    if (auto meta = MetadataStore::getInstance().get(item.path);
+        meta && !meta->is_empty() && !meta->title.empty()) {
+        return meta->title;
+    }
+    return item.prettyDisplayTitle();
+}
+
+// 同名条目的可区分后缀：能可靠识别集号时用「第 N 集」，否则用文件短名。
+std::string duplicateSuffixForItem(const MediaItem& item, const std::string& base) {
+    const int ep = MediaNameParser::episodeNumber(item.name);
+    if (ep > 0) {
+        return i18n::tr("series.ep_prefix", "第 ") + std::to_string(ep) +
+               i18n::tr("series.total_suffix", " 集");
+    }
+    const std::string short_name = MediaNameParser::episodeShortName(item.name, base);
+    if (!short_name.empty() && normTitleKey(short_name) != normTitleKey(base)) {
+        return short_name;
+    }
+    return {};
+}
+
+} // namespace
 
 CellMeta readVideoMeta(const MediaItem& item) {
     CellMeta m;
@@ -1536,10 +1576,16 @@ void FileBrowserActivity::promptSearch() {
     // 终端可读，这一行会**永久阻塞**：用户点搜索框，界面直接冻住，
     // 只能强制退出。Valve 的要求是「任何文本输入都必须能纯手柄完成，
     // 不得卡在桌面输入法」。
+    // 打开软键盘时暂时隐藏底层页面的底部提示栏：弹窗自身已有
+    // 「A 输入 / X 删除 / Start 提交 / B 返回」提示，避免屏幕底部出现
+    // 两组重复且被遮罩压暗的按键提示。
+    brls::View* footer = frame_ ? frame_->getFooter() : nullptr;
+    if (footer) footer->setVisibility(brls::Visibility::GONE);
     view::VirtualKeyboard::show(
         i18n::tr("library.search_title", "搜索媒体库"),
         library_query_,
-        [this](std::string text, bool confirmed) {
+        [this, footer](std::string text, bool confirmed) {
+            if (footer) footer->setVisibility(brls::Visibility::VISIBLE);
             if (!confirmed) return;
             // 空串 = 清空搜索
             library_query_ = text;
@@ -1548,8 +1594,10 @@ void FileBrowserActivity::promptSearch() {
         },
         64,
         i18n::tr("library.search_hint_pinyin", "片名 / 文件名 / 拼音或首字母"),
-        [](const std::string& q) -> std::string {
-            if (q.empty()) return {};
+        [](const std::string& q) -> view::VirtualKeyboard::Status {
+            view::VirtualKeyboard::Status st;
+            if (q.empty()) return st;
+            st.has_input = true;
             auto all = MediaLibrary::getInstance().getItems();
             // 与 renderLibraryContent() 同样先灌入刮削标题，否则状态行既可能
             // 搜不到刮削标题，也会回显文件名。
@@ -1561,13 +1609,17 @@ void FileBrowserActivity::promptSearch() {
                 }
             }
             all = LibraryViewOptions::get().apply(std::move(all), q);
-            if (all.empty()) return i18n::tr("library.search_no_results", "没有找到匹配项");
-            std::string status = i18n::tr("library.search_found", "找到 ") +
-                                 std::to_string(all.size()) +
-                                 i18n::tr("library.search_items", " 项") +
-                                 " · " + all.front().displayTitle();
-            if (all.size() > 1) status += i18n::tr("library.search_more", " 等");
-            return status;
+            if (all.empty()) {
+                st.count = i18n::tr("library.search_no_results", "没有找到匹配项");
+                st.result_count = 0;
+                return st;
+            }
+            st.result_count = static_cast<int>(all.size());
+            st.count = i18n::tr("library.search_found", "找到 ") +
+                       std::to_string(all.size()) +
+                       i18n::tr("library.search_items", " 项");
+            st.title = all.front().prettyDisplayTitle();
+            return st;
         });
 }
 
@@ -1595,7 +1647,14 @@ void FileBrowserActivity::openViewSheet() {
                 }
             });
     }
-    view_sheet_->show(library_root_);
+    float footer_h = 64.0f;
+    try {
+        footer_h = brls::Application::getStyle()["brls/applet_frame/footer_height"];
+    } catch (...) {
+        footer_h = 64.0f;
+    }
+    // 遮罩覆盖顶部导航与整个内容区，底部提示栏保留在最上层。
+    view_sheet_->show(frame_, footer_h);
 }
 
 brls::View* FileBrowserActivity::createLibraryView() {
@@ -2426,7 +2485,8 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
     // 一行 4 张。卡片自己左右各让 8，"缝"就有了，容器不需要管间距。
     brls::Box* row = nullptr;
     int col = 0;
-    for (const auto& g : groups) {
+    for (size_t gi = 0; gi < groups.size(); ++gi) {
+        const auto& g = groups[gi];
         if (col == 0) {
             row = new brls::Box();
             row->setAxis(brls::Axis::ROW);
@@ -2457,17 +2517,31 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         card->setIdentity(g.folder.path);   // 身份 = 文件夹路径
         card->setWidthPercentage(
             rowItemPercent(static_cast<int>(groups.size())));
+        {
+            const int row_count = static_cast<int>(
+                std::min<size_t>(4, groups.size() - (gi - static_cast<size_t>(col))));
+            card->setHorizontalInsets(col == 0 ? 0.0f : 8.0f,
+                                      col == row_count - 1 ? 0.0f : 8.0f);
+        }
         const std::string fpath = g.folder.path;
         const std::string fname = g.folder.display_name;
         card->registerClickAction([this, fpath](brls::View*) {
             openFolder(fpath);
             return true;
         });
-        card->registerAction(i18n::tr("library.folder_options", "文件夹选项"), brls::ControllerButton::BUTTON_X,
-            [this, fpath, fname](brls::View*) {
-                showFolderOptions(fpath, fname);
-                return true;
-            });
+        auto options_action = [this, fpath, fname](brls::View*) {
+            showFolderOptions(fpath, fname);
+            return true;
+        };
+        card->registerAction(i18n::tr("library.folder_options", "文件夹选项"),
+                             brls::ControllerButton::BUTTON_X, options_action);
+        card->setOnOptions([this, fpath, fname]() {
+            showFolderOptions(fpath, fname);
+        });
+        // 键盘菜单键 / Shift+F10 打开同一菜单（与右侧 ··· 一致）。
+        card->registerAction(brls::BrlsKeyCombination{brls::BRLS_KBD_KEY_F10, brls::BRLS_KBD_MODIFIER_SHIFT},
+                             options_action);
+        card->registerAction(brls::BrlsKeyCombination{brls::BRLS_KBD_KEY_MENU}, options_action);
         row->addView(card);
         col = (col + 1) % 4;
     }
@@ -2514,19 +2588,36 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
 
     library_list_->addView(
         new SectionHeader(i18n::tr("library.recent_count", "最近添加") + " · " + std::to_string(recent.size())));
+    // 同一分组出现重复解析标题时（例如同一部剧的多集文件都解析成
+    // "Evangelion"），主标题追加可区分的集号/文件短名，不看缩略图也能
+    // 分辨是哪一集。
+    std::unordered_map<std::string, int> recent_title_counts;
+    for (const auto& it : recent) {
+        ++recent_title_counts[normTitleKey(baseTitleForItem(it))];
+    }
     for (const auto& item : recent) {
+        MediaItem shown = item;
+        const std::string base = baseTitleForItem(item);
+        if (recent_title_counts[normTitleKey(base)] > 1) {
+            const std::string suffix = duplicateSuffixForItem(item, base);
+            if (!suffix.empty()) shown.display_title = base + " · " + suffix;
+        }
         if (item.is_video()) {
             size_t idx = 0;
             for (size_t i = 0; i < recent_videos.size(); ++i) {
                 if (recent_videos[i].path == item.path) { idx = i; break; }
             }
-            library_list_->addView(makeVideoCell(item, recent_videos, idx));
+            auto* cell = makeVideoCell(shown, recent_videos, idx);
+            cell->setHorizontalInset(0.0f);   // 与首页大卡/目录卡同一条 48dp 边线
+            library_list_->addView(cell);
         } else if (item.is_audio()) {
             size_t idx = 0;
             for (size_t i = 0; i < recent_audios.size(); ++i) {
                 if (recent_audios[i].path == item.path) { idx = i; break; }
             }
-            library_list_->addView(makeAudioCell(item, recent_audios, idx));
+            auto* cell = makeAudioCell(shown, recent_audios, idx);
+            cell->setHorizontalInset(0.0f);
+            library_list_->addView(cell);
         }
     }
 }
@@ -2802,6 +2893,18 @@ void FileBrowserActivity::renderLibraryFlat(
             // 否则右下角会留一块空白（实测 3 张目录卡时右侧空 260px）。
             const int remaining = static_cast<int>(seg.size()) - static_cast<int>(i);
             card->setWidthPercentage(rowItemPercent(std::min(remaining, kMaxPerRow)));
+            {
+                const int row_start = static_cast<int>(i) - col;
+                const int row_count = std::min(kMaxPerRow,
+                    static_cast<int>(seg.size()) - row_start);
+                if (auto* fc = dynamic_cast<MediaFolderCard*>(card)) {
+                    fc->setHorizontalInsets(col == 0 ? 0.0f : 8.0f,
+                                            col == row_count - 1 ? 0.0f : 8.0f);
+                } else if (auto* gc = dynamic_cast<MediaGridCard*>(card)) {
+                    gc->setHorizontalInsets(col == 0 ? 0.0f : 8.0f,
+                                            col == row_count - 1 ? 0.0f : 8.0f);
+                }
+            }
             row->addView(card);
             col = (col + 1) % 4;
         }
@@ -2843,6 +2946,13 @@ void FileBrowserActivity::renderLibraryFlat(
                     card->setBadge(std::to_string(s.episodes.size()) + i18n::tr("lib.ep_count_suffix", " 集"));
                 }
                 card->setWidthPercentage(25.0f);   // 剧集列表固定 4 列（数量通常 >= 4）
+                {
+                    const int row_start = static_cast<int>(i) - col;
+                    const int row_count = std::min(kMaxPerRow,
+                        static_cast<int>(det.series.size()) - row_start);
+                    card->setHorizontalInsets(col == 0 ? 0.0f : 8.0f,
+                                              col == row_count - 1 ? 0.0f : 8.0f);
+                }
                 card->registerClickAction([s](brls::View*) {
                     brls::Application::pushActivity(new SeriesActivity(s));
                     return true;
@@ -3330,16 +3440,45 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
         list->addView(plugins);
 
         // 刮削器是**可选能力**：未安装时不打扰浏览与播放，
-        // 只在设置页的「网络与插件」分组里展示一行可选状态+入口；
-        // 已安装时才显示「默认刮削源」选择。
-        const auto optional_scrapers = PluginManager::getInstance().getScraperPluginPaths();
+        // 只在设置页的「网络与插件」分组里展示一行状态+入口。
+        // 状态按实际能力区分：未安装 / 待配置 / 自动 · 源名称 / 指定源名称。
+        // 模板与示例插件可以展示能力，但不作为「已就绪的默认源」。
         list->addView(new SectionHeader(i18n::tr("settings.group_scraper", "刮削（可选）")));
-        if (optional_scrapers.empty()) {
+        const auto all_plugins = PluginManager::getInstance().getPlugins();
+        std::vector<LoadedPlugin> scraper_plugins;
+        for (const auto& p : all_plugins) {
+            if (p.has_scraper) scraper_plugins.push_back(p);
+        }
+        bool any_ready = false;
+        bool any_needs_config = false;
+        std::string first_ready_name;
+        std::string first_ready_path;
+        for (const auto& p : scraper_plugins) {
+            bool configured = true;
+            if (p.is_js_plugin) {
+                auto js = PluginManager::getInstance().getJSPlugin(p.id);
+                if (js) {
+                    for (const auto& f : js->getSettings()) {
+                        std::string v = PluginConfigStore::getInstance().get(p.id, f.key);
+                        if (v.empty()) v = f.default_value;
+                        if (v.empty()) { configured = false; break; }
+                    }
+                }
+            }
+            if (!configured) any_needs_config = true;
+            if (!p.is_example && configured && !any_ready) {
+                any_ready = true;
+                first_ready_name = p.name;
+                first_ready_path = p.path;
+            }
+        }
+        if (scraper_plugins.empty()) {
             auto* row = new MediaCell(
                 ui::Icon::Search,
                 i18n::tr("settings.scraper_title", "刮削器"),
-                i18n::tr("settings.scraper_optional_desc_short", "安装刮削插件后可显示海报、简介与评分"));
-            row->setValue(i18n::tr("settings.scraper_not_configured", "未配置"));
+                i18n::tr("settings.scraper_not_installed_desc", "可在插件管理中安装刮削源"));
+            row->setValue(i18n::tr("settings.scraper_not_installed", "未安装"));
+            row->setValueAccent(false);
             row->setChevron(true);
             row->registerClickAction([](brls::View*) {
                 brls::Application::pushActivity(new PluginManagerActivity());
@@ -3347,14 +3486,38 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             });
             list->addView(row);
             brls::Logger::info("设置页：刮削器（可选）未配置，显示可选入口");
+        } else if (!any_ready) {
+            auto* row = new MediaCell(
+                ui::Icon::Search,
+                i18n::tr("settings.scraper_title", "刮削器"),
+                i18n::tr("settings.scraper_needs_config_desc",
+                         "完成服务配置后可获取影片信息"));
+            row->setValue(i18n::tr("settings.scraper_needs_config", "待配置"));
+            row->setValueAccent(false);
+            row->setChevron(true);
+            row->registerClickAction([](brls::View*) {
+                brls::Application::pushActivity(new PluginManagerActivity());
+                return true;
+            });
+            list->addView(row);
+            brls::Logger::info("设置页：刮削器已安装但待配置（{} 个）",
+                               scraper_plugins.size());
         } else {
             const std::string cur = ScraperDefaults::getDefaultSource();
+            std::string value;
+            if (cur.empty()) {
+                value = i18n::tr("settings.scraper_default_auto_value", "自动") +
+                        " · " + first_ready_name;
+            } else {
+                value = std::filesystem::path(cur).stem().string();
+                for (const auto& p : scraper_plugins) {
+                    if (p.path == cur) { value = p.name; break; }
+                }
+            }
             auto* row = new MediaCell(
                 ui::Icon::Search, i18n::tr("settings.scraper_default", "默认刮削源"),
                 i18n::tr("settings.scraper_default_desc_short", "文件夹未单独指定时使用"));
-            row->setValue(cur.empty()
-                ? i18n::tr("settings.scraper_default_auto", "自动（第一个已装）")
-                : std::filesystem::path(cur).stem().string());
+            row->setValue(value);
             row->setChevron(true);
             row->registerClickAction([this](brls::View*) {
                 showDefaultScraperDialog();
@@ -3362,8 +3525,10 @@ void FileBrowserActivity::renderSettingsPanel(bool restore_focus) {
             });
             default_scraper_row_ = row;
             list->addView(row);
-            brls::Logger::info("设置页：已安装 {} 个可选刮削器", optional_scrapers.size());
+            brls::Logger::info("设置页：已就绪刮削源 {}", first_ready_name);
         }
+        (void)any_needs_config;
+        (void)first_ready_path;
     } else {
         // ── 关于与系统 ──
         addPanelHeader(i18n::tr("settings.cat_about", "关于"));
@@ -4229,6 +4394,15 @@ void FileBrowserActivity::renderRecentContent() {
         return;
     }
 
+    struct HistEntry {
+        HistoryRecord rec;
+        MediaItem item;
+        std::string base_title;
+        std::string subtitle;
+        std::string title;
+    };
+    std::vector<HistEntry> entries;
+    entries.reserve(recents.size());
     std::vector<std::string> thumb_paths_to_request;
     for (const auto& rec : recents) {
         fs::path p(rec.path);
@@ -4238,24 +4412,60 @@ void FileBrowserActivity::renderRecentContent() {
         std::string ext = p.extension().string();
         std::transform(ext.begin(), ext.end(), ext.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        item.extension = ext;
         if (MediaScanner::isSupportedAudioFormat(ext)) {
             item.type = MediaType::Audio;
         } else {
             item.type = MediaType::Video;
         }
-
         std::string title = item.prettyDisplayTitle();
         std::string subtitle = p.parent_path().filename().string();
         if (auto meta = MetadataStore::getInstance().get(item.path); meta && !meta->is_empty()) {
             if (!meta->title.empty()) title = meta->title;
-            if (!meta->release_date.empty()) subtitle = meta->release_date.substr(0, 4) + " · " + subtitle;
+            if (!meta->release_date.empty()) {
+                subtitle = meta->release_date.substr(0, 4) +
+                           (subtitle.empty() ? "" : " · " + subtitle);
+            }
         }
+        entries.push_back({rec, item, title, subtitle, title});
+    }
 
+    // 同名条目（同一部剧的多集）追加可区分后缀，避免历史页两条完全同名。
+    std::unordered_map<std::string, int> hist_title_counts;
+    for (const auto& e : entries) ++hist_title_counts[normTitleKey(e.base_title)];
+    for (auto& e : entries) {
+        if (hist_title_counts[normTitleKey(e.base_title)] > 1) {
+            const std::string suffix = duplicateSuffixForItem(e.item, e.base_title);
+            if (!suffix.empty()) e.title = e.base_title + " · " + suffix;
+        }
+        // 副标题与主标题相同时改显示分辨率 / 文件大小等有效信息；
+        // 没有有效信息则收起副标题（MediaCell 会把主标题垂直居中）。
+        if (normTitleKey(e.subtitle) == normTitleKey(e.title)) {
+            std::string info;
+            auto add = [&info](const std::string& p) {
+                if (p.empty()) return;
+                if (!info.empty()) info += " · ";
+                info += p;
+            };
+            if (!e.item.is_audio()) {
+                const VideoProbe probe = probeVideo(e.item.path);
+                add(probe.resolutionLabel());
+            }
+            std::error_code ec;
+            const auto size = fs::file_size(e.item.path, ec);
+            if (!ec && size > 0) add(MediaScanner::formatFileSize(static_cast<int64_t>(size)));
+            e.subtitle = info;
+        }
+    }
+
+    for (const auto& e : entries) {
+        const auto& rec = e.rec;
+        const auto& item = e.item;
         auto* cell = new MediaCell(
             item.is_audio() ? ui::Icon::Music : ui::Icon::Video,
-            title,
-            subtitle);
-
+            e.title,
+            e.subtitle);
+        cell->setIdentity(item.path);
         if (item.is_video() || item.is_audio()) {
             cell->setThumbnail(sceneSpecFor(item));
             if (!ThumbnailCache::getInstance().has(item.path)) {

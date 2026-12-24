@@ -22,6 +22,8 @@
 #include <borealis/core/theme.hpp>
 #include <borealis/extern/nanovg/nanovg.h>
 
+namespace brls { class View; }
+
 namespace muvik::ui {
 
 // ── 色板 ────────────────────────────────────────────────────────────────
@@ -46,6 +48,10 @@ struct Palette {
 };
 
 const Palette& palette();
+
+// 当前是否处于「鼠标悬停」状态（InputType::MOUSE 且 Application 记录的
+// hover 目标就是该视图）。与 isFocused() 分离：悬停不改变导航焦点。
+bool isMouseHovered(const brls::View* view);
 void setPalette(const Palette& p);
 void resetPalette();
 

@@ -17,6 +17,7 @@
 #include "utils/pixel_format.hpp"
 #include "utils/url_redact.hpp"
 #include "utils/scanner.hpp"
+#include "utils/video_probe.hpp"
 #include "utils/i18n.hpp"
 #include "utils/resource_locator.hpp"
 #include <cmath>
@@ -2939,15 +2940,11 @@ void MPVPlayerView::updateFormatBadges() {
     format_badges_.clear();
     if (!mpv_) return;
 
-    // 1. 分辨率徽标（4K / 1080P / 720P / 自定义）
-    if (video_w_ >= 3800 || video_h_ >= 2100) {
-        format_badges_.push_back({"4K", true});
-    } else if (video_w_ >= 1900 || video_h_ >= 1060) {
-        format_badges_.push_back({"1080P", false});
-    } else if (video_w_ >= 1260 || video_h_ >= 700) {
-        format_badges_.push_back({"720P", false});
-    } else if (video_w_ > 0 && video_h_ > 0) {
-        format_badges_.push_back({std::to_string(video_w_) + "×" + std::to_string(video_h_), false});
+    // 1. 分辨率徽标：与媒体库/剧集页共用 resolutionLabelFor（同一口径、
+    // 同一小写写法 720p / 1080p / 2160p；宽银幕按长边不降档）。
+    const std::string res = resolutionLabelFor(video_w_, video_h_);
+    if (!res.empty()) {
+        format_badges_.push_back({res, res == "2160p"});
     }
 
     // 2. HDR / 色彩空间 / 10-BIT

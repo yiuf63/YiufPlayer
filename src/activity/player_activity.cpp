@@ -13,6 +13,8 @@
 #include "model/series_detector.hpp"
 #include "playback/audio_player.hpp"
 #include "utils/playback_history.hpp"
+#include "utils/video_probe.hpp"
+#include "utils/scanner.hpp"
 #include "utils/i18n.hpp"
 #include "view/media_cell.hpp"
 #include "view/media_thumb.hpp"
@@ -289,27 +291,44 @@ void PlayerActivity::showPlaylistDialog() {
         row.thumb = sceneSpecFor(item);
         row.has_thumb = true;
 
-        // 当前项的「正在播放」由右侧徽标表达一次即可；副标题留给
-        // 上次观看进度/已看完等额外信息，避免同一行出现两次「正在播放」。
+        // 当前项：副标题显示实时进度「01:07 / 02:00」；非当前项显示
+        // 「上次看到 01:07」或总时长。当前播放由浅蓝底 + 右侧播放图标
+        // 表达，不再叠加长文案与左侧蓝条。
         HistoryRecord rec;
-        if (PlaybackHistory::getInstance().getRecord(item.path, rec)) {
-            if (rec.completed) {
-                if (!row.subtitle.empty()) row.subtitle += " · ";
-                row.subtitle += i18n::tr("common.played", "已看完");
-            } else if (canResume(rec)) {
-                char buf[32];
-                const std::string fmt = i18n::tr("player.last_watched", "上次看到 %d:%02d");
-                std::snprintf(buf, sizeof(buf), fmt.c_str(),
-                              static_cast<int>(rec.position) / 60,
-                              static_cast<int>(rec.position) % 60);
-                if (!row.subtitle.empty()) row.subtitle += " · ";
-                row.subtitle += buf;
-                if (rec.duration > 0) row.progress = static_cast<float>(
-                    std::clamp(static_cast<double>(rec.position) / rec.duration, 0.0, 1.0));
-            }
+        const bool has_rec = PlaybackHistory::getInstance().getRecord(item.path, rec);
+        int64_t dur = (has_rec && rec.duration > 0) ? rec.duration : 0;
+        if (dur <= 0) {
+            const VideoProbe probe = probeVideo(item.path);
+            dur = probe.duration_ms / 1000;
         }
-        row.badge = is_current ? i18n::tr("player.playing", "播放中") : "";
-        row.selected = is_current;
+        if (is_current) {
+            const int64_t pos = (has_rec && rec.position > 0) ? rec.position : 0;
+            if (dur > 0) {
+                row.subtitle = MediaScanner::formatDuration(pos) + " / " +
+                               MediaScanner::formatDuration(dur);
+                row.progress = static_cast<float>(std::clamp(
+                    static_cast<double>(pos) / static_cast<double>(dur), 0.0, 1.0));
+            } else {
+                row.subtitle = MediaScanner::formatDuration(pos);
+                row.progress = -1.0f;
+            }
+        } else if (has_rec && rec.completed) {
+            row.subtitle = i18n::tr("common.played", "已看完");
+            row.progress = 1.0f;
+        } else if (has_rec && canResume(rec)) {
+            row.subtitle = i18n::tr("player.last_watched", "上次看到 ") +
+                           MediaScanner::formatDuration(rec.position);
+            if (dur > 0) {
+                row.progress = static_cast<float>(std::clamp(
+                    static_cast<double>(rec.position) / static_cast<double>(dur), 0.0, 1.0));
+            }
+        } else if (dur > 0) {
+            row.subtitle = MediaScanner::formatDuration(dur);
+            row.progress = -1.0f;
+        }
+        row.badge = "";
+        row.selected = false;
+        row.playing = is_current;
         row.close_on_activate = true;
         if (is_current) {
             // 当前项：选中即关闭，不做重新加载（避免打断正在播放的内容）

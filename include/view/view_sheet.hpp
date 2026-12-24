@@ -33,7 +33,7 @@ public:
 
     using brls::Box::show;
     using brls::Box::hide;
-    void show(brls::Box* parent);
+    void show(brls::Box* parent, float bottom_inset = 0.0f);
     void hide();
     bool isOpen() const { return open_; }
 
@@ -58,7 +58,8 @@ private:
     brls::Box* makeRow(
         const std::string& label,
         const std::vector<std::pair<std::string, std::function<bool()>>>& opts,
-        std::function<void(size_t)> on_pick);
+        std::function<void(size_t)> on_pick,
+        float margin_bottom = 12.0f);
 
     std::function<void()> on_change_;
     std::function<void()> on_close_;

@@ -12,19 +12,25 @@ extern "C" {
 
 namespace muvik {
 
-std::string VideoProbe::resolutionLabel() const {
+std::string resolutionLabelFor(int width, int height) {
     if (width <= 0 || height <= 0) return {};
-    // 按**短边**判定档位。
+    // 按**长边**判定档位：横屏按宽度、竖屏按高度。
     //
-    // 为什么不按长边：1920x804 这类带黑边的片源长边是 1920（1080P 档），
-    // 短边 804 明显小于 1080。按长边会正确归为 1080P，但 720x1280 的
-    // 竖屏视频按长边会被判成 1080P —— 那是错的。
-    const int short_edge = width < height ? width : height;
-    if (short_edge >= 2000) return "4K";
-    if (short_edge >= 1000) return "1080P";
-    if (short_edge >= 700) return "720P";
-    if (short_edge >= 400) return "480P";
+    // 旧实现按短边，1920x804 这类 2.39:1 宽银幕片源短边只有 804，
+    // 会被误降成 720p，而播放器 OSD 按宽度算成 1080p —— 首页与 OSD
+    // 对同一文件给出两个矛盾的规格。长边判定同时兼顾竖屏视频，
+    // 且与 mpv 的像素宽度口径一致。
+    const int long_edge = width > height ? width : height;
+    if (long_edge >= 3800) return "2160p";
+    if (long_edge >= 2500) return "1440p";
+    if (long_edge >= 1900) return "1080p";
+    if (long_edge >= 1260) return "720p";
+    if (long_edge >= 840) return "480p";
     return "SD";
+}
+
+std::string VideoProbe::resolutionLabel() const {
+    return resolutionLabelFor(width, height);
 }
 
 VideoProbe probeVideo(const std::string& path) {

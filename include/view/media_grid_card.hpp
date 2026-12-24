@@ -37,6 +37,11 @@ public:
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override;
 
+    void setHorizontalInsets(float left, float right) {
+        inset_left_ = left;
+        inset_right_ = right;
+    }
+
 private:
     std::string identity_;
     MediaItem item_;
@@ -44,6 +49,8 @@ private:
     std::string subtitle_;
     std::string badge_;
     float progress_ = -1.0f;
+    float inset_left_ = 8.0f;
+    float inset_right_ = 8.0f;
 };
 
 } // namespace muvik

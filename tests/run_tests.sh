@@ -180,7 +180,7 @@ TESTS=(
     "atomic_file|tests/unit/test_atomic_file.cpp|src/utils/atomic_file.cpp|"
     "task_cancel|tests/unit/test_task_cancel.cpp||"
     "series_detector|tests/unit/test_series_detector.cpp|src/model/series_detector.cpp src/model/metadata_store.cpp src/utils/playback_history.cpp src/utils/url_redact.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|"
-    "media_name_parser|tests/unit/test_media_name_parser.cpp|src/utils/media_name_parser.cpp|"
+    "media_name_parser|tests/unit/test_media_name_parser.cpp|src/utils/media_name_parser.cpp src/utils/video_probe.cpp|"
     "scene_tile|tests/unit/test_scene_tile.cpp||$BOREALIS_INC"
     "setup_selection|tests/unit/test_setup_selection.cpp||"
     "scraper_binding|tests/unit/test_scraper_binding.cpp|src/model/scraper_binding.cpp src/utils/app_paths.cpp src/utils/atomic_file.cpp|"

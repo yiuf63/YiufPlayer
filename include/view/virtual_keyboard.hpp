@@ -45,12 +45,20 @@ void openForText(std::function<void(std::string)> f, const std::string& headerTe
 
 class VirtualKeyboard {
 public:
+    // 实时搜索反馈：数量行（强调色）+ 首项名称（主文字色）。
+    struct Status {
+        std::string count;      // 例如 "找到 1 项" / "无匹配结果"
+        std::string title;      // 例如 "罗小黑战记2"
+        int result_count = 0;   // >0 时完成键显示「查看结果（N）」
+        bool has_input = false;
+    };
+
     // 弹出手柄文本输入。完成时回调 (text, confirmed)；confirmed=false 表示取消。
     static void show(const std::string& header, const std::string& initial,
                      std::function<void(std::string, bool)> onDone,
                      int maxLength = 128,
                      const std::string& hint = std::string(),
-                     std::function<std::string(const std::string&)> statusProvider = {});
+                     std::function<Status(const std::string&)> statusProvider = {});
 };
 
 } // namespace muvik::view

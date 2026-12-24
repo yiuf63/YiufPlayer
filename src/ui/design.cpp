@@ -126,6 +126,13 @@ int boldFontId(NVGcontext* vg) {
         if (std::filesystem::exists(path, ec)) {
             g_boldFontId = nvgCreateFont(vg, "ui-bold", path.c_str());
             if (g_boldFontId < 0) g_boldFontId = 0;
+            // 粗体是 GB2312 子集，缺少「·」「—」「–」等标点（getmask
+            // 高度为 0，整段加粗标题里会莫名其妙少一个分隔点）。
+            // 把常规字体挂成粗体的 fallback，缺字时逐字回退。
+            const int regular = fontId(vg);
+            if (g_boldFontId > 0 && regular >= 0) {
+                nvgAddFallbackFontId(vg, g_boldFontId, regular);
+            }
         }
     }
 #else
@@ -156,6 +163,17 @@ void setPalette(const Palette& p) {
 
 void resetPalette() {
     g_paletteInitialized = false;
+}
+
+bool isMouseHovered(const brls::View* view) {
+#ifndef TESTING_WITHOUT_BOREALIS
+    if (!view) return false;
+    if (brls::Application::getInputType() != brls::InputType::MOUSE) return false;
+    return brls::Application::getHoveredView() == view;
+#else
+    (void)view;
+    return false;
+#endif
 }
 
 const Palette& palette() {

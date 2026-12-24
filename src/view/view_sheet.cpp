@@ -82,24 +82,8 @@ ViewSheet::ViewSheet(std::function<void()> on_change, std::function<void()> on_c
                              this->hide();
                              return true;
                          });
-    // **BACK 的提示写「返回」，不要也叫「关闭」。**
-    //
-    // 实测（第 151 轮，从商店截图 05 的底部提示栏发现）：
-    // B 与 BACK 都注册了「关闭」，提示栏就出现 **两个一模一样的「关闭」**
-    // —— 用户看不出它们有什么区别，其中一个还是多余的视觉噪音。
-    // 注释里说的「START 也不单独注册，否则出现两个一模一样的关闭」
-    // 正是这个问题，但 B/BACK 这一对本身就还留着。
-    //
-    // 改法：BACK 用「返回」（`hints/back` 已有翻译），语义上它是
-    // 「退出这个浮层」，与 B 的「关闭」在掌机上本来就是同一件事的两种叫法。
-    this->registerAction(i18n::tr("hints/back", "返回"), brls::ControllerButton::BUTTON_BACK,
-                         [this](brls::View*) {
-                             this->hide();
-                             return true;
-                         });
-    // START 也不单独注册：它和 BACK 语义重复，底部提示栏会出现
-    // 两个一模一样的「关闭」，用户分不清。保留 BACK 与 B 足够 ——
-    // 掌机上关闭浮层的习惯就是 B / Back。
+    // 只保留 B 关闭（Esc 映射为 B）。BACK 也注册会让底栏同时出现
+    // 「返回」「关闭」两组语义相同的提示，属于弹窗专属提示里的噪音。
     // **不要在这里注册 LB / RB。**
     //
     // 原本 LB 和 RB 也被绑成「关闭」，后果有两个：
@@ -140,12 +124,14 @@ void ViewSheet::draw(NVGcontext* vg, float x, float y, float width, float height
     brls::Box::draw(vg, x, y, width, height, style, ctx);
 }
 
-void ViewSheet::show(brls::Box* parent) {
+void ViewSheet::show(brls::Box* parent, float bottom_inset) {
     if (open_) return;
     open_ = true;
     if (this->hasParent()) {
         this->getParent()->removeView(this, false);
     }
+    // 遮罩覆盖顶部导航与整个内容区，但不盖住底部提示栏。
+    this->setPositionBottom(bottom_inset);
     parent->addView(this);
     // 打开后方向键立刻可用：焦点给第一枚胶囊，否则方向键还在
     // 操作遮罩背后的列表，用户看着菜单、移的却是卡片。
@@ -212,7 +198,8 @@ void ViewSheet::syncChips() {
 brls::Box* ViewSheet::makeRow(
     const std::string& label,
     const std::vector<std::pair<std::string, std::function<bool()>>>& opts,
-    std::function<void(size_t)> on_pick) {
+    std::function<void(size_t)> on_pick,
+    float margin_bottom) {
     const auto& pal = ui::palette();
 
     auto* row = new brls::Box();
@@ -220,6 +207,7 @@ brls::Box* ViewSheet::makeRow(
     row->setAlignItems(brls::AlignItems::CENTER);
     row->setHeight(ROW_H);
     row->setWidthPercentage(100.0f);
+    row->setMarginBottom(margin_bottom);
 
     auto* name = makeLabel(label, ui::font::caption(), pal.textMute);
     name->setWidth(LABEL_W);
@@ -229,6 +217,7 @@ brls::Box* ViewSheet::makeRow(
         const bool on = opts[i].second();
         auto* chip = new ToolButton(opts[i].first, ui::Icon::None, 13.0f);
         chip->setCompact(true);
+        chip->setChipMode(true);
         chip->setActive(on);
         if (i + 1 < opts.size()) chip->setMarginRight(6.0f);
 
@@ -282,7 +271,8 @@ void ViewSheet::rebuild() {
         panel_->addView(summary_);
     }
 
-    // ── 分组：结构是两层还是一层 ──
+    // 顺序固定为：分组 → 内容 → 排序 → 方向 → 筛选。
+    // 方向紧跟排序字段（间距 6dp），其余行间距 12dp。
     panel_->addView(makeRow(i18n::tr("view_sheet.group", "分组"),
         {{i18n::tr("view_sheet.group_folder", "按文件夹"), [p]() { return p->group == LibraryGroup::Folder; }},
          {i18n::tr("view_sheet.group_flat", "全部平铺"), [p]() { return p->group == LibraryGroup::Flat; }}},
@@ -290,9 +280,8 @@ void ViewSheet::rebuild() {
             p->group = (i == 0) ? LibraryGroup::Folder : LibraryGroup::Flat;
             syncChips();
             notifyChanged();
-        }));
+        }, 12.0f));
 
-    // ── 内容 ──
     panel_->addView(makeRow(i18n::tr("view_sheet.content", "内容"),
         {{i18n::tr("view_sheet.content_all", "视频与音乐"), [p]() { return p->content == LibraryContent::All; }},
          {i18n::tr("view_sheet.content_video", "仅视频"), [p]() { return p->content == LibraryContent::VideoOnly; }},
@@ -303,9 +292,8 @@ void ViewSheet::rebuild() {
                                  : LibraryContent::AudioOnly;
             syncChips();
             notifyChanged();
-        }));
+        }, 12.0f));
 
-    // ── 排序 ──
     panel_->addView(makeRow(i18n::tr("view_sheet.sort", "排序"),
         {{i18n::tr("view_sheet.sort_name", "名称"), [p]() { return p->sort == LibrarySort::Name; }},
          {i18n::tr("view_sheet.sort_recent", "最近添加"), [p]() { return p->sort == LibrarySort::Recent; }},
@@ -318,9 +306,17 @@ void ViewSheet::rebuild() {
                               : LibrarySort::Progress;
             syncChips();
             notifyChanged();
-        }));
+        }, 6.0f));
 
-    // ── 筛选 ──
+    panel_->addView(makeRow(i18n::tr("view_sheet.direction", "方向"),
+        {{i18n::tr("view_sheet.order_asc", "升序"), [p]() { return !p->descending; }},
+         {i18n::tr("view_sheet.order_desc", "降序"), [p]() { return p->descending; }}},
+        [this, p](size_t i) {
+            p->descending = (i == 1);
+            syncChips();
+            notifyChanged();
+        }, 12.0f));
+
     panel_->addView(makeRow(i18n::tr("view_sheet.filter", "筛选"),
         {{i18n::tr("view_sheet.filter_all", "不限"), [p]() { return p->filter == LibraryFilter::All; }},
          {i18n::tr("view_sheet.filter_unfinished", "未看完"), [p]() { return p->filter == LibraryFilter::Unfinished; }},
@@ -331,59 +327,20 @@ void ViewSheet::rebuild() {
                                  : LibraryFilter::Finished;
             syncChips();
             notifyChanged();
-        }));
+        }, 12.0f));
 
-    // ── 分隔线 ──
-    {
-        auto* line = new CardBox(0.0f, ui::rgba(pal.outline, 0.7f));
-        line->setWidthPercentage(100.0f);
-        line->setHeight(1.0f);
-        line->setMarginTop(6.0f);
-        line->setMarginBottom(10.0f);
-        panel_->addView(line);
-    }
-
-    // ── 底部：升降序 + 恢复默认 ──
+    // ── 底部只保留「恢复默认」（左对齐），右上角关闭保留 ──
     {
         auto* foot = new brls::Box();
         foot->setAxis(brls::Axis::ROW);
         foot->setAlignItems(brls::AlignItems::CENTER);
-        foot->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
+        foot->setJustifyContent(brls::JustifyContent::FLEX_START);
         foot->setWidthPercentage(100.0f);
-
-        auto* dirGroup = new brls::Box();
-        dirGroup->setAxis(brls::Axis::ROW);
-        dirGroup->setAlignItems(brls::AlignItems::CENTER);
-
-        auto* asc = new ToolButton(i18n::tr("view_sheet.order_asc", "升序"), ui::Icon::None, 13.0f);
-        asc->setCompact(true);
-        asc->setMarginRight(6.0f);
-        asc->setActive(!p->descending);
-        asc->registerClickAction([this](brls::View*) {
-            LibraryViewOptions::get().descending = false;
-            syncChips();
-            notifyChanged();
-            return true;
-        });
-        dirGroup->addView(asc);
-        chips_.push_back({asc, []() { return !LibraryViewOptions::get().descending; }});
-
-        auto* desc = new ToolButton(i18n::tr("view_sheet.order_desc", "降序"), ui::Icon::None, 13.0f);
-        desc->setCompact(true);
-        desc->setActive(p->descending);
-        desc->registerClickAction([this](brls::View*) {
-            LibraryViewOptions::get().descending = true;
-            syncChips();
-            notifyChanged();
-            return true;
-        });
-        dirGroup->addView(desc);
-        chips_.push_back({desc, []() { return LibraryViewOptions::get().descending; }});
-
-        foot->addView(dirGroup);
+        foot->setMarginTop(6.0f);
 
         auto* reset = new ToolButton(i18n::tr("view_sheet.reset", "恢复默认"), ui::Icon::None, 13.0f);
         reset->setCompact(true);
+        reset->setChipMode(true);
         reset->registerClickAction([this](brls::View*) {
             LibraryViewOptions::get().reset();
             syncChips();
@@ -391,7 +348,6 @@ void ViewSheet::rebuild() {
             return true;
         });
         foot->addView(reset);
-
         panel_->addView(foot);
     }
 }

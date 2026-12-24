@@ -41,10 +41,22 @@ public:
     void setSubtitle(std::string subtitle);
     // 右侧当前值（设置页等两栏行使用）；与 badge 不同，值用强调色显示。
     void setValue(std::string value);
-    // 右侧元信息（文件大小 / 时长 / 评分）。空字符串表示不显示。
+    // 右侧当前值是否使用强调色（未就绪状态用次级文字色）。
+    void setValueAccent(bool accent) { value_accent_ = accent; }
+    // 右侧元信息（文件大小 / 时长 / 评分/状态）。空字符串表示不显示。
     void setBadge(std::string badge);
+    // badge 使用强调色 / 带勾选图标（当前轨道「使用中」）。
+    void setBadgeAccent(bool accent) { badge_accent_ = accent; }
+    void setBadgeCheck(bool check) { badge_check_ = check; }
     // 续播进度 0..1；传 <0 隐藏。
     void setProgress(float ratio);
+    // 列表行左右内缩（默认 14）。首页最近添加 / 抽屉等需要与页面外边线
+    // 对齐的场景设为 0，避免「页面 48 + 卡片内缩 14」的双重缩进。
+    void setHorizontalInset(float inset) { horizontal_inset_ = inset; }
+    // 行内固定宽度的前导字段（剧集集号等），空字符串不显示。
+    void setLeadingField(std::string text) { leading_ = std::move(text); }
+    // 当前播放态（浅蓝底，不含选中左侧蓝条；右侧可配播放图标）。
+    void setPlaying(bool playing) { playing_ = playing; }
 
     // 这一行代表哪个条目（媒体绝对路径，或目录路径）。
     //
@@ -75,7 +87,8 @@ public:
     int checkState() const { return check_state_; }
     // 用 16:9 缩略图替代左侧的类型图标块。
     // 只在视频行上调用 —— 音频没有画面，硬塞一张占位图只会让列表更花。
-    void setThumbnail(ui::SceneSpec spec);
+    // 可选显式尺寸：播放列表抽屉按设计稿固定 80×45。
+    void setThumbnail(ui::SceneSpec spec, float w = 0.0f, float h = 0.0f);
 
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override;
@@ -88,9 +101,17 @@ private:
     std::string subtitle_;
     std::string value_;
     std::string badge_;
+    std::string leading_;
     float progress_ = -1.0f;
+    float horizontal_inset_ = 14.0f;
+    bool value_accent_ = true;
+    bool badge_accent_ = false;
+    bool badge_check_ = false;
     bool chevron_ = false;
     bool selected_ = false;
+    bool playing_ = false;
+    float thumb_w_ = 0.0f;
+    float thumb_h_ = 0.0f;
     int check_state_ = -1;
     bool has_thumb_ = false;
     ui::SceneSpec thumb_;

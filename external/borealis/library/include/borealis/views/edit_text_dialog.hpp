@@ -23,6 +23,10 @@ class EditTextDialog : public Box
     void setCountText(const std::string& value);
     // Muvik 补丁：输入框下方的实时状态行（搜索命中数/片名等）。
     void setStatusText(const std::string& value);
+    // Muvik 补丁：搜索反馈（数量行 + 首项名称），固定 38dp 高度不撑动键盘。
+    void setSearchStatus(const std::string& countText, const std::string& titleText);
+    // Muvik 补丁：动态改写主提交键（完成 / 查看结果（N））。
+    void setSubmitLabel(const std::string& label);
     void setCursor(int cursor);
     // Muvik 补丁：提交 / 取消统一入口（手柄 START/B、键盘 Enter/Esc、
     // 软键盘「完成」按钮都走这里），保证文本输入态及时释放。
@@ -59,11 +63,15 @@ class EditTextDialog : public Box
     void releaseTextInput();
     bool textInputCaptured = false;
     bool closing = false;
+    std::string submit_label_ = "\xE5\xAE\x8C\xE6\x88\x90"; // 完成
+    Box* submit_key_ = nullptr;
 
     BRLS_BIND(brls::Label, header, "brls/dialog/header");
     BRLS_BIND(brls::Label, label, "brls/dialog/label");
     BRLS_BIND(brls::Label, count, "brls/dialog/count");
-    BRLS_BIND(brls::Label, status, "brls/dialog/status");
+    BRLS_BIND(brls::Box, status_box, "brls/dialog/status");
+    BRLS_BIND(brls::Label, status_count, "brls/dialog/status_count");
+    BRLS_BIND(brls::Label, status_title, "brls/dialog/status_title");
     BRLS_BIND(brls::Box, keyboardBox, "brls/dialog/keyboard");
     BRLS_BIND(brls::Box, container, "brls/container");
 };

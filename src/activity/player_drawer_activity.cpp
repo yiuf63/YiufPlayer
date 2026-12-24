@@ -171,11 +171,13 @@ brls::View* PlayerDrawerActivity::createContentView() {
     for (size_t i = 0; i < rows_.size(); ++i) {
         auto& row = rows_[i];
         auto* cell = new MediaCell(row.icon, row.title, row.subtitle);
-        cell->setHeight(66.0f);
-        if (row.has_thumb) cell->setThumbnail(row.thumb);
+        cell->setHeight(68.0f);
+        cell->setHorizontalInset(0.0f);   // 与抽屉标题同一条 20dp 左边线
+        if (row.has_thumb) cell->setThumbnail(row.thumb, 80.0f, 45.0f);
         if (!row.badge.empty()) cell->setBadge(row.badge);
         if (row.progress >= 0.0f) cell->setProgress(row.progress);
-        cell->setSelected(row.selected);
+        if (row.playing) cell->setPlaying(true);
+        if (row.selected) cell->setSelected(true);
         const bool close = row.close_on_activate;
         auto cb = row.on_activate;
         cell->registerClickAction([close, cb](brls::View*) {

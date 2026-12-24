@@ -449,10 +449,10 @@ void Application::processInput()
     if (mouseMoved && !rawMouse.leftButton && !rawMouse.middleButton &&
         !rawMouse.rightButton && !Application::activitiesStack.empty())
     {
+        // 只更新悬停目标，不抢导航焦点；点击由 TapGesture 授予焦点。
         View* root = Application::activitiesStack.back()->getContentView();
         View* target = findHoverFocusTarget(root, rawMouse.position);
-        if (target && target != Application::currentFocus)
-            Application::giveFocus(target);
+        Application::setHoveredView(target);
     }
 
     if (mouseState.scroll.x == 0 && mouseState.scroll.y == 0 && mouseState.leftButton == TouchPhase::NONE && mouseState.middleButton == TouchPhase::NONE && mouseState.rightButton == TouchPhase::NONE)
@@ -769,6 +769,8 @@ bool Application::setInputType(InputType type)
         return false;
 
     Application::inputType = type;
+    if (type != InputType::MOUSE)
+        Application::hoveredView = nullptr;
 
     if (type == InputType::GAMEPAD)
     {
