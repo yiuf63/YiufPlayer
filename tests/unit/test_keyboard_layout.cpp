@@ -23,16 +23,16 @@ int main() {
         CHECK_TRUE(near(m.editor_w, 960.0f), "编辑条宽 960（720–960）");
         CHECK_TRUE(near(m.editor_x, 160.0f), "编辑条居中 x=160");
         CHECK_TRUE(m.editor_h >= 150.0f && m.editor_h <= 158.0f, "有状态行编辑条高 154");
-        CHECK_TRUE(near(m.shell_y - (m.editor_y + m.editor_h), 24.0f), "编辑条锚定在键盘上方 24");
-        CHECK_TRUE(near(m.shell_x, 24.0f), "键盘左右安全边距 24");
-        CHECK_TRUE(near(m.phys_w - (m.shell_x + m.shell_w), 24.0f), "键盘右侧安全边距 24");
+        CHECK_TRUE(near(m.shell_y - (m.editor_y + m.editor_h), 16.0f), "编辑条锚定在键盘上方 16");
+        CHECK_TRUE(near(m.shell_x, 40.0f), "键盘宽 = 编辑条 + 两侧 120");
+        CHECK_TRUE(near(m.phys_w - (m.shell_x + m.shell_w), 40.0f), "键盘右侧与左侧对称");
         CHECK_TRUE(near(m.shell_bottom, 16.0f), "键盘底部边距 16");
         CHECK_TRUE(m.shell_h >= 330.0f && m.shell_h <= 350.0f, "键盘外壳高 330–350（非 47% 半屏）");
         CHECK_TRUE(near(m.key_h, 48.0f), "普通键高 48");
         CHECK_TRUE(near(m.key_gap, 8.0f), "键间距 8");
         CHECK_TRUE(m.row_gap >= 6.0f && m.row_gap <= 8.0f, "行距 6–8");
         CHECK_TRUE(kColumns == 12, "12 列主网格");
-        CHECK_TRUE(near(keyColumnWidth(m), 91.3333f, 0.02f), "12 列单列宽 91.33");
+        CHECK_TRUE(near(keyColumnWidth(m), 88.6667f, 0.02f), "12 列单列宽 88.67");
         CHECK_TRUE(near(primaryWidth(m), spanWidth(m, 3.0f), 0.05f),
                    "主动作按 12 列网格占 3 列");
         CHECK_TRUE(near(spanWidth(m, 1.5f), 1.5f * keyColumnWidth(m) + 0.5f * m.key_gap, 0.02f),
@@ -44,7 +44,7 @@ int main() {
                    "末行 1.5+6+1.5+3 铺满 12 列（无断口）");
         const Rect editor{0.0f, m.editor_y, m.phys_w, m.editor_h};
         const Rect shell{m.shell_x, m.shell_y, m.shell_w, m.shell_h};
-        CHECK_TRUE(near(shell.y - (editor.y + editor.h), 24.0f), "编辑条与键盘间距 24");
+        CHECK_TRUE(near(shell.y - (editor.y + editor.h), 16.0f), "编辑条与键盘间距 16");
         CHECK_FALSE(rectsOverlap(editor, shell), "编辑条与键盘不相交");
         CHECK_TRUE(near(m.shell_y + m.shell_h + m.shell_bottom, m.phys_h),
                    "键盘外壳底边 + 底部边距 = 屏高（不贴边）");
@@ -67,8 +67,8 @@ int main() {
     TEST_BEGIN("软键盘布局 / 1920×1080 大屏适配");
     {
         const Metrics m = metricsFor(1920.0f, 1080.0f, true, false);
-        CHECK_TRUE(near(m.shell_w, 1440.0f), "1920 键盘最大宽 1440");
-        CHECK_TRUE(near(m.shell_x, 240.0f), "1920 键盘居中、左右留白");
+        CHECK_TRUE(near(m.shell_w, 1320.0f), "1920 键盘最大宽 1320（编辑条+两侧 120）");
+        CHECK_TRUE(near(m.shell_x, 300.0f), "1920 键盘居中、左右留白");
         CHECK_TRUE(m.shell_h >= 350.0f && m.shell_h <= 390.0f, "1920 键盘外壳高约 370");
         CHECK_TRUE(m.key_h >= 52.0f && m.key_h <= 56.0f, "1920 键高 52–56");
         CHECK_TRUE(near(m.key_font, 23.0f), "1920 字母字号 23");
@@ -77,7 +77,7 @@ int main() {
         CHECK_TRUE(near(primaryWidth(m), spanWidth(m, 3.0f), 0.05f),
                    "1920 主按钮占 3 列并与网格右缘对齐");
         CHECK_TRUE(rectsOverlap(Rect{0,0,1,1}, Rect{0,0,1,1}), "重叠辅助函数可用");
-        CHECK_TRUE(near(m.shell_y - (m.editor_y + m.editor_h), 24.0f), "1920 编辑条与键盘间距 24");
+        CHECK_TRUE(near(m.shell_y - (m.editor_y + m.editor_h), 16.0f), "1920 编辑条与键盘间距 16");
     }
 
     TEST_BEGIN("软键盘布局 / 900×600 小窗适配");
@@ -91,8 +91,8 @@ int main() {
         CHECK_TRUE(m.row_gap >= 4.0f && m.row_gap <= 5.0f, "900 行距 4–5");
         CHECK_TRUE(m.editor_h <= 112.0f, "900 编辑条 ≤112 高");
         CHECK_TRUE(near(m.editor_w, 868.0f), "900 编辑条 calc(100%-32px)");
-        CHECK_TRUE(near(m.shell_y - (m.editor_y + m.editor_h), 12.0f),
-                   "900 编辑条锚定在键盘上方 12");
+        CHECK_TRUE(near(m.shell_y - (m.editor_y + m.editor_h), 8.0f),
+                   "900 编辑条锚定在键盘上方 8");
         CHECK_TRUE(near(primaryWidth(m), spanWidth(m, 3.0f), 0.05f),
                    "900 主按钮按 3 列网格比例");
         CHECK_TRUE(rectsOverlap(Rect{0,0,2,2}, Rect{1,1,2,2}), "相交矩形判定可用");

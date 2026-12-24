@@ -374,7 +374,10 @@
     "card_normal": "标准",
     "card_large": "大图",
     "direction": "方向",
-    "instant": "即时生效"
+    "instant": "即时生效",
+    "applied": "已应用",
+    "short_desc": " ↓",
+    "short_asc": " ↑"
   },
   "player": {
     "play": "播放",
@@ -496,14 +499,17 @@
     "sub_reset": "重置",
     "sub_advance_btn": "提前 0.5 秒",
     "sub_delay_btn": "延后 0.5 秒",
-    "osd_tip_more": "播放设置 · 音轨",
+    "osd_tip_more": "更多 · 音轨 / 倍速",
     "osd_tip_playlist": "播放列表",
     "osd_tip_speed": "倍速",
     "osd_tip_subtitle": "字幕",
     "sub_seconds_unit": " 秒",
     "channels": "声道",
     "mono": "单声道",
-    "stereo": "立体声"
+    "stereo": "立体声",
+    "playback_speed": "播放速度",
+    "current": "当前 ",
+    "press_a_cycle": " · 按 A 切换"
   },
   "plugins": {
     "title": "插件管理",

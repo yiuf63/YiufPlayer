@@ -106,6 +106,7 @@ struct TrackDialogShell {
     brls::Box* list = nullptr;
     brls::ScrollingFrame* scroller = nullptr;
     brls::View* close_btn = nullptr;
+    brls::Box* footer = nullptr;   // 固定在底部的工具栏（字幕偏移）
 };
 
 brls::Box* makeDialogHeader(brls::Dialog* dialog, const std::string& title,
@@ -171,8 +172,16 @@ void finishShell(TrackDialogShell& shell) {
     brls::Logger::info("选择弹窗: 内容高={:.0f} 滚动高={:.0f} 视口高={:.0f}",
                        content_h, list_h, logicalContentHeight());
     shell.scroller->setContentView(shell.list);
-    shell.scroller->setHeight(list_h);
+    const float footer_h = shell.footer
+        ? (shell.footer->getHeight() > 0.0f ? shell.footer->getHeight() : 68.0f)
+        : 0.0f;
+    if (shell.footer)
+        shell.scroller->setHeight(std::min(list_h, std::max(80.0f, dialogScrollMax() - footer_h)));
+    else
+        shell.scroller->setHeight(list_h);
     shell.container->addView(shell.scroller);
+    if (shell.footer)
+        shell.container->addView(shell.footer);
     shell.dialog->open();
 }
 
@@ -199,6 +208,23 @@ private:
     bool dim_ = false;
 };
 
+// 底部工具栏顶部分隔线（1px #2A3948）。
+class DividerLine : public brls::Box {
+public:
+    DividerLine() {
+        this->setWidthPercentage(100.0f);
+        this->setHeight(1.0f);
+        this->setMarginBottom(10.0f);
+        this->setFocusable(false);
+    }
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              brls::Style style, brls::FrameContext* ctx) override {
+        (void)style; (void)ctx; (void)height;
+        if (width > 0.5f)
+            ui::fillRoundRect(vg, x, y, width, 1.0f, 0.5f, ui::hex(0x2A3948));
+    }
+};
+
 class DelayRow : public brls::Box {
 public:
     DelayRow(float current_delay,
@@ -211,8 +237,8 @@ public:
         this->setAlignItems(brls::AlignItems::CENTER);
         this->setWidthPercentage(100.0f);
         this->setHeight(56.0f);
-        this->setMarginTop(4.0f);
-        this->setPadding(0.0f, 14.0f, 0.0f, 14.0f);
+        this->setMarginTop(0.0f);
+        this->setPadding(0.0f, 0.0f, 0.0f, 0.0f);
         this->setFocusable(false);
         const auto& pal = ui::palette();
 
@@ -433,12 +459,21 @@ void TrackSelectionDialog::showSubtitleDialog(
                });
     }
 
-    // 4. 字幕偏移单行：提前 0.5 秒 / 0.0 秒 / 延后 0.5 秒 / 重置
+    // 4. 字幕偏移：固定在弹窗底部工具栏，与轨道列表用 1px 分隔线隔开。
     bool subs_enabled = false;
     for (const auto& t : sub_tracks) {
         if (t.selected) { subs_enabled = true; break; }
     }
-    shell.list->addView(new DelayRow(current_delay, on_adjust_delay, subs_enabled));
+    if (true) {
+        auto* foot = new brls::Box();
+        foot->setAxis(brls::Axis::COLUMN);
+        foot->setWidthPercentage(100.0f);
+        foot->setHeight(68.0f);
+        foot->setFocusable(false);
+        foot->addView(new DividerLine());
+        foot->addView(new DelayRow(current_delay, on_adjust_delay, subs_enabled));
+        shell.footer = foot;
+    }
 
     finishShell(shell);
     if (!focus_cell) {

@@ -215,7 +215,7 @@ class KeyboardKey : public Box
                 // 与普通字符键的蓝色焦点明显区分。
                 fill = themeColorOr("muvik/keyboard/primary_fill", nvgRGB(103, 188, 235));
                 border = nvgRGB(255, 255, 255);
-                fg = themeColorOr("muvik/keyboard/primary_text", nvgRGB(8, 32, 45));
+                fg = themeColorOr("muvik/keyboard/primary_text", nvgRGB(7, 19, 29));
                 ringW = 2.0f * uiScale_;
             }
             else
@@ -223,7 +223,7 @@ class KeyboardKey : public Box
                 fill = themeColorOr("muvik/keyboard/focus_fill", nvgRGB(39, 127, 168));
                 border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(145, 223, 255));
                 fg = themeColorOr("muvik/keyboard/focus_text", nvgRGB(255, 255, 255));
-                ringW = 2.0f * uiScale_;
+                ringW = 3.0f * uiScale_;
             }
         }
         else
@@ -989,6 +989,9 @@ class KeyboardKey : public Box
             inputBox->setCornerRadius(10.0f * s);
             inputBox->setPaddingLeft(metrics_.input_pad_x * s);
             inputBox->setPaddingRight(metrics_.input_pad_x * s);
+            inputBox->setBorderThickness(2.0f * s);
+            inputBox->setBorderColor(themeColorOr("muvik/keyboard/input_border",
+                                                  nvgRGB(108, 203, 255)));
         }
         if (label) {
             label->setFontSize(metrics_.input_font * s);

@@ -49,6 +49,7 @@ public:
         : panel_(panel), focus_target_(focus_target) {
         this->setAxis(brls::Axis::ROW);
         this->setJustifyContent(brls::JustifyContent::FLEX_END);
+        this->setAlignItems(brls::AlignItems::FLEX_START);
         this->setFocusable(false);
         this->addView(panel_);
         this->addGestureRecognizer(new brls::TapGestureRecognizer(
@@ -115,14 +116,19 @@ brls::View* PlayerDrawerActivity::createContentView() {
 
     auto* panel = new DrawerPanel();
     panel->setWidth(panel_w);
-    panel->setHeightPercentage(100.0f);
+    // 面板高度按内容计算（不再强制铺满整屏）：标题 52 + 间距 10 +
+    // 每行 80 + 上下内边距 22/16，最小 360、最大视口 88%。
+    const float content_h = static_cast<float>(
+        brls::Application::contentHeight > 0 ? brls::Application::contentHeight : 720);
+    const float needed = 22.0f + 52.0f + 10.0f + static_cast<float>(rows_.size()) * 80.0f + 16.0f;
+    panel->setHeight(std::clamp(needed, 360.0f, content_h * 0.88f));
 
     // 标题区：标题 + 副标题 + 右上角关闭按钮
     auto* header = new brls::Box();
     header->setAxis(brls::Axis::ROW);
     header->setAlignItems(brls::AlignItems::CENTER);
     header->setWidthPercentage(100.0f);
-    header->setHeight(62.0f);
+    header->setHeight(52.0f);
     header->setMarginBottom(10.0f);
 
     auto* title_col = new brls::Box();
@@ -171,9 +177,9 @@ brls::View* PlayerDrawerActivity::createContentView() {
     for (size_t i = 0; i < rows_.size(); ++i) {
         auto& row = rows_[i];
         auto* cell = new MediaCell(row.icon, row.title, row.subtitle);
-        cell->setHeight(96.0f);
+        cell->setHeight(80.0f);
         cell->setHorizontalInset(0.0f);   // 与抽屉标题同一条 20dp 左边线
-        cell->setProgressBottomInset(8.0f);
+        cell->setProgressBottomInset(7.0f);
         if (row.has_thumb) cell->setThumbnail(row.thumb, 80.0f, 45.0f);
         if (!row.badge.empty()) cell->setBadge(row.badge);
         if (row.progress >= 0.0f) cell->setProgress(row.progress);

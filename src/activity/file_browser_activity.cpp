@@ -1167,7 +1167,7 @@ void FileBrowserActivity::renderSourcesContent() {
     list->setAxis(brls::Axis::COLUMN);
     list->setPaddingRight(18.0f);
     // 底部留白：最后一个卡片滚到底时完整露出，并额外留 16dp 滚动内边距。
-    list->setPaddingBottom(28.0f + 16.0f);
+    list->setPaddingBottom(96.0f);
 
     if (current_path_.empty()) {
         // 1. 本地存储挂载点
@@ -1715,7 +1715,7 @@ brls::View* FileBrowserActivity::createLibraryView() {
     library_list_->setAxis(brls::Axis::COLUMN);
     library_list_->setPaddingRight(18.0f);   // 为右侧滚动条预留通道
     // 列表末尾增加 16dp 滚动内边距（最后一项完整露出）。
-    library_list_->setPaddingBottom(28.0f + 16.0f);
+    library_list_->setPaddingBottom(96.0f);
     library_scroller_->setContentView(library_list_);
     library_root_->addView(library_scroller_);
     root->content_ = library_list_;   // 默认焦点指向内容区第一个卡片
@@ -4420,7 +4420,7 @@ brls::View* FileBrowserActivity::createRecentView() {
     *recent_slot_ = recent_list_;
     recent_list_->setAxis(brls::Axis::COLUMN);
     recent_list_->setPaddingRight(18.0f);
-    recent_list_->setPaddingBottom(28.0f + 16.0f);
+    recent_list_->setPaddingBottom(96.0f);
 
     renderRecentContent();
 

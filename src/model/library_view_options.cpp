@@ -193,8 +193,8 @@ std::string LibraryViewOptions::shortSummary() const {
         default: break;
     }
     std::string out = g + " · " + s +
-                      (descending ? i18n::tr("view_sheet.order_desc", "降序")
-                                  : i18n::tr("view_sheet.order_asc", "升序"));
+                      (descending ? i18n::tr("view_sheet.short_desc", " ↓")
+                                  : i18n::tr("view_sheet.short_asc", " ↑"));
     if (content == LibraryContent::VideoOnly) out += " · " + i18n::tr("view_sheet.content_video", "仅视频");
     else if (content == LibraryContent::AudioOnly) out += " · " + i18n::tr("view_sheet.content_audio", "仅音乐");
     if (filter == LibraryFilter::Unfinished) out += " · " + i18n::tr("view_sheet.filter_unfinished", "未看完");
@@ -213,8 +213,8 @@ std::string LibraryViewOptions::summary() const {
         default: break;
     }
     std::string out = g + " · " + s +
-                      (descending ? i18n::tr("view_sheet.order_desc", "降序")
-                                  : i18n::tr("view_sheet.order_asc", "升序"));
+                      (descending ? i18n::tr("view_sheet.short_desc", " ↓")
+                                  : i18n::tr("view_sheet.short_asc", " ↑"));
     if (content == LibraryContent::VideoOnly) out += " · " + i18n::tr("view_sheet.content_video", "仅视频");
     else if (content == LibraryContent::AudioOnly) out += " · " + i18n::tr("view_sheet.content_audio", "仅音乐");
     else out += " · " + i18n::tr("view_sheet.filter_all", "全部");

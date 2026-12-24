@@ -1543,61 +1543,13 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
 
     // 更多（低频设置：A-B / 睡眠 / 字幕样式 / 音轨 / 画面 / 锁定）
     place(ui::Icon::Sliders, TouchAction::More, 17.0f, OsdFocusItem::More,
-          i18n::tr("player.osd_tip_more", "播放设置 · 音轨"));
+          i18n::tr("player.osd_tip_more", "更多 · 音轨 / 倍速"));
     // 选集（播放列表抽屉）
     place(ui::Icon::Playlist, TouchAction::Playlist, 17.0f, OsdFocusItem::Playlist,
           i18n::tr("player.osd_tip_playlist", "播放列表"));
 
-    // 倍速胶囊：数值本身就是信息，做成胶囊比做成图标更直观
-    {
-        char spd[16];
-        const double rounded = std::round(playback_speed_ * 10.0) / 10.0;
-        if (std::abs(rounded - std::round(rounded)) < 0.05)
-            std::snprintf(spd, sizeof(spd), "%d×", (int)std::round(rounded));
-        else
-            std::snprintf(spd, sizeof(spd), "%.1f×", rounded);
-
-        const float pill_w = 78.0f;
-        const float pill_h = 34.0f;
-        const float px = right - pill_w;
-        const bool p = pressed(TouchAction::Speed);
-        const bool hov = mouse_mode && mp.x >= px - 4.0f && mp.x <= px + pill_w + 4.0f &&
-                         std::abs(mp.y - scy) <= 22.0f;
-        const bool f = (osd_focus_ == OsdFocusItem::Speed) && !mouse_mode;
-
-        NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
-                        : nvgRGBA(8, 10, 14, (int)((p ? 214 : (hov ? 190 : 156)) * a));
-        NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
-                            : nvgRGBA(150, 216, 255, (int)((p ? 200 : 90) * a));
-        float stroke_w = f ? 2.5f : ((p) ? 1.6f : 1.0f);
-
-        if (f) {
-            ui::strokeRoundRect(vg, px - 3.0f, scy - pill_h * 0.5f - 3.0f,
-                                pill_w + 6.0f, pill_h + 6.0f, (pill_h + 6.0f) * 0.5f,
-                                nvgRGBA(160, 223, 255, (int)(140 * a)), 2.5f);
-        }
-
-        ui::fillRoundRect(vg, px, scy - pill_h * 0.5f, pill_w, pill_h,
-                          pill_h * 0.5f, bg);
-        ui::strokeRoundRect(vg, px, scy - pill_h * 0.5f, pill_w, pill_h,
-                            pill_h * 0.5f, border, stroke_w);
-        ui::drawIcon(vg, ui::Icon::Speed, px + 18.0f, scy, 16.0f,
-                     nvgRGBA(111, 199, 255, (int)(240 * a)), 1.8f);
-        ui::text(vg, px + 32.0f, scy + 0.5f, 14.0f,
-                 nvgRGBA(255, 255, 255, (int)(240 * a)),
-                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, spd);
-        // **触控判定区必须满足「最小 44 逻辑像素」**（UI-DESIGN 硬性规则 1）。
-        //
-        // 胶囊视觉高 34，两侧各留 4 = 42 —— **差 2 像素不达标**（第 188 轮核对）。
-        // 视觉尺寸保持 34 不变（读起来是胶囊），判定区按 44/2 向外撑。
-        const float hit_h = std::max(pill_h + 8.0f, 44.0f);
-        const float hit_pad = (hit_h - pill_h) * 0.5f;
-        hit_rects_.push_back({px - 4.0f, scy - pill_h * 0.5f - hit_pad,
-                              pill_w + 8.0f, hit_h, TouchAction::Speed});
-        right = px - 12.0f;
-        right_tips.push_back({OsdFocusItem::Speed, px + pill_w * 0.5f, pill_w,
-                              i18n::tr("player.osd_tip_speed", "倍速")});
-    }
+    // 倍速与音轨收进「更多」抽屉：右下角只保留 3 个圆形一级入口
+    //（更多 / 播放列表 / 字幕），降低掌机误触与视觉密度。
 
     const bool subs_on = selected_sid_ > 0;
     place(subs_on ? ui::Icon::Subtitles : ui::Icon::SubtitlesOff,
@@ -2575,7 +2527,6 @@ void MPVPlayerView::navigateOsdFocus(brls::FocusDirection direction) {
         OsdFocusItem::PlayPause,
         OsdFocusItem::Next,
         OsdFocusItem::SubtitleTrack,
-        OsdFocusItem::Speed,
         OsdFocusItem::Playlist,
         OsdFocusItem::More
     };

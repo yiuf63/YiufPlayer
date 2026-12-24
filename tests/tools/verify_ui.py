@@ -4496,19 +4496,19 @@ def check_softkeyboard_focus(tmpdir, media):
 
     GEOM = {
         "base": {
-            "side": 24.0, "bottom": 16.0, "shell_h": (330.0, 350.0),
+            "side": 40.0, "bottom": 16.0, "shell_h": (330.0, 350.0),
             "key_h": (46.0, 50.0), "key_font": (19.0, 21.0),
-            "gap": (7.0, 9.0), "col_w": (88.0, 94.0),
+            "gap": (7.0, 9.0), "col_w": (86.0, 92.0),
             "editor_w": (960.0, 960.0), "editor_h": (150.0, 158.0),
-            "min_gap": 24.0,
+            "min_gap": 16.0,
             "primary": None,
         },
         "large": {
-            "side": 240.0, "bottom": 20.0, "shell_h": (350.0, 390.0),
+            "side": 300.0, "bottom": 20.0, "shell_h": (350.0, 390.0),
             "key_h": (52.0, 56.0), "key_font": (22.0, 24.0),
-            "gap": (7.0, 9.0), "col_w": (104.0, 112.0),
+            "gap": (7.0, 9.0), "col_w": (96.0, 101.0),
             "editor_w": (1080.0, 1080.0), "editor_h": (150.0, 158.0),
-            "min_gap": 24.0,
+            "min_gap": 16.0,
             "primary": None,
         },
         "compact": {
@@ -4516,7 +4516,7 @@ def check_softkeyboard_focus(tmpdir, media):
             "key_h": (42.0, 44.0), "key_font": (16.0, 17.0),
             "gap": (3.5, 5.0), "col_w": (64.0, 70.0),
             "editor_w": (866.0, 870.0), "editor_h": (108.0, 112.5),
-            "min_gap": 12.0,
+            "min_gap": 8.0,
             "primary": None,
         },
     }

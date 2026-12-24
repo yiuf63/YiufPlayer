@@ -153,9 +153,6 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     const NVGcolor kb_input_bg = oled_theme ? nvgRGB(0x0B, 0x0F, 0x13)
                                 : (dark_theme ? nvgRGB(0x0F, 0x18, 0x22)
                                               : nvgRGB(0xFF, 0xFF, 0xFF));
-    const NVGcolor kb_input_border = oled_theme ? nvgRGB(0x2A, 0x34, 0x3D)
-                                    : (dark_theme ? nvgRGB(0x30, 0x43, 0x54)
-                                                  : nvgRGB(0xBC, 0xCA, 0xD6));
     const NVGcolor kb_text = dark_theme ? nvgRGB(0xF2, 0xF5, 0xF7)
                                         : nvgRGB(0x1B, 0x26, 0x32);
     const NVGcolor kb_text_muted = oled_theme ? nvgRGB(0x93, 0xA4, 0xB6)
@@ -177,11 +174,11 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     const NVGcolor kb_func_border = oled_theme ? nvgRGB(0x30, 0x3C, 0x47)
                                     : (dark_theme ? nvgRGB(0x35, 0x49, 0x5B)
                                                   : nvgRGB(0x9F, 0xB1, 0xC1));
-    const NVGcolor kb_primary_fill = dark_theme ? nvgRGB(0x67, 0xBC, 0xEB)
+    const NVGcolor kb_primary_fill = dark_theme ? nvgRGB(0x62, 0xBC, 0xEB)
                                                 : nvgRGB(0x11, 0x7F, 0xB4);
     const NVGcolor kb_primary_pressed = dark_theme ? nvgRGB(0x3E, 0x93, 0xC4)
                                                    : nvgRGB(0x0C, 0x66, 0x94);
-    const NVGcolor kb_primary_text = dark_theme ? nvgRGB(0x09, 0x22, 0x33)
+    const NVGcolor kb_primary_text = dark_theme ? nvgRGB(0x07, 0x13, 0x1D)
                                                 : nvgRGB(0xFF, 0xFF, 0xFF);
     const NVGcolor kb_primary_disabled_fill = dark_theme ? nvgRGB(0x18, 0x21, 0x2B)
                                                          : nvgRGB(0xC6, 0xD1, 0xDB);
@@ -208,7 +205,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     set(t, "muvik/keyboard/editor_bg", kb_editor_bg);
     set(t, "muvik/keyboard/editor_border", kb_panel_border);
     set(t, "muvik/keyboard/input_bg", kb_input_bg);
-    set(t, "muvik/keyboard/input_border", kb_input_border);
+    set(t, "muvik/keyboard/input_border", dark_theme ? nvgRGB(0x6C, 0xCB, 0xFF) : nvgRGB(0x11, 0x7F, 0xB4));
     set(t, "muvik/keyboard/text", kb_text);
     set(t, "muvik/keyboard/text_muted", kb_text_muted);
     set(t, "muvik/keyboard/cursor", kb_cursor);
@@ -225,7 +222,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     set(t, "muvik/keyboard/primary_disabled_text", kb_primary_disabled_text);
     set(t, "muvik/keyboard/clear_fill", kb_panel);
     set(t, "muvik/keyboard/clear_border", kb_clear_border);
-    set(t, "muvik/keyboard/clear_text", kb_key_text);
+    set(t, "muvik/keyboard/clear_text", kb_text_muted);
     set(t, "muvik/keyboard/focus_fill", kb_focus_fill);
     set(t, "muvik/keyboard/focus_ring", kb_focus_ring);
     set(t, "muvik/keyboard/focus_text", nvgRGB(0xFF, 0xFF, 0xFF));
@@ -572,7 +569,7 @@ void applyMuvikTheme(bool force_reapply) {
         // 瘦身成紧凑胶囊：键帽 22×20、文案 13.5、组间距 8。视觉重量降下来，
         // 底栏不再像机顶盒说明书压过内容。Hint 自绘见
         // external/borealis/PATCHES.md 修改 22。
-        style.addMetric("brls/applet_frame/footer_height", 64.0f);
+        style.addMetric("brls/applet_frame/footer_height", 72.0f);
         style.addMetric("brls/hints/footer_margin_sides", 48.0f);
         style.addMetric("brls/hints/footer_padding_sides", 0.0f);
         style.addMetric("brls/hints/footer_padding_top_bottom", 0.0f);

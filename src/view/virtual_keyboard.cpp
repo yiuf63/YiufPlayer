@@ -169,8 +169,9 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
                     "（" + std::to_string(st.result_count) + "）");
                 dialog->setSubmitEnabled(true);
             } else if (st.has_input) {
-                // 无匹配：保留继续编辑能力，禁用提交，避免进入空白结果页。
-                dialog->setSubmitLabel(i18n::tr("keyboard.view_results", "查看结果"));
+                // 无匹配：保留继续编辑能力，禁用提交；按钮文案保留（0）与结果数一致。
+                dialog->setSubmitLabel(
+                    i18n::tr("keyboard.view_results", "查看结果") + "（0）");
                 dialog->setSubmitEnabled(false);
             } else {
                 dialog->setSubmitLabel(i18n::tr("keyboard.done", "完成"));

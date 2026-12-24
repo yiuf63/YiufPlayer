@@ -120,11 +120,18 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
     const bool focused = ui::showFocusRing(this);
     const bool hovered = ui::isMouseHovered(this);
     const float r = height * 0.5f;
-    const NVGcolor focus_ring = ui::hex(0x73CEFA);
+    const NVGcolor focus_ring = ui::hex(0x6CCBFF);
     const NVGcolor hover_ring = ui::hex(0x4E829D);
 
+    const bool dark = pal.bg.r < 0.5f;
     NVGcolor bg = active_ ? ui::rgba(pal.accent, 0.16f) : ui::rgba(pal.surfaceRaised, 0.9f);
     NVGcolor fg = active_ ? pal.accent : pal.textDim;
+    if (chip_mode_) {
+        // 选项 chip 统一规则：已选 = 实心蓝灰底 + 强调色字；未选 = 透明底 + 1px 描边。
+        bg = active_ ? (dark ? ui::hex(0x294A62) : ui::mix(pal.surfaceRaised, pal.accent, 0.22f))
+                     : ui::rgba(pal.surfaceRaised, 0.0f);
+        fg = active_ ? (dark ? ui::hex(0x6CCBFF) : pal.accent) : pal.text;
+    }
     if (!enabled_) {
         ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.outline, 0.45f), 1.0f);
     } else if (focused) {
@@ -133,17 +140,26 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
             bg = pal.accent;
             fg = pal.accentInk;
         } else if (active_) {
-            bg = ui::rgba(pal.accent, 0.20f);
-            fg = pal.accent;
-        } else {
+            if (!chip_mode_) {
+                bg = ui::rgba(pal.accent, 0.20f);
+                fg = pal.accent;
+            }
+        } else if (!chip_mode_) {
             bg = ui::mix(pal.surfaceRaised, pal.accent, 0.10f);
+            fg = pal.text;
+        } else {
             fg = pal.text;
         }
     } else if (hovered) {
-        bg = ui::mix(active_ ? ui::rgba(pal.accent, 0.16f)
-                             : ui::rgba(pal.surfaceRaised, 0.9f),
-                     ui::hex(0xFFFFFF), 0.05f);
-        fg = active_ ? pal.accent : pal.text;
+        if (chip_mode_) {
+            if (!active_) bg = ui::rgba(pal.surfaceRaised, 0.35f);
+            fg = active_ ? (dark ? ui::hex(0x6CCBFF) : pal.accent) : pal.text;
+        } else {
+            bg = ui::mix(active_ ? ui::rgba(pal.accent, 0.16f)
+                                 : ui::rgba(pal.surfaceRaised, 0.9f),
+                         ui::hex(0xFFFFFF), 0.05f);
+            fg = active_ ? pal.accent : pal.text;
+        }
     }
     if (!enabled_) {
         bg = ui::rgba(pal.surfaceRaised, 0.45f);
@@ -164,7 +180,7 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
     } else if (hovered) {
         // 鼠标悬停：1dp #4E829D 描边 + 5% 提亮；不抢焦点。
         ui::strokeRoundRect(vg, x, y, width, height, r, hover_ring, 1.0f);
-    } else if (!active_) {
+    } else if (!active_ || chip_mode_) {
         ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.outline, 0.8f), 1.0f);
     }
 

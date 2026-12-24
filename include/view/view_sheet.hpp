@@ -12,6 +12,7 @@
 // 焦点进菜单：打开时给第一枚胶囊，方向键走不到遮罩背后的卡片；
 // B 或点遮罩关闭，焦点交还给列表。
 
+#include <chrono>
 #include <functional>
 #include <string>
 #include <utility>
@@ -65,7 +66,9 @@ private:
     std::function<void()> on_close_;
     brls::Box* panel_ = nullptr;
     brls::Label* summary_ = nullptr;
+    brls::Label* instant_hint_ = nullptr;
     ToolButton* reset_btn_ = nullptr;
+    std::chrono::steady_clock::time_point applied_until_{};
     bool open_ = false;
 
     // 每枚胶囊配一个「当前是否该亮着」的判定。

@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -353,6 +355,26 @@ void PlayerActivity::showPlaylistDialog() {
 void PlayerActivity::showPlayerMoreDialog() {
     std::vector<PlayerDrawerRow> rows;
     const bool has_player = (player_view_ != nullptr);
+
+    // 播放速度（OSD 第一层不再放倍速胶囊，统一收到「更多」）
+    if (has_player) {
+        PlayerDrawerRow row;
+        row.icon = ui::Icon::Speed;
+        char spd[24];
+        const double v = player_view_->getPlaybackSpeed();
+        if (std::fabs(v - std::round(v)) < 0.05)
+            std::snprintf(spd, sizeof(spd), "%d×", (int)std::round(v));
+        else
+            std::snprintf(spd, sizeof(spd), "%.1f×", v);
+        row.title = i18n::tr("player.playback_speed", "播放速度");
+        row.subtitle = std::string(i18n::tr("player.current", "当前 ")) + spd +
+                       i18n::tr("player.press_a_cycle", " · 按 A 切换");
+        row.close_on_activate = false;
+        row.on_activate = [this]() {
+            if (player_view_) player_view_->cyclePlaybackSpeed();
+        };
+        rows.push_back(std::move(row));
+    }
 
     // A-B 循环（保持原来的档位说明与提示，不放进第一层 OSD）
     {

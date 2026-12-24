@@ -3,9 +3,9 @@
 // 以评审给出的 **物理像素** 目标为准（截图分辨率 1280×800 / 1920×1080 /
 // 900×600），调用方按 windowScale 换算为逻辑坐标：
 //   · 三层结构：背景页面（压暗）+ 悬浮输入编辑条 + 悬浮底部键盘外壳；
-//   · 编辑条垂直锚定在键盘外壳上方 24px（900 级 12px），不再固定贴顶；
-//   · 1280×800：编辑条 960×154、键盘外壳 1232×332、左右 24/底部 16；
-//   · 1920×1080：外壳最大宽 1440、键高 54、字号 23/19、外壳 366；
+//   · 编辑条垂直锚定在键盘外壳上方 16px（900 级 8px），不再固定贴顶；
+//   · 1280×800：编辑条 960×154、键盘外壳 1200×332（编辑条+两侧 120）、左右 40/底部 16；
+//   · 1920×1080：外壳最大宽 1320（编辑条 1080+两侧 120）、键高 54、字号 23/19、外壳 366；
 //   · 900×600：外壳左右 12、键高 44、字号 16/14、行距 4、编辑条 110 高；
 //   · 末行 1.5｜6｜1.5｜3 列四键铺满 12 列，主按钮与网格右缘对齐。
 // 12 列主网格：col = (innerW - 11*gap) / 12；跨 u 列键宽 = u*col + (u-1)*gap。
@@ -171,7 +171,7 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
                          + m.editor_pad_bottom;
 
-            m.shell_w = std::min(m.phys_w - 48.0f, 1440.0f);
+            m.shell_w = std::min(m.phys_w - 48.0f, m.editor_w + 240.0f);
             m.shell_bottom = 20.0f;
             m.pad_x = 24.0f;
             m.pad_top = 20.0f;
@@ -211,7 +211,7 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
                          + m.editor_pad_bottom;
 
-            m.shell_w = std::min(m.phys_w - 48.0f, 1440.0f);
+            m.shell_w = std::min(m.phys_w - 48.0f, m.editor_w + 240.0f);
             m.shell_bottom = 16.0f;
             m.pad_x = 24.0f;
             m.pad_top = 20.0f;
@@ -233,9 +233,9 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
     m.shell_h = m.pad_top + m.keyboard_h + m.hints_gap + m.hints_h + m.pad_bottom;
     m.shell_y = m.phys_h - m.shell_bottom - m.shell_h;
 
-    // 编辑条垂直锚定在键盘外壳上方 24px（900 级 12px），
+    // 编辑条垂直锚定在键盘外壳上方 16px（900 级 8px），
     // 不再固定在屏幕顶部，避免视线跨越半屏。
-    const float editor_gap = (m.density == Density::Compact) ? 12.0f : 24.0f;
+    const float editor_gap = (m.density == Density::Compact) ? 8.0f : 16.0f;
     m.editor_y = std::max(8.0f, m.shell_y - m.editor_h - editor_gap);
 
     m.slide_ms = reducedMotion ? 0.0f : kShellSlideMs;

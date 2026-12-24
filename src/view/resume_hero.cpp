@@ -183,9 +183,16 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             nvgFillPaint(vg, g);
             nvgFill(vg);
         };
-        seg(0.00f, 0.30f, 0.88f, 0.68f, r, 0.0f, 0.0f, r);
-        seg(0.30f, 0.65f, 0.68f, 0.24f, 0.0f, 0.0f, 0.0f, 0.0f);
-        seg(0.65f, 1.00f, 0.24f, 0.12f, 0.0f, r, r, 0.0f);
+        // 左侧固定宽 620dp（不足则铺满）从 92% 黑平滑过渡到透明，
+        // 保证亮/暗剧照下标题区对比度一致。
+        const float gf = std::min(1.0f, 620.0f / std::max(1.0f, width));
+        if (gf < 0.999f) {
+            seg(0.00f, gf * 0.55f, 0.92f, 0.62f, r, 0.0f, 0.0f, r);
+            seg(gf * 0.55f, gf, 0.62f, 0.02f, 0.0f, 0.0f, 0.0f, 0.0f);
+        } else {
+            seg(0.00f, 0.55f, 0.92f, 0.62f, r, 0.0f, 0.0f, r);
+            seg(0.55f, 1.00f, 0.62f, 0.02f, 0.0f, r, r, 0.0f);
+        }
 
         // 纵向轻压暗：底边压到接近黑，让进度条/按钮在亮画面底部也有对比。
         {
@@ -210,9 +217,9 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
         const float bottomPad = 14.0f;
         const float btnH = 34.0f;
         const float btnY = y + height - bottomPad - btnH;
-        const float barY = y + height - bottomPad - btnH - 2.0f - 10.0f - 5.0f;
+        const float barY = y + height - bottomPad - btnH - 2.0f - 10.0f - 4.0f;
         const float metaY = barY - 8.0f - 10.0f;
-        const float titleBase = metaY - 20.0f;
+        const float titleBase = metaY - 22.0f;
 
         // eyebrow 只保留季集号；剩余时间合并进下方元信息行，避免独占一行。
         std::string eyebrow;
@@ -226,7 +233,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         // 片名：设计稿里是超大号（display 的 1.4 倍）
         const std::string title = spec_.title.empty() ? spec_.item.name : spec_.title;
-        const float title_size = ui::font::display() * 1.35f;
+        const float title_size = 28.0f * ui::font::scale();
         const float titleMaxW = width * 0.55f;
 
         // 有剧照时文字压在深色渐变上，固定使用浅色；
@@ -266,7 +273,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             if (!meta.empty()) {
                 ui::textClipped(vg, left, metaY,
                                 ui::font::detail(),
-                                ui::rgba(ui::hex(0xE6ECF2), 0.92f),
+                                ui::hex(0xD0D9E2),
                                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta,
                                 width * 0.55f);
             }
@@ -274,16 +281,16 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         // 进度条 + 百分比：设计稿是「细条 + 右端百分比」，在片名下方
         const float barW = width * 0.30f;
-        ui::fillRoundRect(vg, left, barY, barW, 5.0f, 2.5f,
-                          ui::rgba(ui::hex(0xFFFFFF), 0.22f));
+        ui::fillRoundRect(vg, left, barY, barW, 4.0f, 2.0f, ui::hex(0x53606A));
         if (ratio > 0.0f) {
-            ui::fillRoundRect(vg, left, barY, barW * ratio, 5.0f, 2.5f, pal.accent);
+            ui::fillRoundRect(vg, left, barY, barW * ratio, 4.0f, 2.0f,
+                              ui::hex(0x62C7F2));
         }
         {
             char pct[8];
             std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(ratio * 100.0f));
-            ui::text(vg, left + barW + 12.0f, barY + 2.5f, ui::font::detail(),
-                     ui::rgba(ui::hex(0xF2F5F7), 0.95f),
+            ui::text(vg, left + barW + 12.0f, barY + 2.0f, ui::font::detail(),
+                     ui::hex(0xDCE7EF),
                      NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pct);
         }
 
@@ -312,7 +319,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
             const std::string secondary = i18n::tr("resume.info", "查看详情");
             const float sw = ui::textWidth(vg, ui::font::body(), secondary) + 40.0f;
-            const float sx = left + pw + 12.0f;
+            const float sx = left + pw + 10.0f;
             ui::fillRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
                               ui::rgba(ui::hex(0x0B0E13), 0.48f));
             ui::strokeRoundRect(vg, sx, btnY, sw, btnH, btnH * 0.5f,
@@ -321,8 +328,8 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
                      ui::hex(0xFFFFFF), NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, secondary);
         }
         if (hovered && fa < 0.5f) {
-            ui::fillRoundRect(vg, x, y, width, height, r, ui::hex(0xFFFFFF, 0.05f));
-            ui::strokeRoundRect(vg, x, y, width, height, r, ui::hex(0x4E829D), 1.0f);
+            // 悬停只提升亮度，不增加描边厚度/边框。
+            ui::fillRoundRect(vg, x, y, width, height, r, ui::hex(0xFFFFFF, 0.06f));
         }
         // 焦点不画在整卡上 —— 见下面主按钮的处理。
     } else {

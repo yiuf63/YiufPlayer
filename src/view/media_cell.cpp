@@ -75,7 +75,7 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
 
     const ui::Palette& p = pal;
     const float row_r = ui::radius::md;
-    const NVGcolor focus_ring = ui::hex(0x73CEFA);
+    const NVGcolor focus_ring = ui::hex(0x6CCBFF);
     const NVGcolor hover_ring = ui::hex(0x4E829D);
 
     const NVGcolor idle_fill = playing_ ? ui::rgba(p.accent, 0.11f)
@@ -83,13 +83,14 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
                              : ui::mix(p.surface, p.bg, 0.22f);
     const NVGcolor focus_fill = playing_ ? ui::rgba(p.accent, 0.17f)
                               : selected_ ? ui::mix(p.surfaceRaised, p.accent, 0.16f)
-                              : ui::mix(p.surfaceRaised, p.accent, 0.045f);
+                              : (p.bg.r < 0.5f ? ui::hex(0x203446)
+                                               : ui::mix(p.surfaceRaised, p.accent, 0.12f));
     NVGcolor fill = ui::mix(idle_fill, focus_fill, fa);
     if (hovered && !focused) fill = ui::mix(fill, ui::hex(0xFFFFFF), 0.05f);
     ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, row_r, fill);
 
     ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
-                        ui::rgba(p.outline, 0.55f * (1.0f - fa)), 1.0f);
+                        ui::rgba(p.outline, (quiet_focus_ ? 0.9f : 0.55f) * (1.0f - fa)), 1.0f);
     // 选中/播放状态不叠加静态描边：选中靠填充+左侧 3dp 竖线，
     // 播放靠浅蓝填充+右侧播放图标；焦点/悬停才画描边。
     if (selected_) {
@@ -180,8 +181,9 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     const float badge_w = badge_text_w + (badge_check_ ? 18.0f : 0.0f);
     if (!badge_.empty()) {
         const NVGcolor bc = badge_accent_ || badge_check_
-                                ? ui::rgba(p.accent, 0.96f)
-                                : ui::mix(pal.textDim, pal.text, fa * 0.30f);
+                                ? (p.bg.r < 0.5f ? ui::hex(0x62C7F2) : p.accent)
+                                : (p.bg.r < 0.5f ? ui::hex(0xA9B8C7)
+                                                 : ui::mix(pal.textDim, pal.text, 0.4f));
         if (badge_check_) {
             ui::drawIcon(vg, ui::Icon::Check, badge_right - badge_w + 7.0f,
                          y + height * 0.5f, 12.0f, bc, 2.2f);

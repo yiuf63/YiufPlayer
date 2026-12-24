@@ -35,6 +35,7 @@ MediaCell* makeRow(ui::Icon icon, std::string title, std::string subtitle,
                    std::function<void()> on_click = nullptr, bool chevron = false) {
     auto* cell = new MediaCell(icon, std::move(title), std::move(subtitle));
     cell->setHorizontalInset(0.0f);
+    cell->setHeight(66.0f);   // 让 7 行 + 分组标题在 1080p 首屏完整露出，不压 footer
     if (chevron) cell->setChevron(true);
     if (on_click) {
         cell->registerClickAction([cb = std::move(on_click)](brls::View*) {
@@ -51,7 +52,7 @@ brls::View* PluginManagerActivity::createContentView() {
     list_ = new brls::Box();
     list_->setAxis(brls::Axis::COLUMN);
     list_->setPaddingRight(18.0f);
-    list_->setPaddingBottom(28.0f + 16.0f);
+    list_->setPaddingBottom(96.0f);
 
     scroller_ = new brls::ScrollingFrame();
     scroller_->setGrow(1.0f);

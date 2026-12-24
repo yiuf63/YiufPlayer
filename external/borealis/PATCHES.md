@@ -901,3 +901,14 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 - 提交禁用时同步 `setActionAvailable(BUTTON_START, false)`，底栏对应提示随禁用态弱化；
 - `NotificationManager::drainAll()` + `Notification::getText()`：打开键盘时把已经显示的
   无关 Toast 取走并转入 `Application` 的输入期队列（与后续通知去重），关闭 300ms 后统一显示。
+
+## 36. 软键盘宽度/间距对齐与输入框焦点描边
+
+**文件**：`library/include/borealis/views/keyboard_layout.hpp`、
+`library/lib/views/edit_text_dialog.cpp`
+
+**修改**：
+- 键盘外壳宽度上限改为 `editor_w + 240`（1280 宽 1200 左右 40、1920 宽 1320 左右 300，
+  900 仍为屏宽-24），编辑条距外壳 16（900 为 8），输入框与键盘层级更紧；
+- 输入框改为 2px 主题强调色焦点描边（#6CCBFF / light #117FB4）；
+- 字符键焦点内描边 3px，主按钮焦点保留 2px 白内环；主按钮文字色 #07131D。

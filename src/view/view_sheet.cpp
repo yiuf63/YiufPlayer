@@ -113,6 +113,11 @@ ViewSheet::ViewSheet(std::function<void()> on_change, std::function<void()> on_c
 
 void ViewSheet::draw(NVGcontext* vg, float x, float y, float width, float height,
                      brls::Style style, brls::FrameContext* ctx) {
+    if (instant_hint_ && applied_until_ != std::chrono::steady_clock::time_point{} &&
+        std::chrono::steady_clock::now() >= applied_until_) {
+        applied_until_ = {};
+        instant_hint_->setText(i18n::tr("view_sheet.instant", "即时生效"));
+    }
     if (width > 0.5f && height > 0.5f) {
         // 深色：55% 黑压暗；浅色：暖白「蒙纱」。原型用的是「压暗 + 虚化」，
         // nanoVG 没有 backdrop blur，压暗是能保留的那一半 —— 有它，
@@ -186,6 +191,10 @@ void ViewSheet::hide() {
 void ViewSheet::notifyChanged() {
     LibraryViewOptions::get().save();
     if (on_change_) on_change_();
+    if (instant_hint_) {
+        applied_until_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(800);
+        instant_hint_->setText(i18n::tr("view_sheet.applied", "已应用"));
+    }
 }
 
 void ViewSheet::syncChips() {
@@ -357,6 +366,7 @@ void ViewSheet::rebuild() {
                                ui::font::caption(), pal.textMute);
         hint->setHorizontalAlign(brls::HorizontalAlign::RIGHT);
         hint->setWidthPercentage(50.0f);
+        instant_hint_ = hint;
         foot->addView(hint);
         panel_->addView(foot);
     }
