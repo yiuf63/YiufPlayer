@@ -1235,12 +1235,13 @@ def check_now_playing(tmpdir, media):
         if f_cl:
             al = load_ppm(f_cl[0]).astype(float)
             hl, wl = al.shape[:2]
-            # 「最近添加」第一行的 16:9 缩略图。旧版侧栏占 176px，缩略图
-            # 落在 x≈242..402；隐藏侧栏（唯一导航改为顶部标签栏）后内容区
-            # 从 48px 起排，缩略图移到 x≈75..190、y≈470..540（1280x800）。
+            # 「最近添加」第一行的 16:9 缩略图。
+            # 旧坐标（y 58.5%~68%）来自「有空 Hero + 旧侧栏」布局；当前
+            # v4 首页在继续观看为空时隐藏 Hero，最近添加整体上移到
+            # y≈45.8%~53.8%、缩略图 x≈4.7%~12.5%（1280×800 实测）。
             # 仍检查同一语义：该区域应是高饱和的内嵌封面而不是深色占位。
-            thumb = al[int(hl * 0.585):int(hl * 0.68),
-                       int(wl * 0.065):int(wl * 0.145)]
+            thumb = al[int(hl * 0.455):int(hl * 0.540),
+                       int(wl * 0.045):int(wl * 0.130)]
             thumb_sat = thumb.max(axis=2) - thumb.min(axis=2)
             thumb_vivid = float((thumb_sat > 80).mean() * 100)
             record("正在播放", "媒体库音频条目缩略图显示封面",
@@ -3964,8 +3965,11 @@ def check_lang_switch(tmpdir, media):
     cfg_sw = Path(tmpdir) / "cfg_lang_switch"
     for d in (cfg_zh, cfg_en, cfg_sw):
         d.mkdir(parents=True, exist_ok=True)
+    # 设置页默认打开「播放」分类，界面字号行在「外观」分类（分类 3）里；
+    # 不指定分类的话被测区域是一块空面板，中英差异为 0 会误报。
     common = {"MUVIK_WINDOW": "1280x800",
               "MUVIK_START_TAB": "3",
+              "MUVIK_SETTINGS_CATEGORY": "3",
               "MUVIK_FRAMEGRAB_AT_MS": "3500"}
     rc_z, log_z, f_z = grab(tmpdir, "lang_zh",
                             {**common, "XDG_CONFIG_HOME": str(cfg_zh)},
@@ -3991,8 +3995,11 @@ def check_lang_switch(tmpdir, media):
                    d_se < 3.0,
                    f"与原生英文差 {d_se:.2f}"
                    + ("（顶部标签栏/设置页残留旧语言）" if d_se >= 3.0 else ""))
+            # 当前「外观」分类只有 3 行，整图差异约 2.8（大于「与英文差
+            # 0.26」一个数量级）；若切换失败 d_sz 与 d_se 同为 ~0.26。
+            # 阈值取 2.0 而不是老「播放」分类下的 3.0。
             record("语言切换", "切换后与中文明显不同（文案真的换了）",
-                   d_sz > 3.0, f"与中文差 {d_sz:.2f}")
+                   d_sz > 2.0, f"与中文差 {d_sz:.2f}")
             # **顶栏区域必须逐像素一致**（不只是整图接近）。
             #
             # 整图平均差会被「通知气泡/时钟」稀释：去掉顶部标签栏同步时
@@ -4013,8 +4020,9 @@ def check_lang_switch(tmpdir, media):
             # `FontScale::options()` 曾把 `i18n::tr()` 的结果缓存在
             # `static const` 里 —— 切到英文后该行仍是「Interface text
             # size: 标准」（中英混排）。整图和顶栏判据都抓不到这 1 行，
-            # 单独量这一带（y 62%~74%）：修复后 0.00、静态缓存时 0.80。
-            y0b, y1b = int(hh * 0.62), int(hh * 0.74)
+            # 单独量这一带（外观分类下字号行位于 y 30%~42%）：
+            # 修复后 0.00、静态缓存时会明显大于 0.3。
+            y0b, y1b = int(hh * 0.30), int(hh * 0.42)
             d_row = float(np.abs(a_s[y0b:y1b] - a_e[y0b:y1b]).mean())
             d_row_zh = float(np.abs(a_s[y0b:y1b] - a_z[y0b:y1b]).mean())
             record("语言切换", "设置页字号行已换语言（不再中英混排）",
@@ -4437,14 +4445,13 @@ def check_functional(tmpdir, media):
 def check_softkeyboard_focus(tmpdir, media):
     """屏幕软键盘：三层浮层（遮罩 / 悬浮编辑条 / 悬浮键盘外壳）布局与焦点。
 
-    按评审规格（1280×800 基准，1920/900 各自断点）验证：
-      · 键盘外壳左右/底部有安全边距、不贴屏；高度 330–350（1920 约 366、
-        900 292），12 列主网格、普通键高 48/54/44、字号 18/20/15；
-      · 编辑条宽 960（1920 max 1080、900 宽 868≤112 高）、高 112–136、
-        与键盘不相交且留白（900 至少 160px 结果区）；WebDAV 无状态行收缩；
-      · 提示栏在键盘外壳内部（距底 8px，不再独立黑带）；
-      · 焦点为统一蓝色 #3C8EBB + 2px #8BD8FF，不是纯白反色，文字对比度达标；
-      · 原 15 项焦点/悬停/大小写/符号检查保留，新增 OLED 与尺寸/动效断言。
+    按 GPT 终审 P0-1 规格验证：
+      · 弹窗与键盘宽度 min(1080, 100vw-48)、左缘对齐、间距固定 16；
+        900 宽左右边距 24（≥16）；
+      · 键高桌面端 54 / 掌机端 42，字号 20/16，键距 8/6；
+      · 默认焦点在输入框（2px #62C7F2 外描边 + 轻发光），键盘不默认高亮字母；
+      · 进入键盘后焦点#2998C7 + 2px #62C7F2，对比度达标，不是纯白反色；
+      · 动效 120ms ease-out；无结果按钮保留「查看结果（0）」并禁用。
     """
     section("软键盘焦点")
     import numpy as np
@@ -4504,27 +4511,27 @@ def check_softkeyboard_focus(tmpdir, media):
 
     GEOM = {
         "base": {
-            "side": 40.0, "bottom": 16.0, "shell_h": (330.0, 350.0),
-            "key_h": (46.0, 50.0), "key_font": (19.0, 21.0),
-            "gap": (7.0, 9.0), "col_w": (86.0, 92.0),
-            "editor_w": (960.0, 960.0), "editor_h": (144.0, 152.0),
+            "side": 100.0, "bottom": 16.0, "shell_h": (295.0, 310.0),
+            "key_h": (41.0, 43.0), "key_font": (15.5, 16.5),
+            "gap": (5.5, 6.5), "col_w": (79.0, 82.0),
+            "editor_w": (1079.0, 1081.0), "editor_h": (147.0, 149.0),
             "min_gap": 16.0,
             "primary": None,
         },
         "large": {
-            "side": 300.0, "bottom": 20.0, "shell_h": (350.0, 390.0),
-            "key_h": (52.0, 56.0), "key_font": (22.0, 24.0),
-            "gap": (7.0, 9.0), "col_w": (96.0, 101.0),
-            "editor_w": (1080.0, 1080.0), "editor_h": (144.0, 152.0),
+            "side": 420.0, "bottom": 20.0, "shell_h": (360.0, 380.0),
+            "key_h": (53.0, 55.0), "key_font": (19.5, 20.5),
+            "gap": (7.5, 8.5), "col_w": (77.0, 80.0),
+            "editor_w": (1079.0, 1081.0), "editor_h": (147.0, 149.0),
             "min_gap": 16.0,
             "primary": None,
         },
         "compact": {
-            "side": 12.0, "bottom": 12.0, "shell_h": (270.0, 310.0),
-            "key_h": (42.0, 44.0), "key_font": (16.0, 17.0),
-            "gap": (3.5, 5.0), "col_w": (64.0, 70.0),
-            "editor_w": (866.0, 870.0), "editor_h": (108.0, 112.5),
-            "min_gap": 8.0,
+            "side": 24.0, "bottom": 12.0, "shell_h": (285.0, 305.0),
+            "key_h": (41.0, 43.0), "key_font": (15.5, 16.5),
+            "gap": (5.5, 6.5), "col_w": (62.0, 65.0),
+            "editor_w": (851.0, 853.0), "editor_h": (107.0, 109.0),
+            "min_gap": 16.0,
             "primary": None,
         },
     }
@@ -4550,6 +4557,10 @@ def check_softkeyboard_focus(tmpdir, media):
         record("软键盘焦点", f"{label}：键盘不贴边且窗口尺寸正确",
                rw_ok and margin_ok,
                f"屏幕 {phys_w:.0f}×{phys_h:.0f}，左右 {side_l:.0f}/{side_r:.0f}，底 {bottom:.0f}")
+        align_ok = abs(p[0] - e[0]) <= 1.0 and abs(p[2] - e[2]) <= 1.0
+        record("软键盘焦点", f"{label}：键盘与弹窗左缘对齐、宽度一致",
+               align_ok,
+               f"弹窗 x={e[0]:.0f} w={e[2]:.0f} / 键盘 x={p[0]:.0f} w={p[2]:.0f}")
         sh_ok = G["shell_h"][0] <= p[3] <= G["shell_h"][1]
         record("软键盘焦点", f"{label}：键盘外壳高度合理",
                sh_ok, f"外壳 {p[2]:.0f}×{p[3]:.0f}（目标 {G['shell_h'][0]:.0f}–{G['shell_h'][1]:.0f}）")
@@ -4593,18 +4604,51 @@ def check_softkeyboard_focus(tmpdir, media):
                    L["status"] == expect_status,
                    f"日志状态={L['status']}，期望={expect_status}")
         if kind in ("base", "large"):
-            record("软键盘焦点", f"{label}：动效统一 160ms ease-out",
-                   L["anim_ms"] == 160 and L["shell_anim_ms"] == 160,
+            record("软键盘焦点", f"{label}：动效统一 120ms ease-out",
+                   L["anim_ms"] == 120 and L["shell_anim_ms"] == 120,
                    f"编辑条 {L['anim_ms']}ms / 外壳 {L['shell_anim_ms']}ms")
 
-    # ── 焦点键对比度 / 非纯白 / 悬停（1280×720，保留原 15 项语义）──
+    # ── P0-1 默认焦点：输入框（不默认高亮键帽）──
+    cfg_def = Path(tmpdir) / "cfg_kb_default_focus"
+    cfg_def.mkdir(parents=True, exist_ok=True)
+    rc_def, log_def, files_def = grab(tmpdir, "kb_default_focus", {
+        "XDG_CONFIG_HOME": str(cfg_def),
+        "MUVIK_OPEN_KEYBOARD": "1",
+        "MUVIK_KEYBOARD_DEBUG": "1",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB_AT_MS": "2500",
+    })
+    def_layout = parse_layout(log_def)
+    def_focus_hits = _re.findall(
+        r"软键盘焦点键:\s*(\S+)\s+x=(\d+)\s+y=(\d+)\s+w=(\d+)\s+h=(\d+)", log_def)
+    record("软键盘焦点", "P0-1 默认焦点在输入框（日志）",
+           "初始焦点=输入框" in log_def and def_layout is not None,
+           "见「[keyboard] 初始焦点=输入框」" if "初始焦点=输入框" in log_def else "日志缺失")
+    record("软键盘焦点", "P0-1 键盘不默认高亮任何键帽",
+           len(def_focus_hits) == 0,
+           f"默认焦点键数量={len(def_focus_hits)}" +
+           (f"（{def_focus_hits[0][0]}）" if def_focus_hits else ""))
+    if files_def and def_layout:
+        img_def = load_ppm_local(str(files_def[0]))
+        bx, by, bw, bh = [v * def_layout["scale"] for v in def_layout["box"]]
+        bx, by, bw, bh = int(bx), int(by), int(bw), int(bh)
+        y0, y1 = max(0, by - 3), min(img_def.shape[0], by + 5)
+        x0, x1 = max(0, bx + 8), min(img_def.shape[1], bx + bw - 8)
+        band = img_def[y0:y1, x0:x1].astype(float)
+        ring_px = ((band[:, :, 2] > 180) & (band[:, :, 1] > 140) &
+                   (band[:, :, 0] < 165)).sum()
+        record("软键盘焦点", "P0-1 输入框 2px #62C7F2 外描边可见",
+               ring_px > max(40, (x1 - x0) // 4),
+               f"输入框上边框 #{'62C7F2'} 像素={int(ring_px)}（带宽 {x1 - x0}）")
+
+    # ── 焦点键对比度 / 非纯白 / 悬停（1280×720；通过钩子进入键盘焦点）──
     cases = [
-        ("dark_pad", "dark", 0, "g", None),
-        ("light_pad", "light", 0, "g", None),
-        ("oled_pad", "oled", 0, "g", None),
-        ("dark_caps", "dark", 1, "G", None),
-        ("light_symbols", "light", 2, "5", None),
-        ("dark_hover", "dark", 0, "g", "auto"),
+        ("dark_pad", "dark", 0, "1", None),
+        ("light_pad", "light", 0, "1", None),
+        ("oled_pad", "oled", 0, "1", None),
+        ("dark_caps", "dark", 1, "1", None),
+        ("light_symbols", "light", 2, "!", None),
+        ("dark_hover", "dark", 0, "1", "auto"),
     ]
     g_rect = None
     g_gap = 8.0
@@ -4617,6 +4661,7 @@ def check_softkeyboard_focus(tmpdir, media):
             "MUVIK_OPEN_KEYBOARD": "1",
             "MUVIK_KEYBOARD_DEBUG": "1",
             "MUVIK_KEYBOARD_MODE": str(mode),
+            "MUVIK_KEYBOARD_FOCUS": "keyboard",
             "MUVIK_THEME": theme,
             "MUVIK_WINDOW": "1280x720",
             "MUVIK_FRAMEGRAB_AT_MS": "2500",
@@ -4647,10 +4692,10 @@ def check_softkeyboard_focus(tmpdir, media):
                lab == expect, f"实际焦点键 {lab}")
         if hover == "auto":
             hlab = hover_hits[-1][0] if hover_hits else ""
-            record("软键盘焦点", "dark_hover：悬停键字符正确（h）",
-                   hlab == "h", f"实际悬停键 {hlab}")
+            record("软键盘焦点", "dark_hover：悬停键字符正确（2）",
+                   hlab == "2", f"实际悬停键 {hlab}")
             record("软键盘焦点", "dark_hover：鼠标悬停不抢占键盘焦点",
-                   lab == "g", f"焦点键={lab}")
+                   lab == "1", f"焦点键={lab}")
         if not files:
             record("软键盘焦点", f"{name}：抓帧", False, f"rc={rc}")
             continue
@@ -4679,12 +4724,12 @@ def check_softkeyboard_focus(tmpdir, media):
             text_frac = float((lum < bg - 0.12).mean())
         lo, hi = float(lum.min()), float(lum.max())
         ratio = (max(lo, hi) + 0.05) / (min(lo, hi) + 0.05)
-        # 统一蓝色焦点 #3C8EBB（#117FB4 浅色主按钮）vs 白字：大号文字对比度 ≥3.2；
+        # 统一蓝色焦点 #2998C7（#117FB4 浅色主按钮）vs 白字：大号文字对比度 ≥3.0；
         # 同时断言背景不是纯白反色（不是深色主题下的白色焦点键）。
         med = np.median(crop_u8.reshape(-1, 3), axis=0)
         not_white = not (med[0] > 190 and med[1] > 190 and med[2] > 190)
         bluish = med[2] > med[0] + 15
-        # 20px+ 大字按 WCAG 大文本下限 3.0（#2D9BCB 白字 3.15）。
+        # 16px+ 掌机键帽按 WCAG 大文本下限 3.0（#2998C7 白字约 3.3）。
         ok = ratio >= 3.0 and text_frac >= 0.004 and not_white and bluish
         record("软键盘焦点", f"{name}：焦点键文字对比度达标",
                ok, f"对比度 {ratio:.2f}，字符像素占比 {text_frac * 100:.1f}%，"
@@ -6577,6 +6622,21 @@ def check_pc_input(tmpdir, media):
            "日志确认防抖后切换"
            if "[hint] 底栏提示设备切换为 MOUSE" in log_m
            else "日志里没有 [hint] 切换行")
+    record("PC 键鼠", "顶部导航提示与底栏同一帧切到 Q/E（不混用 L1/R1）",
+           "[hints] 顶部导航提示设备=MOUSE" in log_m
+           and "[hints] 顶部导航提示设备=GAMEPAD" not in log_m.split(
+               "[hint] 底栏提示设备切换为 MOUSE")[-1],
+           "见 [hints] 顶部导航提示设备=MOUSE"
+           if "[hints] 顶部导航提示设备=MOUSE" in log_m
+           else "日志里没有 [hints] 切换行")
+    # 启动/手柄模式下顶部提示只能是 L1/R1，不能同时出现 Q/E。
+    record("PC 键鼠", "手柄/默认模式下顶部提示为 L1/R1",
+           "[hints] 顶部导航提示设备=GAMEPAD" in log_h
+           and "[hints] 顶部导航提示设备=KEYBOARD" not in log_h
+           and "[hints] 顶部导航提示设备=MOUSE" not in log_h,
+           "见 [hints] 顶部导航提示设备=GAMEPAD"
+           if "[hints] 顶部导航提示设备=GAMEPAD" in log_h
+           else "日志里没有手柄顶部提示")
 
     # 500ms 防抖：鼠标注入后 250ms 抓帧，提示仍应保持手柄（未到切换时刻）。
     cfg_early = make_cfg("pc_hover_early_cfg")
@@ -6590,9 +6650,12 @@ def check_pc_input(tmpdir, media):
          "MUVIK_FRAMEGRAB_AT_MS": "950"})
     record("PC 键鼠", "鼠标移动后 500ms 防抖期内不立即切换提示",
            "自检：注入鼠标位置 (400,456)" in log_e
-           and "[hint] 底栏提示设备切换为" not in log_e,
-           "950ms 抓帧时未切换"
-           if "[hint] 底栏提示设备切换为" not in log_e
+           and "[hint] 底栏提示设备切换为" not in log_e
+           and "[hints] 顶部导航提示设备=MOUSE" not in log_e
+           and "[hints] 顶部导航提示设备=KEYBOARD" not in log_e,
+           "950ms 抓帧时顶部与底栏均未切换"
+           if ("[hint] 底栏提示设备切换为" not in log_e
+               and "[hints] 顶部导航提示设备=MOUSE" not in log_e)
            else "未到 500ms 就切换了")
 
 

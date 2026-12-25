@@ -3,10 +3,10 @@
 // 以评审给出的 **物理像素** 目标为准（截图分辨率 1280×800 / 1920×1080 /
 // 900×600），调用方按 windowScale 换算为逻辑坐标：
 //   · 三层结构：背景页面（压暗）+ 悬浮输入编辑条 + 悬浮底部键盘外壳；
-//   · 编辑条垂直锚定在键盘外壳上方 16px（900 级 8px），不再固定贴顶；
-//   · 1280×800：编辑条 960×154、键盘外壳 1200×332（编辑条+两侧 120）、左右 40/底部 16；
-//   · 1920×1080：外壳最大宽 1320（编辑条 1080+两侧 120）、键高 54、字号 23/19、外壳 366；
-//   · 900×600：外壳左右 12、键高 44、字号 16/14、行距 4、编辑条 110 高；
+//   · 编辑条与键盘左边缘对齐、宽度同为 min(1080px, 100vw - 48px)，
+//     二者垂直间距固定 16px；900px 宽度下左右边距 24px（≥16px）；
+//   · 桌面端（物理宽 ≥1600）键高 54 / 字号 20 / 键距 8；
+//     掌机与小窗端键高 42 / 字号 16 / 键距 6；
 //   · 末行 1.5｜6｜1.5｜3 列四键铺满 12 列，主按钮与网格右缘对齐。
 // 12 列主网格：col = (innerW - 11*gap) / 12；跨 u 列键宽 = u*col + (u-1)*gap。
 #pragma once
@@ -20,8 +20,8 @@ inline constexpr float kBaseKeyFont = 18.0f;
 inline constexpr float kBaseFuncFont = 16.0f;
 inline constexpr float kPrimaryWidth = 224.0f; // 主动作固定宽（220–240）
 inline constexpr float kShellSlidePx = 16.0f;  // 键盘上滑 16px
-inline constexpr float kShellSlideMs = 160.0f;
-inline constexpr float kEditorSlideMs = 160.0f;
+inline constexpr float kShellSlideMs = 120.0f;
+inline constexpr float kEditorSlideMs = 120.0f;
 inline constexpr float kEditorSlidePx = 8.0f;
 
 enum class Density {
@@ -106,8 +106,8 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
     switch (m.density)
     {
         case Density::Compact:
-            m.editor_w = std::max(320.0f, m.phys_w - 32.0f);
-            m.editor_x = 16.0f;
+            m.editor_w = std::min(1080.0f, std::max(320.0f, m.phys_w - 48.0f));
+            m.editor_x = (m.phys_w - m.editor_w) * 0.5f;
             m.editor_y = 16.0f;
             m.editor_pad_x = 12.0f;
             m.editor_pad_top = 6.0f;
@@ -129,18 +129,18 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
                          + m.editor_pad_bottom;
 
-            m.shell_w = m.phys_w - 24.0f;
+            m.shell_w = m.editor_w;
             m.shell_bottom = 12.0f;
             m.pad_x = 12.0f;
             m.pad_top = 12.0f;
             m.pad_bottom = 8.0f;
-            m.key_h = 44.0f;
-            m.key_gap = 4.0f;
-            m.row_gap = 4.0f;
+            m.key_h = 42.0f;
+            m.key_gap = 6.0f;
+            m.row_gap = 6.0f;
             m.key_radius = 8.0f;
             m.key_font = 16.0f;
             m.func_font = 14.0f;
-            m.primary_font = 15.0f;
+            m.primary_font = 16.0f;
             m.hints_gap = 12.0f;
             m.hints_h = 28.0f;
             m.hint_font = 12.0f;
@@ -149,7 +149,7 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             break;
 
         case Density::Large:
-            m.editor_w = std::min(1080.0f, m.phys_w - 32.0f);
+            m.editor_w = std::min(1080.0f, std::max(320.0f, m.phys_w - 48.0f));
             m.editor_x = (m.phys_w - m.editor_w) * 0.5f;
             m.editor_y = 32.0f;
             m.editor_pad_x = 16.0f;
@@ -171,25 +171,25 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
                          + m.editor_pad_bottom;
 
-            m.shell_w = std::min(m.phys_w - 48.0f, m.editor_w + 240.0f);
+            m.shell_w = m.editor_w;
             m.shell_bottom = 20.0f;
             m.pad_x = 24.0f;
             m.pad_top = 20.0f;
             m.pad_bottom = 8.0f;
-            m.key_h = 54.0f; // 52–56
+            m.key_h = 54.0f;
             m.key_gap = 8.0f;
-            m.row_gap = 7.0f;
+            m.row_gap = 8.0f;
             m.key_radius = 9.0f;
-            m.key_font = 23.0f;
-            m.func_font = 19.0f;
-            m.primary_font = 21.0f;
+            m.key_font = 20.0f;
+            m.func_font = 16.0f;
+            m.primary_font = 20.0f;
             m.hints_gap = 12.0f;
             m.hints_h = 28.0f;
             break;
 
         case Density::Base:
         default:
-            m.editor_w = std::min(960.0f, m.phys_w - 32.0f);
+            m.editor_w = std::min(1080.0f, std::max(320.0f, m.phys_w - 48.0f));
             m.editor_x = (m.phys_w - m.editor_w) * 0.5f;
             m.editor_y = 32.0f;
             m.editor_pad_x = 16.0f;
@@ -211,31 +211,31 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
                          + (statusVisible ? m.gap_input_status + m.status_h : 0.0f)
                          + m.editor_pad_bottom;
 
-            m.shell_w = std::min(m.phys_w - 48.0f, m.editor_w + 240.0f);
+            m.shell_w = m.editor_w;
             m.shell_bottom = 16.0f;
             m.pad_x = 24.0f;
             m.pad_top = 20.0f;
             m.pad_bottom = 8.0f;
-            m.key_h = 48.0f;
-            m.key_gap = 8.0f;
+            m.key_h = 42.0f;
+            m.key_gap = 6.0f;
             m.row_gap = 6.0f;
             m.key_radius = 9.0f;
-            m.key_font = 20.0f;
-            m.func_font = 17.0f;
-            m.primary_font = 19.0f;
+            m.key_font = 16.0f;
+            m.func_font = 14.0f;
+            m.primary_font = 16.0f;
             m.hints_gap = 12.0f;
             m.hints_h = 28.0f;
             break;
     }
 
-    m.shell_x = (m.phys_w - m.shell_w) * 0.5f;
+    m.shell_x = m.editor_x;
     m.keyboard_h = 5.0f * m.key_h + 4.0f * m.row_gap;
     m.shell_h = m.pad_top + m.keyboard_h + m.hints_gap + m.hints_h + m.pad_bottom;
     m.shell_y = m.phys_h - m.shell_bottom - m.shell_h;
 
-    // 编辑条垂直锚定在键盘外壳上方 16px（900 级 8px），
-    // 不再固定在屏幕顶部，避免视线跨越半屏。
-    const float editor_gap = (m.density == Density::Compact) ? 8.0f : 16.0f;
+    // 编辑条垂直锚定在键盘外壳上方固定 16px，不再固定在屏幕顶部，
+    // 避免视线跨越半屏。
+    const float editor_gap = 16.0f;
     m.editor_y = std::max(8.0f, m.shell_y - m.editor_h - editor_gap);
 
     m.slide_ms = reducedMotion ? 0.0f : kShellSlideMs;

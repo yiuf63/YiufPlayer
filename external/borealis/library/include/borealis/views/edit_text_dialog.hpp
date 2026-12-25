@@ -62,10 +62,13 @@ class EditTextDialog : public Box
     void setKeyboardMode(int mode);
     // Muvik 补丁：测试/自检时在日志里输出当前焦点按键的屏幕矩形。
     void setDebugKeyFocus(bool enabled);
-    // P0-1 三层焦点：文本输入焦点 / 虚拟键盘字符焦点 / 提交焦点。
-    // 物理键盘输入时进入文本焦点；Esc/B 第一段关闭虚拟键盘并回到输入框，
-    // 第二段才关闭整个弹窗；点击遮罩按调用方设置保留或取消文本。
+    // P0-1 三层焦点：默认落在输入框（2px #62C7F2 外描边 + 轻发光），
+    // 虚拟键盘默认不显示任何键的焦点环。手柄 A 从输入框进入键盘左上角，
+    // B/Esc 返回输入框、第二次才关闭弹窗；物理键盘输入进入文本焦点。
     void notifyPhysicalTextInput();
+    // 供测试/截图钩子主动进入键盘焦点（等同手柄按 A）。
+    void enterKeyboardFocus();
+    void focusInputField();
     void setDismissPreservesText(bool preserves) { dismissPreservesText_ = preserves; }
     bool isKeyboardClosed() const { return keyboardClosed_; }
     bool isInputFocused() const { return inputFocused_; }
@@ -105,8 +108,10 @@ class EditTextDialog : public Box
     void logLayoutIfSettled(float width, float height);
     void releaseTextInput();
     void updateFocusAppearance();
+    void syncFocusLayer();
     void closeKeyboardToInput();
     void reopenKeyboard();
+    void focusKeyboardKey(View* key);
     void popNow(bool submit);
     bool textInputCaptured = false;
     bool closing = false;

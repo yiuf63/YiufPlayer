@@ -1,6 +1,7 @@
 #include <string>
 #include "view/media_grid_card.hpp"
 
+#include <chrono>
 #include <algorithm>
 
 #include <borealis.hpp>

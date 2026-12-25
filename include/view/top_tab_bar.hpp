@@ -59,6 +59,7 @@ private:
 
     std::vector<Tab> tabs_;
     int active_ = -1;
+    int last_hint_device_ = -1;
     std::function<void(int)> on_select_;
 
     // 品牌区宽度：logo + 字约占 18% 宽度；标签组按屏幕几何居中，

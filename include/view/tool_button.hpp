@@ -11,6 +11,7 @@
 // 由调用方用 ui::approxTextWidth() 算好传进来。这是刻意的取舍：
 // 让按钮参与测量就要把文字拆成子 Label，图标也跟着只能走 PNG。
 
+#include <chrono>
 #include <string>
 
 #include <borealis/core/box.hpp>

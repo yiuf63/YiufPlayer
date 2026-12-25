@@ -73,7 +73,7 @@ QuickJS 沙箱中，有执行超时与协议白名单限制。
 
 ## 系统需求（最低配置）
 
-- 操作系统：SteamOS 3.6+ / Ubuntu 24.04+（或任意 glibc ≥ 2.36 的 64 位 Linux）
+- 操作系统：SteamOS 3.6+ / Ubuntu 24.04+（或任意 glibc ≥ 2.36 的 64 位 Linux）；Windows 10/11 x64（源码构建见 `docs/WINDOWS.md`）
 - 处理器：x86-64，双核
 - 内存：2 GB
 - 显卡：支持 OpenGL 3.2

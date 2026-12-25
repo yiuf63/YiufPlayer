@@ -18,7 +18,7 @@ GPL-3.0 开源（2026-10-29 起，此前闭源商业），**最终目标是发�
 MX Player 式媒体文件夹扫描；创意工坊式插件（视频源 + 刮削源）；
 **不假定是 Steam Deck、不限制屏幕尺寸**（含 Android、开源掌机）。
 
-平台现状：macOS arm64 是唯一可实测环境；Linux/SteamOS 有容器构建；Android 目录存在但未验证。
+平台现状：macOS arm64 是唯一可实测环境；Linux/SteamOS 有容器构建；Windows x64 已支持 MSYS2 UCRT64 构建（见 `docs/WINDOWS.md`）；Android 目录存在但未验证。
 
 ---
 

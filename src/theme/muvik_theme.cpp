@@ -134,7 +134,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
 
     // ── 底部停靠软键盘（三层：遮罩 / 悬浮编辑条 / 悬浮键盘外壳）──
     // 设计取色来自实际评审规格：dark 面板 #182330、键 #29394A/功能 #223140、
-    // 主动作 #67BCEB、焦点 #3C8EBB + #8BD8FF；OLED 压到 #151A1F/#202830；
+    // 主动作 #67BCEB、焦点 #2998C7 + #62C7F2；OLED 压到 #151A1F/#202830；
     // light 面板 #F2F5F7、键 #D9E2EA、主动作 #117FB4（不整屏灰洗）。
     const bool oled_theme = dark_theme && p.bg.r < 0.01f;
     // 遮罩统一 #000000 70%（评审 P0-1）：底层页面只负责变暗，不参与文字对比。
@@ -180,13 +180,14 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
                                                 : nvgRGB(0xFF, 0xFF, 0xFF);
     const NVGcolor kb_primary_disabled_fill = dark_theme ? nvgRGB(0x18, 0x21, 0x2B)
                                                          : nvgRGB(0xC6, 0xD1, 0xDB);
-    const NVGcolor kb_primary_disabled_text = dark_theme ? nvgRGB(0x53, 0x61, 0x71)
+    // 搜索无结果时主按钮置灰但保留明确文字 #A9B7C7（dark/OLED）。
+    const NVGcolor kb_primary_disabled_text = dark_theme ? nvgRGB(0xA9, 0xB7, 0xC7)
                                                          : nvgRGB(0x7E, 0x8D, 0x9B);
     const NVGcolor kb_clear_border = oled_theme ? nvgRGB(0x30, 0x3C, 0x47)
                                    : (dark_theme ? nvgRGB(0x35, 0x49, 0x5B)
                                                  : nvgRGB(0xA9, 0xB9, 0xC7));
-    const NVGcolor kb_focus_fill = nvgRGB(0x27, 0x7F, 0xA8);
-    const NVGcolor kb_focus_ring = nvgRGB(0x62, 0xC7, 0xF5);
+    const NVGcolor kb_focus_fill = nvgRGB(0x29, 0x98, 0xC7);
+    const NVGcolor kb_focus_ring = nvgRGB(0x62, 0xC7, 0xF2);
     const NVGcolor kb_status_success = dark_theme ? nvgRGB(0x70, 0xCA, 0xFA)
                                                   : nvgRGB(0x11, 0x7F, 0xB4);
     const NVGcolor kb_status_warn = dark_theme ? nvgRGB(0xF2, 0xB6, 0x6D)
@@ -203,7 +204,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     set(t, "muvik/keyboard/editor_bg", kb_editor_bg);
     set(t, "muvik/keyboard/editor_border", kb_panel_border);
     set(t, "muvik/keyboard/input_bg", kb_input_bg);
-    set(t, "muvik/keyboard/input_border", dark_theme ? nvgRGB(0x62, 0xC7, 0xF5) : nvgRGB(0x11, 0x7F, 0xB4));
+    set(t, "muvik/keyboard/input_border", dark_theme ? nvgRGB(0x62, 0xC7, 0xF2) : nvgRGB(0x11, 0x7F, 0xB4));
     set(t, "muvik/keyboard/input_border_dim", oled_theme ? nvgRGB(0x2A, 0x35, 0x40)
                                              : (dark_theme ? nvgRGB(0x34, 0x48, 0x5A)
                                                            : nvgRGB(0xC3, 0xD0, 0xDC)));

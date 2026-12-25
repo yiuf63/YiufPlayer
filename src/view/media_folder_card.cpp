@@ -2,6 +2,7 @@
 #include <vector>
 #include "view/media_folder_card.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>

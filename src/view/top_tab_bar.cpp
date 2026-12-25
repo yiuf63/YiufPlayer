@@ -262,9 +262,18 @@ void TopTabBar::draw(NVGcontext* vg, float x, float y, float width, float height
         };
         // 键鼠模式：肩键提示同步换成对应的键盘 Q / E，避免 PC 用户
         // 看到无法按的 L1/R1（它们只在手柄上存在）。
-        const auto inputType = brls::Application::getInputType();
+        // 与底部 Hint 共用同一份防抖后的「最后输入设备」，避免同一帧里
+        // 顶部显示 Q/E 而底部仍是 A/B 的混用。
+        const auto inputType = brls::Application::getHintInputType();
         const bool keyMouse = inputType == brls::InputType::KEYBOARD ||
                               inputType == brls::InputType::MOUSE;
+        const int dev = inputType == brls::InputType::KEYBOARD ? 1
+                      : (inputType == brls::InputType::MOUSE ? 2 : 0);
+        if (dev != last_hint_device_) {
+            last_hint_device_ = dev;
+            brls::Logger::info("[hints] 顶部导航提示设备={}",
+                               dev == 1 ? "KEYBOARD" : (dev == 2 ? "MOUSE" : "GAMEPAD"));
+        }
         shoulder(cursor_start - cw - 10.0f, keyMouse ? "Q" : "L1");
         shoulder(cursor_start + total + 10.0f, keyMouse ? "E" : "R1");
     }

@@ -65,6 +65,19 @@ bool readContains(const std::string& p, const std::string& needle) {
 int main() {
     // 测试固定到临时配置目录，避免碰用户的真实日志。
     // AppPaths 遵循 XDG_CONFIG_HOME，这一点在 app_paths.cpp 里已实现。
+    //
+    // **必须自己 setenv**：其他单测都显式设置了 XDG_CONFIG_HOME，
+    // 这里原先漏了 —— 测试会读写真实的 ~/.config/yiufplayer/yiufplayer.log，
+    // 既删除用户的真实日志，又在沙箱 / 只读 HOME 下失败。
+    // 用 mkdtemp 每次生成独立目录，结束时清理。
+    char tmp_tmpl[] = "/tmp/yiuf_crashlog_XXXXXX";
+    if (!::mkdtemp(tmp_tmpl)) {
+        std::printf("        FAIL 无法创建临时配置目录\n");
+        std::printf("通过 %d 失败 1\n", 0);
+        return 1;
+    }
+    const std::string tmp_root = tmp_tmpl;
+    ::setenv("XDG_CONFIG_HOME", tmp_root.c_str(), 1);
     const std::string cfg = muvik::AppPaths::configDir();
     const std::string app_dir = cfg.empty() ? std::string() : cfg;
     if (app_dir.empty()) {
@@ -207,5 +220,8 @@ int main() {
     }
 
     std::printf("通过 %d 失败 %d\n", g_pass, g_fail);
+    std::remove(log_path.c_str());
+    ::rmdir(app_dir.c_str());
+    ::rmdir(tmp_root.c_str());
     return g_fail == 0 ? 0 : 1;
 }

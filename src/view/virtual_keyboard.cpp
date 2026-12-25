@@ -165,20 +165,17 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
                                     "支持拼音和首字母，例如 lxh");
             }
             dialog->setSearchStatus(st.count, st.title, st.no_results);
+            // P0-1：保持提交语义，不再用「关闭搜索」替代；无结果（含空输入）
+            // 时按钮置灰但文案仍明确显示「查看结果（0）」与结果数一致。
             if (st.result_count > 0) {
                 dialog->setSubmitLabel(
                     i18n::tr("keyboard.view_results", "查看结果") +
                     "（" + std::to_string(st.result_count) + "）");
                 dialog->setSubmitEnabled(true);
-            } else if (st.has_input) {
-                // 无匹配：保留继续编辑能力，禁用提交；按钮文案保留（0）与结果数一致。
+            } else {
                 dialog->setSubmitLabel(
                     i18n::tr("keyboard.view_results", "查看结果") + "（0）");
                 dialog->setSubmitEnabled(false);
-            } else {
-                // 空搜索：确认动作等价于关闭/清空搜索，文案与行为一致。
-                dialog->setSubmitLabel(i18n::tr("keyboard.close_search", "关闭搜索"));
-                dialog->setSubmitEnabled(true);
             }
         } else if (kind == InputKind::Url) {
             const std::string& t = state->text;
@@ -309,6 +306,11 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
 
     refresh();
     dialog->open();
+    // 测试/截图钩子：按需在打开后直接把焦点送进键盘（等同手柄按 A）。
+    if (const char* focus = std::getenv("MUVIK_KEYBOARD_FOCUS")) {
+        if (std::strcmp(focus, "keyboard") == 0)
+            dialog->enterKeyboardFocus();
+    }
 }
 
 } // namespace muvik::view

@@ -921,3 +921,20 @@ controller buttons），且鼠标事件被当作 `InputType::TOUCH` 处理，导
 - 编辑条固定反馈行：Base/Large 高 20（900 为 18）、字号 13（900 为 12）、行高约 20，
   计数统一 12dp，输入框与反馈行间距 8；编辑条高 148（900 为 106）。
 - 提示栏紧凑模式：文字 12dp、键帽 18×18dp、组间距 20dp、底留白 8dp。
+
+## 38. 软键盘默认焦点回输入框 + 宽度/键帽规格对齐（GPT 终审 P0-1）
+
+**文件**：`library/include/borealis/views/keyboard_layout.hpp`、
+`library/include/borealis/views/edit_text_dialog.hpp`、
+`library/lib/views/edit_text_dialog.cpp`
+
+**修改**：
+- 打开文本输入弹窗时**默认焦点落在输入框**（`setDefaultFocusedIndex(0)` + `giveFocus(inputCard)`），
+  输入框 2px `#62C7F2` 外描边（`focus_ring`）+ 轻微外发光；虚拟键盘整体降权且不默认高亮任何键帽。
+- 手柄 A 从输入框进入当前布局左上角（`keyboardKeys_.front()`）；B/Esc 键盘焦点时先返回输入框
+  （键盘保留），再次 B/Esc 才关闭弹窗；物理键盘输入回到文本焦点；鼠标点击键帽才把焦点转移到键盘。
+- 编辑条与键盘宽度统一为 `min(1080px, 100vw - 48px)`、左缘对齐、垂直间距固定 16px；
+  900 宽左右边距 24px。桌面端（物理宽 ≥1600）键高 54 / 字号 20 / 键距 8；
+  掌机与小窗端键高 42 / 字号 16 / 键距 6。
+- 焦点色更新为填充 `#2998C7` + 2px `#62C7F2`；动画统一 120ms ease-out。
+- 搜索无结果（含空输入）主按钮保持提交语义「查看结果（0）」并置灰，不再替换成「关闭搜索」。

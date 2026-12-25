@@ -4,6 +4,7 @@
 // 由 scripts/gen_pinyin_table.py 生成；只保存「字 → 音节编号」索引，不依赖运行时库、不联网。
 #include "utils/pinyin.hpp"
 
+#include <string>
 #include <algorithm>
 #include <cctype>
 #include <cstdint>

@@ -16,6 +16,7 @@
 //     · mpv 属性      —— 播放器有没有真的加载文件
 //   任何一条断言失败即打印 FAIL 并以非零码退出，供 CI 捕获。
 
+#include <memory>
 #include <chrono>
 #include <cstdlib>
 #include <functional>
@@ -59,6 +60,7 @@ struct Step {
 };
 
 int g_failures = 0;
+size_t g_smoke_kb_text_before = 0;
 
 void check(const char* what, bool ok, const std::string& detail = "") {
     if (ok) {
@@ -582,22 +584,59 @@ void runFunctionalSmoke() {
               "深度=" + std::to_string(stackDepth()));
     }});
 
-    steps.push_back({250, "方向键移动焦点", []() {
+    steps.push_back({250, "默认焦点在输入框", []() {
+        auto* top = brls::Application::getTopActivity();
+        auto* dlg = top ? dynamic_cast<brls::EditTextDialog*>(top->getContentView()) : nullptr;
+        check("搜索弹窗默认焦点在输入框（键盘不默认高亮字母）",
+              dlg != nullptr && dlg->isInputFocused() && !dlg->isKeyboardClosed(),
+              dlg ? std::string("input=") + (dlg->isInputFocused() ? "1" : "0")
+                  : "弹窗未打开");
+    }});
+
+    steps.push_back({200, "按 A 进入虚拟键盘", []() {
+        brls::View* before = brls::Application::getCurrentFocus();
+        brls::Application::injectButton(brls::BUTTON_A);
+        brls::View* after = brls::Application::getCurrentFocus();
+        auto* top = brls::Application::getTopActivity();
+        auto* dlg = top ? dynamic_cast<brls::EditTextDialog*>(top->getContentView()) : nullptr;
+        check("手柄按 A 从输入框进入键盘（焦点移动到键帽）",
+              before != after && dlg != nullptr && !dlg->isInputFocused(),
+              std::string("前=") + (before ? before->describe() : "空") +
+              " 后=" + (after ? after->describe() : "空"));
+    }});
+
+    steps.push_back({200, "方向键在键盘内移动焦点", []() {
         brls::View* before = brls::Application::getCurrentFocus();
         brls::Application::injectButton(brls::BUTTON_NAV_RIGHT);
         brls::View* after = brls::Application::getCurrentFocus();
-        check("按右方向键后焦点变化", before != after,
+        check("按右方向键后键盘焦点变化", before != after,
               std::string("前=") + (before ? before->describe() : "空") +
               " 后=" + (after ? after->describe() : "空"));
     }});
 
     steps.push_back({200, "按 A 输入字符", []() {
-        // 输入前后无法直接读键盘内部状态，用「焦点仍是某个按键」+
-        // 「栈深未变」间接确认没有异常。
+        auto* top = brls::Application::getTopActivity();
+        auto* dlg = top ? dynamic_cast<brls::EditTextDialog*>(top->getContentView()) : nullptr;
+        if (!dlg) { check("输入前顶层是搜索弹窗", false); return; }
+        g_smoke_kb_text_before = dlg->getText().size();
         size_t d0 = stackDepth();
         brls::Application::injectButton(brls::BUTTON_A);
-        check("按 A 后键盘仍在", stackDepth() == d0,
-              "深度 " + std::to_string(d0) + " -> " + std::to_string(stackDepth()));
+        check("按 A 后键盘仍在且文本增加",
+              stackDepth() == d0 && dlg->getText().size() > g_smoke_kb_text_before,
+              "深度 " + std::to_string(d0) + "，文本长度 " +
+              std::to_string(g_smoke_kb_text_before) + " -> " +
+              std::to_string(dlg->getText().size()));
+    }});
+
+    steps.push_back({200, "按 X 退格删除", []() {
+        auto* top = brls::Application::getTopActivity();
+        auto* dlg = top ? dynamic_cast<brls::EditTextDialog*>(top->getContentView()) : nullptr;
+        if (!dlg) return;
+        const size_t before = dlg->getText().size();
+        brls::Application::injectButton(brls::BUTTON_X);
+        check("手柄 X 键退格删除字符", dlg->getText().size() < before,
+              "文本长度 " + std::to_string(before) + " -> " +
+              std::to_string(dlg->getText().size()));
     }});
 
     // 按 B 与「断言已退出」必须分成两步。
@@ -605,17 +644,24 @@ void runFunctionalSmoke() {
     // popActivity() 带退出动画，是**异步**的：在同一个回调里立刻读
     // 栈深，看到的还是旧值 2。第一版写成一步，于是稳定报
     // 「深度 2 -> 2」—— 看起来像 B 键没生效，实际是断言时机错了。
-    steps.push_back({200, "按 B 关闭虚拟键盘（第一段）", []() {
+    steps.push_back({200, "按 B 返回输入框（第一段）", []() {
         brls::Application::injectButton(brls::BUTTON_B);
     }});
 
-    steps.push_back({250, "确认第一段 B 只关闭键盘回到输入框", []() {
+    steps.push_back({250, "确认第一段 B 返回输入框且仍在搜索弹窗", []() {
         auto* top = brls::Application::getTopActivity();
         auto* dlg = top ? dynamic_cast<brls::EditTextDialog*>(top->getContentView()) : nullptr;
-        check("第一段 B 关闭虚拟键盘但仍停留在搜索弹窗",
-              dlg != nullptr && dlg->isKeyboardClosed() && dlg->isInputFocused(),
-              dlg ? std::string("closed=") + (dlg->isKeyboardClosed() ? "1" : "0")
-                    : "弹窗已关闭");
+        check("第一段 B 返回输入框、键盘保留、弹窗不关闭",
+              dlg != nullptr && dlg->isInputFocused() && !dlg->isKeyboardClosed(),
+              dlg ? std::string("input=") + (dlg->isInputFocused() ? "1" : "0") +
+                    " closed=" + (dlg->isKeyboardClosed() ? "1" : "0")
+                  : "弹窗已关闭");
+        if (dlg) {
+            brls::View* f = brls::Application::getCurrentFocus();
+            check("第一段 B 后真实焦点回到输入框",
+                  dlg->isInputFocused() && f != nullptr,
+                  f ? std::string("焦点=") + f->describe() : "焦点为空");
+        }
     }});
 
     steps.push_back({200, "再按 B 取消弹窗（第二段）", []() {
@@ -1196,6 +1242,13 @@ void runPcInputSmoke() {
         check("[pc] 文本输入面板打开", stackDepth() >= 2,
               "栈深=" + std::to_string(stackDepth()));
     }});
+    steps.push_back({200, "[pc] 断言默认焦点在输入框", [st]() {
+        auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
+        check("[pc] 打开搜索后直接聚焦输入框",
+              dlg != nullptr && dlg->isInputFocused(),
+              dlg ? std::string("input=") + (dlg->isInputFocused() ? "1" : "0")
+                  : "弹窗未打开");
+    }});
     steps.push_back({250, "[pc] 物理键盘输入字符 + 退格 + Esc 取消", [st]() {
         auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
         if (!dlg) { check("[pc] 顶层是 EditTextDialog", false); return; }
@@ -1216,24 +1269,13 @@ void runPcInputSmoke() {
               "文本=" + dlg->getText());
         brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
     }});
-    steps.push_back({150, "[pc] 松开 Esc（第一段关闭虚拟键盘）", [st]() {
-        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
-        auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
-        check("[pc] 第一段 Esc 关闭虚拟键盘并回到输入框",
-              dlg != nullptr && dlg->isKeyboardClosed() && dlg->isInputFocused(),
-              dlg ? std::string("closed=") + (dlg->isKeyboardClosed() ? "1" : "0")
-                    : "弹窗已关闭");
-    }});
-    steps.push_back({200, "[pc] 再按 Esc（第二段关闭弹窗）", [st]() {
-        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
-    }});
-    steps.push_back({150, "[pc] 松开第二次 Esc", [st]() {
+    steps.push_back({150, "[pc] 松开 Esc", [st]() {
         brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
     }});
     steps.push_back({400, "[pc] 断言 Esc 取消输入", [st]() {
         auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
             brls::Application::getTopActivity());
-        check("[pc] 两段 Esc 取消文本输入并返回列表",
+        check("[pc] 输入框焦点下 Esc 直接取消文本输入并返回列表",
               stackDepth() == 1 && !dynamic_cast<brls::EditTextDialog*>(topContent()),
               "栈深=" + std::to_string(stackDepth()));
         if (fb) check("[pc] 取消时搜索词不被改写", fb->searchQueryForTest().empty(),
@@ -1298,12 +1340,12 @@ void runPcInputSmoke() {
     }});
     steps.push_back({350, "[pc] 点击输入框（按下）", [st]() {
         brls::Application::injectRawMouse(
-            brls::Point(640.0f, 287.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(640.0f, 317.0f), brls::Point(0.0f, 0.0f),
             brls::Point(0.0f, 0.0f), true, false, false);
     }});
     steps.push_back({120, "[pc] 点击输入框（抬起）", [st]() {
         brls::Application::injectRawMouse(
-            brls::Point(640.0f, 287.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(640.0f, 317.0f), brls::Point(0.0f, 0.0f),
             brls::Point(0.0f, 0.0f), false, false, false);
     }});
     steps.push_back({250, "[pc] 断言点击输入框保留虚拟键盘且仅文本焦点", [st]() {
@@ -1314,20 +1356,14 @@ void runPcInputSmoke() {
                     " input=" + (dlg->isInputFocused() ? "1" : "0")
                   : "弹窗已关闭");
     }});
-    steps.push_back({200, "[pc] Esc 关闭虚拟键盘（第一段）", [st]() {
+    steps.push_back({200, "[pc] Esc 关闭搜索弹窗", [st]() {
         brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
     }});
-    steps.push_back({150, "[pc] 松开 Esc（第一段）", [st]() {
-        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
-    }});
-    steps.push_back({200, "[pc] Esc 关闭搜索弹窗（第二段）", [st]() {
-        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
-    }});
-    steps.push_back({150, "[pc] 松开 Esc（第二段）", [st]() {
+    steps.push_back({150, "[pc] 松开 Esc", [st]() {
         brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
     }});
     steps.push_back({400, "[pc] 断言收尾关闭弹窗", [st]() {
-        check("[pc] 收尾两段 Esc 关闭搜索弹窗",
+        check("[pc] 输入框焦点下 Esc 关闭搜索弹窗",
               stackDepth() == 1 && !dynamic_cast<brls::EditTextDialog*>(topContent()),
               "栈深=" + std::to_string(stackDepth()));
     }});

@@ -555,15 +555,15 @@ class KeyboardKey : public Box
         }
 
         // 根布局子项顺序：悬浮编辑条 / 悬浮键盘外壳。
-        // 默认焦点固定落在键盘字母区（g），不因标题栏加入关闭按钮而漂移。
-        this->setDefaultFocusedIndex(1);
+        // 默认焦点落在输入框（P0-1）：打开搜索后的第一反应是输入，
+        // 键盘不默认高亮任何字母；手柄按 A 才进入键盘左上角。
+        this->setDefaultFocusedIndex(0);
         if (inputCard)
             inputCard->setPositionType(PositionType::ABSOLUTE);
         if (keyboardPanel)
             keyboardPanel->setPositionType(PositionType::ABSOLUTE);
 
-        // 输入设备决定初始焦点层：手柄/掌机默认字符层，PC 键鼠默认文本层。
-        inputFocused_ = (Application::getInputType() != InputType::GAMEPAD);
+        inputFocused_ = true;
         metricsReady_ = true;
         this->applyMetrics();
         this->buildKeyboard();
@@ -573,12 +573,10 @@ class KeyboardKey : public Box
             inputCard->setFocusable(true);
             inputCard->setHideHighlight(true);
             inputCard->registerAction("hints/ok"_i18n, BUTTON_A, [this](View*) {
-                if (keyboardClosed_)
-                {
-                    reopenKeyboard();
-                    return true;
-                }
-                return false;
+                if (!inputFocused_)
+                    return false;
+                enterKeyboardFocus();
+                return true;
             });
         }
 
@@ -595,12 +593,8 @@ class KeyboardKey : public Box
                 if (inside(keyboardPanel, status.position)) return;
                 if (inside(inputCard, status.position))
                 {
-                    if (!inputFocused_)
-                    {
-                        inputFocused_ = true;
-                        updateFocusAppearance();
-                    }
-                    // 鼠标点击输入框保留虚拟键盘（只把焦点层切到文本）。
+                    // 鼠标点击输入框保留虚拟键盘，并把真实焦点交回输入框。
+                    focusInputField();
                     return;
                 }
                 if (dismissPreservesText_)
@@ -615,19 +609,10 @@ class KeyboardKey : public Box
             inputTypeSub_ = Application::getGlobalInputTypeChangeEvent()->subscribe(
                 [this](InputType type) {
                     if (closing) return;
-                    if (type == InputType::GAMEPAD)
-                    {
-                        if (!keyboardClosed_)
-                        {
-                            inputFocused_ = false;
-                            updateFocusAppearance();
-                        }
-                    }
-                    else
-                    {
-                        inputFocused_ = true;
-                        updateFocusAppearance();
-                    }
+                    // 输入设备切换不强行改变当前焦点层：输入框仍是默认焦点，
+                    // 只有实际焦点落在键帽上时才显示键盘焦点环。
+                    (void)type;
+                    syncFocusLayer();
                 });
         }
 
@@ -654,12 +639,13 @@ class KeyboardKey : public Box
                 return true;
             });
 
-        // 两段关闭（P0-1）：第一段关闭虚拟键盘并回到输入框，第二段关闭弹窗。
+        // 两段关闭（P0-1）：键盘焦点时第一段 B/Esc 返回输入框（键盘保留），
+        // 焦点已在输入框时第二次 B/Esc 才关闭弹窗。
         auto stagedCancel = [this](...) {
             if (closing) return true;
-            if (!keyboardClosed_)
+            if (!inputFocused_)
             {
-                closeKeyboardToInput();
+                focusInputField();
                 return true;
             }
             this->requestCancel();
@@ -845,43 +831,64 @@ class KeyboardKey : public Box
         closeT0_ = std::chrono::steady_clock::now();
     }
 
+    void EditTextDialog::focusInputField()
+    {
+        if (closing) return;
+        lastKeyboardFocus_ = nullptr;
+        if (!inputFocused_)
+            Logger::info("[keyboard] 焦点回到输入框，隐藏虚拟键焦点环");
+        inputFocused_ = true;
+        updateFocusAppearance();
+        if (inputCard && !Application::isViewDead(inputCard))
+            Application::giveFocus(inputCard);
+    }
+
+    void EditTextDialog::focusKeyboardKey(View* key)
+    {
+        if (closing || !key || Application::isViewDead(key)) return;
+        if (inputFocused_)
+            Logger::info("[keyboard] 焦点进入虚拟键盘，文本输入框降权");
+        inputFocused_ = false;
+        updateFocusAppearance();
+        Application::giveFocus(key);
+    }
+
+    void EditTextDialog::enterKeyboardFocus()
+    {
+        if (closing) return;
+        View* target = nullptr;
+        if (!keyboardKeys_.empty() && !Application::isViewDead(keyboardKeys_.front()))
+            target = keyboardKeys_.front();
+        else if (keyboardBox)
+            target = keyboardBox->getDefaultFocus();
+        focusKeyboardKey(target);
+    }
+
     void EditTextDialog::notifyPhysicalTextInput()
     {
         if (closing) return;
-        if (!inputFocused_)
-        {
-            inputFocused_ = true;
-            updateFocusAppearance();
-            Logger::info("[keyboard] 文本焦点（输入框），隐藏虚拟键焦点环");
-        }
+        if (!inputFocused_ || Application::getCurrentFocus() != inputCard)
+            focusInputField();
     }
 
     void EditTextDialog::closeKeyboardToInput()
     {
-        if (keyboardClosed_ || closing) return;
-        keyboardClosed_ = true;
-        inputFocused_ = true;
-        lastKeyboardFocus_ = Application::getCurrentFocus();
-        if (lastKeyboardFocus_ == inputCard)
-            lastKeyboardFocus_ = nullptr;
-        updateFocusAppearance();
-        if (inputCard && !Application::isViewDead(inputCard))
-            Application::giveFocus(inputCard);
-        Logger::info("[keyboard] 关闭虚拟键盘，焦点回到输入框");
+        focusInputField();
     }
 
     void EditTextDialog::reopenKeyboard()
     {
-        if (!keyboardClosed_ || closing) return;
-        keyboardClosed_ = false;
-        inputFocused_ = false;
+        enterKeyboardFocus();
+    }
+
+    void EditTextDialog::syncFocusLayer()
+    {
+        if (closing || !inputCard) return;
+        View* cur = Application::getCurrentFocus();
+        const bool onInput = (cur == inputCard);
+        if (onInput == inputFocused_) return;
+        inputFocused_ = onInput;
         updateFocusAppearance();
-        View* target = (lastKeyboardFocus_ && !Application::isViewDead(lastKeyboardFocus_))
-                           ? lastKeyboardFocus_
-                           : (keyboardBox ? keyboardBox->getDefaultFocus() : nullptr);
-        if (target)
-            Application::giveFocus(target);
-        Logger::info("[keyboard] 重新打开虚拟键盘");
     }
 
     void EditTextDialog::updateFocusAppearance()
@@ -890,21 +897,20 @@ class KeyboardKey : public Box
         const float s = uiScale_;
         if (inputBox)
         {
-            const bool textFocus = inputFocused_ || keyboardClosed_;
-            const NVGcolor border = textFocus
-                ? themeColorOr("muvik/keyboard/input_border", nvgRGB(98, 199, 245))
+            const NVGcolor border = inputFocused_
+                ? themeColorOr("muvik/keyboard/focus_ring", nvgRGB(0x62, 0xC7, 0xF2))
                 : themeColorOr("muvik/keyboard/input_border_dim", nvgRGB(52, 72, 90));
             inputBox->setBorderColor(border);
-            inputBox->setBorderThickness((textFocus ? 2.0f : 1.0f) * s);
+            inputBox->setBorderThickness((inputFocused_ ? 2.0f : 1.0f) * s);
         }
-        const bool dim = inputFocused_ || keyboardClosed_;
+        // 文本焦点层：键盘整体降权，且不默认高亮任何键帽。
         for (View* v : keyboardKeys_)
         {
             if (auto* key = dynamic_cast<KeyboardKey*>(v))
-                key->setDimmed(dim);
+                key->setDimmed(inputFocused_);
         }
         if (keyboardPanel)
-            keyboardPanel->setVisibility(keyboardClosed_ ? Visibility::GONE : Visibility::VISIBLE);
+            keyboardPanel->setVisibility(Visibility::VISIBLE);
     }
 
     void EditTextDialog::buildKeyboard()
@@ -1076,7 +1082,7 @@ class KeyboardKey : public Box
 
             // 鼠标/触摸点击 + 按下 0.97 缩放反馈（TapGestureRecognizer 的按下是 UNSURE）。
             key->addGestureRecognizer(new TapGestureRecognizer(
-                [key, cb](TapGestureStatus status, Sound* sound) {
+                [this, key, cb](TapGestureStatus status, Sound* sound) {
                     if (!key->isKeyEnabled()) {
                         key->setPressed(false);
                         return;
@@ -1089,6 +1095,8 @@ class KeyboardKey : public Box
                             break;
                         case GestureState::END:
                             key->setPressed(false);
+                            // P0-1：鼠标点击键帽后焦点才转移到键盘。
+                            focusKeyboardKey(key);
                             key->triggerPress();
                             if (sound) *sound = Sound::SOUND_CLICK;
                             if (cb) cb();
@@ -1146,8 +1154,6 @@ class KeyboardKey : public Box
                 keyboardKeys_.push_back(primaryKey);
             }
 
-            if (rowIndex == 2)
-                rowBox->setDefaultFocusedIndex(4);
             this->keyboardBox->addView(rowBox);
         };
 
@@ -1156,7 +1162,9 @@ class KeyboardKey : public Box
         addRow(row5, 4);
 
         this->keyboardBox->setHeight(m.keyboard_h * ui);
-        this->keyboardBox->setDefaultFocusedIndex(2);
+        // 键盘焦点入口固定为当前布局左上角第一键（由 enterKeyboardFocus 使用
+        // keyboardKeys_.front()），不再把默认焦点放在第三行 g。
+        this->keyboardBox->setDefaultFocusedIndex(0);
         this->updateFocusAppearance();
     }
 
@@ -1323,7 +1331,12 @@ class KeyboardKey : public Box
     {
         hideUnderlyingFooter();
         Application::pushActivity(new Activity(this));
-        if (this->getDefaultFocus()) {
+        if (inputCard) {
+            inputFocused_ = true;
+            updateFocusAppearance();
+            Application::giveFocus(inputCard);
+            Logger::info("[keyboard] 初始焦点=输入框（键盘不默认高亮字符）");
+        } else if (this->getDefaultFocus()) {
             Application::giveFocus(this->getDefaultFocus());
         }
     }
@@ -1524,6 +1537,7 @@ class KeyboardKey : public Box
                               Style style, FrameContext* ctx)
     {
         (void)style;
+        syncFocusLayer();
         if (closeAnimating_)
         {
             const float elapsed = std::chrono::duration<float, std::milli>(
@@ -1620,6 +1634,30 @@ class KeyboardKey : public Box
             nvgGlobalAlpha(vg, pe);
             inputCard->frame(ctx);
             nvgRestore(vg);
+
+            // P0-1：输入框获得焦点时 2px #62C7F2 外描边 + 轻微外发光。
+            if (inputBox && inputFocused_ && pe > 0.001f)
+            {
+                const Rect f = inputBox->getFrame();
+                const float s = uiScale_;
+                const NVGcolor ring = themeColorOr("muvik/keyboard/focus_ring",
+                                                   nvgRGB(0x62, 0xC7, 0xF2));
+                for (int i = 1; i <= 2; ++i)
+                {
+                    NVGcolor g = ring;
+                    g.a = (i == 1 ? 0.26f : 0.10f) * pe;
+                    const float grow = (1.5f + 3.0f * i) * s;
+                    nvgBeginPath(vg);
+                    nvgRoundedRect(vg,
+                                   f.origin.x - grow, f.origin.y - grow,
+                                   f.size.width + grow * 2.0f,
+                                   f.size.height + grow * 2.0f,
+                                   10.0f * s + grow);
+                    nvgStrokeColor(vg, g);
+                    nvgStrokeWidth(vg, std::max(1.0f, 2.0f * s));
+                    nvgStroke(vg);
+                }
+            }
         }
 
         // 键盘外壳：左右 24 / 底部 16（900 左右 12 / 底部 12），最大宽 1440；

@@ -21,6 +21,23 @@ Valve 只要求填得准确、不自相矛盾，不要求是精确的基准测�
 | 存储空间 | 400 MB | 压缩包 103 MB + 解包后 238 MB（`du -sm` 实测，2026-12-16 打包） |
 | 附加说明 | 不需要安装 mpv 或 FFmpeg | 依赖已随包分发（`lib/` 下 213 MB） |
 
+### Windows x64（额外支持的平台，当前 Steam depot 仍为 Linux）
+
+Windows x64 版本使用 MSYS2 UCRT64 工具链构建，已验证媒体库扫描、FFmpeg 缩略图、
+libmpv 播放以及键盘/鼠标/手柄界面操作（详见 [`../WINDOWS.md`](../WINDOWS.md)）。
+当前 Steam 发行包仍只包含 Linux depot；若将来补充 Windows depot，最低配置填写：
+
+| 字段 | 填写内容 | 依据 |
+| :--- | :--- | :--- |
+| 操作系统 | Windows 10 / 11（64 位） | UCRT64 目标；依赖 UCRT 系统组件 |
+| 处理器 | x64 双核 | 与 Linux 版本相同的 x86-64 基线 |
+| 内存 | 2 GB | 与 Linux 版本同一套引擎与缓存策略 |
+| 显卡 | 支持 OpenGL 3.2 | 与 Linux 版本相同（Borealis GLFW 3.2 core） |
+| 存储空间 | 400 MB | 含随包 DLL 与 resources |
+
+Windows 首版限制：局域网手机配置门户不可用；原生插件默认禁用（需
+`MUVIK_ENABLE_NATIVE_PLUGINS=1`）；ZIP 插件安装未做 Windows 实机端到端验证。
+
 ## 推荐配置（Recommended）
 
 | 字段 | 填写内容 | 依据 |

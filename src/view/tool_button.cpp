@@ -1,6 +1,7 @@
 #include <string>
 #include "view/tool_button.hpp"
 
+#include <chrono>
 #include <algorithm>
 
 #include <borealis.hpp>

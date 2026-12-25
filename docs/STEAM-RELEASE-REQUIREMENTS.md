@@ -43,7 +43,7 @@ Steam 统计的是「通过 Steam 客户端启动产生的时长」，本地跑�
 
 > 开发者需要指定 Steam 应该安装哪些内容，或是表明游戏不需要其中的哪些内容。
 
-**对本项目**：我们是纯 Linux 原生应用，不依赖 DirectX/VC++/.NET。要在 Steamworks 后台明确勾选「不需要」。
+**对本项目**：Steam 发布包是纯 Linux 原生应用，不依赖 DirectX/VC++/.NET；另有已验证的 Windows x64 构建（见 [`WINDOWS.md`](WINDOWS.md)，依赖随包 MSYS2 运行时 DLL，暂未纳入 Steam depot）。当前 Linux depot 要在 Steamworks 后台明确勾选「不需要」。
 
 ### 3. 云存档 / 成就 若声明支持，必须真有对应配置
 
@@ -100,7 +100,7 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 **本项目状态：✅ 已生成** —— `docs/store-assets/trailer/yiufplayer-trailer.mp4`
 
     分辨率  1920×1080      帧率  30 fps
-    码率    5661 Kbps      编码  H.264 + AAC
+    码率    5976 Kbps      编码  H.264 + AAC
     时长    31.6 秒        容器  .mp4（16:9）
 
 由 `scripts/gen_store_trailer.py` **程序化生成**：把 12 张 1920×1080
@@ -208,7 +208,7 @@ Valve 的定义：
 | :--- | :--- | :--- |
 | 通过 Steam 启动跑满 5 分钟 | ❌ 未做 | 需要先上传 depot，再实测 |
 | 至少 5 张宽屏截图 | ✅ 已准备（12 张，均 1920×1080） | 其中 5 张已指定归类为 gameplay，见 [`store-assets/README.md`](store-assets/README.md)。**仍需在 Steamworks 后台逐张设置类别标签** —— 那是后台操作，图片本身已就绪 |
-| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5661 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
+| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5976 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
 | 商店宣传图（含 logo） | ✅ 8 张 capsule + **12 张截图**（截图均 1920×1080，其中 5 张标注为 gameplay） | 见 `docs/store-assets/` |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
@@ -220,7 +220,7 @@ Valve 的定义：
 
 | 项 | 状态 |
 | :--- | :--- |
-| 手柄全流程可用 | ⚠️ 实机侧待重测，但**按键分发链路已由冒烟测试覆盖**：78 个断言走输入注入全链路（手柄 `injectButton()` + 桌面键鼠事件注入）（与真实手柄同一路径），涵盖 A/B/方向键/L1/R1/X/Y/R3/L3/START。剩下需要实机确认的只有「Steam Input 层把 Deck 按键正确映射到这些枚举」这一环 |
+| 手柄全流程可用 | ⚠️ 实机侧待重测，但**按键分发链路已由冒烟测试覆盖**：83 个断言走输入注入全链路（手柄 `injectButton()` + 桌面键鼠事件注入）（与真实手柄同一路径），涵盖 A/B/方向键/L1/R1/X/Y/R3/L3/START。剩下需要实机确认的只有「Steam Input 层把 Deck 按键正确映射到这些枚举」这一环 |
 | **通过 Steam 启动并运行** | ⚠️ 同上：2026-12-13 通过（含 Steam 日志佐证），当前构建待重测 |
 | 启动时间 | ✅ 实测 350–420 ms —— **测量环境是 macOS arm64（Apple Silicon），不是 Deck**。Deck 的 CPU（Zen 2 @ 2.4–3.5GHz）弱于测试机，实际可能更慢。这仍是「可接受」范围内（同类播放器通常 1–3 秒），但送审前建议在 Deck 上量一次 |
 | 大屏可读性（10-foot UI） | ✅ 已对齐；最小字号 12.5px（Deck 1280×800 下可读） |

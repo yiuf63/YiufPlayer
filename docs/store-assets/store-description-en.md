@@ -89,7 +89,7 @@ scraping does not touch the network).
 
 ## System Requirements (Minimum)
 
-- OS: SteamOS 3.6+ / Ubuntu 24.04+ (or any 64-bit Linux with glibc >= 2.36)
+- OS: SteamOS 3.6+ / Ubuntu 24.04+ (or any 64-bit Linux with glibc >= 2.36); Windows 10/11 x64 (source build, see `docs/WINDOWS.md`)
 - Processor: x86-64, dual-core
 - Memory: 2 GB
 - Graphics: OpenGL 3.2 capable
