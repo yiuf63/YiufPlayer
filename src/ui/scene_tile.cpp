@@ -55,17 +55,14 @@ int imageHandle(NVGcontext* vg, const std::string& path) {
 
 void drawPlaceholder(NVGcontext* vg, float x, float y, float w, float h,
                      float tl, float tr, float br, float bl, bool audio) {
-    // 抽帧失败 / 尚未就绪：深蓝灰底 #1B2632 + 居中类型图标。
-    // 不再使用与真实内容无关的彩色风景占位（会让人误以为是真实剧照）。
-    NVGpaint bg = nvgLinearGradient(vg, x, y, x, y + h,
-                                    hex(0x1F2B38), hex(0x1B2632));
+    // 抽帧失败 / 尚未就绪：固定占位底 #18232E + 24px 媒体图标（P2-2）。
     nvgBeginPath(vg);
     nvgRoundedRectVarying(vg, x, y, w, h, tl, tr, br, bl);
-    nvgFillPaint(vg, bg);
+    nvgFillColor(vg, hex(0x18232E));
     nvgFill(vg);
-    const float s = std::clamp(std::min(w, h) * 0.30f, 14.0f, 30.0f);
+    const float s = std::clamp(std::min(w, h) * 0.32f, 16.0f, 24.0f);
     drawIcon(vg, audio ? Icon::Music : Icon::Video, x + w * 0.5f, y + h * 0.5f,
-             s, hex(0xD7E2EE, 0.24f), 1.8f);
+             s, hex(0xB4C2D0, 0.55f), 1.8f);
 }
 
 } // namespace

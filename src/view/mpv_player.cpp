@@ -11,6 +11,7 @@
 #include "view/mpv_player.hpp"
 #include "view/track_menu.hpp"
 #include "activity/file_picker_activity.hpp"
+#include "activity/player_drawer_activity.hpp"
 #include "ui/design.hpp"
 #include "ui/icons.hpp"
 #include "utils/playback_history.hpp"
@@ -103,7 +104,7 @@ constexpr float KNOB_R_DRAG    = 10.0f;  // 悬停/聚焦/拖动时滑块半径�
 constexpr float TRANSPORT_D    = 64.0f;  // 播放/暂停主按钮直径
 [[maybe_unused]] constexpr float SIDE_D = 46.0f;  // 快退/快进按钮直径
 constexpr float SKIP_D         = 40.0f;  // 上一集/下一集按钮直径
-constexpr float SETTINGS_D     = 40.0f;  // 设置行按钮直径
+constexpr float SETTINGS_D     = 56.0f;  // 一级入口圆钮直径（P1-3：56×56）
 
 // 内容左右安全边距：随宽度按比例，但设上下限（掌机窄屏不贴边，
 // 桌面宽屏也不至于离得太远）。
@@ -402,6 +403,7 @@ MPVPlayerView::MPVPlayerView() {
             navigateOsdFocus(brls::FocusDirection::UP);
             return true;
         }
+        active_overlay_ = ActiveOverlay::Playlist;
         if (on_show_playlist_cb_) {
             on_show_playlist_cb_();
         } else {
@@ -477,6 +479,7 @@ MPVPlayerView::MPVPlayerView() {
     this->registerAction(i18n::tr("player.audio_track", "音轨选择"), brls::ControllerButton::BUTTON_X, [this, handleLocked]([[maybe_unused]] brls::View* view) {
         if (handleLocked()) return true;
         auto tracks = getTracks("audio");
+        active_overlay_ = ActiveOverlay::More;
         TrackSelectionDialog::showAudioDialog(tracks, [this](int track_id) {
             selectTrack("audio", track_id);
         });
@@ -486,6 +489,7 @@ MPVPlayerView::MPVPlayerView() {
     this->registerAction(i18n::tr("player.sub_track", "字幕设置"), brls::ControllerButton::BUTTON_Y, [this, handleLocked]([[maybe_unused]] brls::View* view) {
         if (handleLocked()) return true;
         auto tracks = getTracks("sub");
+        active_overlay_ = ActiveOverlay::Subtitle;
         TrackSelectionDialog::showSubtitleDialog(tracks, subtitle_delay_,
             [this](int track_id) { selectTrack("sub", track_id); },
             [this](float delay) { setSubtitleDelay(delay); },
@@ -994,6 +998,11 @@ void MPVPlayerView::renderMPV() {
 
 }
 
+void MPVPlayerView::markOverlayOpened(bool playlist) {
+    active_overlay_ = playlist ? ActiveOverlay::Playlist : ActiveOverlay::More;
+    brls::Logger::info("[osd] active_overlay={}", playlist ? "playlist" : "more");
+}
+
 // 在视频之上绘制 OSD 层。
 // 使用一次独立的 nanoVG 帧：nvgBeginFrame -> 绘制 -> nvgEndFrame。
 void MPVPlayerView::drawOverlay() {
@@ -1013,6 +1022,8 @@ void MPVPlayerView::drawOverlay() {
     bool has_overlay_activity = (mine && top && top != mine);
 
     if (!has_overlay_activity) {
+        active_overlay_ = ActiveOverlay::None;
+        overlay_in_front_ = false;
         drawHud(vg, r.x, r.y, r.w, r.h);
     } else {
         // 当有压栈的 Activity（如播放列表、音轨/字幕选择或退出对话框）时：
@@ -1034,6 +1045,16 @@ void MPVPlayerView::drawOverlay() {
             brls::Application::getInputType() != brls::InputType::TOUCH) {
             focus->frameHighlight(&frameContext);
         }
+
+        // 右侧抽屉（播放列表 / 更多）保留底部进度条、当前时间与一级入口：
+        // 面板高度已限制在控制栏上方，所以画在最上层不会与面板重叠。
+        // 同时把「当前打开」的入口按钮标为 active，并让 B 第二段直接退出播放页。
+        if (dynamic_cast<PlayerDrawerActivity*>(top)) {
+            osd_user_invoked_ = false;
+            overlay_in_front_ = true;
+            drawHud(vg, r.x, r.y, r.w, r.h, false);
+            overlay_in_front_ = false;
+        }
     }
 
     nvgEndFrame(vg);
@@ -1048,7 +1069,8 @@ void MPVPlayerView::drawOverlay() {
 //   结果是**整块 OSD 一个字都画不出来**，只看到一排空色块。
 //   这个 bug 曾存在很久而所有自动检查都通过（它们只看视频画面）。
 //   现在由 `verify_ui.py --only osd` 用纯黑视频做底来守卫。
-void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float height) {
+void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float height,
+                            bool with_top) {
     // 亮度蒙层模拟：仅在平台没有背光接口时使用（桌面 / macOS）。
     // Deck、安卓这类能真正改背光的设备上，再叠一层黑只会二次压暗。
     if (!backlight_capable_ && brightness_ < 0.99f) {
@@ -1128,7 +1150,8 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     // 便于脚本单独验证「字幕是否被控制栏遮挡」。
     static const bool osd_force_off = std::getenv("MUVIK_OSD_OFF") != nullptr;
     const bool osd_shown = !osd_force_off && !touch_locked_
-                        && osd_visible_ && (idle_ms < kOsdIdleTimeoutMs || seek_dragging_);
+                        && (overlay_in_front_ ||
+                            (osd_visible_ && (idle_ms < kOsdIdleTimeoutMs || seek_dragging_)));
 
     // ── OSD 渐显动画 ──
     // 目标翻转时记下起点 alpha 与时刻；每帧按耗时插值（帧率无关）。
@@ -1167,58 +1190,61 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     const bool mouse_mode = brls::Application::getInputType() == brls::InputType::MOUSE;
 
     // ═══════════════ 顶部：返回 + 片名 + 技术信息 ═══════════════
-    ui::scrimTop(vg, x, y + top_slide, width, osd::TOP_H, a);
+    if (with_top) {
+        // ═══════════════ 顶部：返回 + 片名 + 技术信息 ═══════════════
+        ui::scrimTop(vg, x, y + top_slide, width, osd::TOP_H, a);
 
-    // 顶部信息同一水平中心线：返回按钮 / 片名 / 分辨率徽标 / 时钟。
-    // 旧版把徽标放到第二行，片名与徽标各占一行且被分隔线穿过。
-    const float top_cy = y + 44.0f + top_slide;
-    const float clock_w = 96.0f;
-    const float title_x = x + m + 52.0f;
-    const auto& pal = ui::palette();
+        // 顶部信息同一水平中心线：返回按钮 / 片名 / 分辨率徽标 / 时钟。
+        // 旧版把徽标放到第二行，片名与徽标各占一行且被分隔线穿过。
+        const float top_cy = y + 44.0f + top_slide;
+        const float clock_w = 96.0f;
+        const float title_x = x + m + 52.0f;
+        const auto& pal = ui::palette();
 
-    struct BadgeItem { std::string text; bool accent; float w; };
-    std::vector<BadgeItem> badges;
-    float badges_total = 0.0f;
-    for (const auto& badge : format_badges_) {
-        const bool keep = badge.text == "HDR" || badge.text == ("10-" "BIT") ||
-                          badge.text == "SD" ||
-                          (badge.text.size() > 1 && badge.text.back() == 'p');
-        if (!keep) continue;
-        const float tw = ui::textWidth(vg, osd::FONT_BADGE, badge.text);
-        const float bw = tw + 18.0f;
-        badges.push_back({badge.text, badge.is_accent, bw});
-        badges_total += bw + (badges.size() > 1 ? 8.0f : 0.0f);
+        struct BadgeItem { std::string text; bool accent; float w; };
+        std::vector<BadgeItem> badges;
+        float badges_total = 0.0f;
+        for (const auto& badge : format_badges_) {
+            const bool keep = badge.text == "HDR" || badge.text == ("10-" "BIT") ||
+                              badge.text == "SD" ||
+                              (badge.text.size() > 1 && badge.text.back() == 'p');
+            if (!keep) continue;
+            const float tw = ui::textWidth(vg, osd::FONT_BADGE, badge.text);
+            const float bw = tw + 18.0f;
+            badges.push_back({badge.text, badge.is_accent, bw});
+            badges_total += bw + (badges.size() > 1 ? 8.0f : 0.0f);
+        }
+        const float badge_gap = 14.0f;
+        const float title_max = width - (title_x - x) - m - clock_w
+                                - (badges.empty() ? 0.0f : badges_total + badge_gap);
+        const float title_w = ui::textClipped(
+            vg, title_x, top_cy, osd::FONT_TITLE,
+            nvgRGBA(255, 255, 255, (int)(252 * a)),
+            NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, video_title_, std::max(80.0f, title_max));
+
+        // 格式徽标紧随片名右侧，同一水平中心线。
+        float cur_bx = title_x + title_w + (badges.empty() ? 0.0f : badge_gap);
+        const float badge_h = 20.0f;
+        const float badge_y = top_cy - badge_h * 0.5f;
+        for (const auto& badge : badges) {
+            const NVGcolor bg = badge.accent ? ui::rgba(pal.accent, 0.22f * a)
+                                             : nvgRGBA(255, 255, 255, (int)(22 * a));
+            const NVGcolor border = badge.accent ? ui::rgba(pal.accent, 0.70f * a)
+                                                 : nvgRGBA(255, 255, 255, (int)(45 * a));
+            const NVGcolor fg = badge.accent ? pal.accent
+                                             : nvgRGBA(255, 255, 255, (int)(220 * a));
+            ui::fillRoundRect(vg, cur_bx, badge_y, badge.w, badge_h, 5.0f, bg);
+            ui::strokeRoundRect(vg, cur_bx, badge_y, badge.w, badge_h, 5.0f, border, 1.0f);
+            ui::text(vg, cur_bx + badge.w * 0.5f, top_cy + 0.5f, osd::FONT_BADGE, fg,
+                     NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge.text);
+            cur_bx += badge.w + 8.0f;
+        }
+
+        // 右上角时钟：等宽数字排版，平稳无抖动
+        ui::tabularText(vg, x + width - m, top_cy, osd::FONT_TIME,
+                        nvgRGBA(255, 255, 255, (int)(150 * a)),
+                        NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, getCurrentTimeStr());
     }
-    const float badge_gap = 14.0f;
-    const float title_max = width - (title_x - x) - m - clock_w
-                            - (badges.empty() ? 0.0f : badges_total + badge_gap);
-    const float title_w = ui::textClipped(
-        vg, title_x, top_cy, osd::FONT_TITLE,
-        nvgRGBA(255, 255, 255, (int)(252 * a)),
-        NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, video_title_, std::max(80.0f, title_max));
-
-    // 格式徽标紧随片名右侧，同一水平中心线。
-    float cur_bx = title_x + title_w + (badges.empty() ? 0.0f : badge_gap);
-    const float badge_h = 20.0f;
-    const float badge_y = top_cy - badge_h * 0.5f;
-    for (const auto& badge : badges) {
-        const NVGcolor bg = badge.accent ? ui::rgba(pal.accent, 0.22f * a)
-                                         : nvgRGBA(255, 255, 255, (int)(22 * a));
-        const NVGcolor border = badge.accent ? ui::rgba(pal.accent, 0.70f * a)
-                                             : nvgRGBA(255, 255, 255, (int)(45 * a));
-        const NVGcolor fg = badge.accent ? pal.accent
-                                         : nvgRGBA(255, 255, 255, (int)(220 * a));
-        ui::fillRoundRect(vg, cur_bx, badge_y, badge.w, badge_h, 5.0f, bg);
-        ui::strokeRoundRect(vg, cur_bx, badge_y, badge.w, badge_h, 5.0f, border, 1.0f);
-        ui::text(vg, cur_bx + badge.w * 0.5f, top_cy + 0.5f, osd::FONT_BADGE, fg,
-                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge.text);
-        cur_bx += badge.w + 8.0f;
-    }
-
-    // 右上角时钟：等宽数字排版，平稳无抖动
-    ui::tabularText(vg, x + width - m, top_cy, osd::FONT_TIME,
-                    nvgRGBA(255, 255, 255, (int)(150 * a)),
-                    NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, getCurrentTimeStr());
 
     // ═══════════════ 底部：压边 + 进度条 + 时间 ═══════════════
     ui::scrimBottom(vg, x, y + height - osd::BOTTOM_H + bot_slide, width,
@@ -1387,25 +1413,39 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     // 早期版本用「半透明白底 8%」，在亮画面上等于没画——控件直接糊进视频里，
     // 只能靠图标的白线勉强辨认。压暗底色后图标才有稳定对比度。
     auto ghost = [&](float cx, float cy, float d, ui::Icon ic, float iconSize,
-                     TouchAction ac, OsdFocusItem f_item = OsdFocusItem::None) {
+                     TouchAction ac, OsdFocusItem f_item = OsdFocusItem::None,
+                     bool active = false) {
         const bool p = pressed(ac);
         const bool hov = mouse_mode && std::abs(mp.x - cx) <= d * 0.5f + 4.0f &&
                          std::abs(mp.y - cy) <= d * 0.5f + 4.0f;
         const bool f = (osd_focus_ == f_item) && !mouse_mode;
 
-        NVGcolor bg = f ? nvgRGBA(111, 199, 255, (int)(65 * a))
-                        : nvgRGBA(8, 10, 14, (int)((p ? 214 : (hov ? 190 : 156)) * a));
-        // 悬停只提亮底色，不增加描边宽度/亮度，避免与手柄焦点混淆。
-        NVGcolor border = f ? nvgRGBA(111, 199, 255, (int)(255 * a))
-                            : nvgRGBA(150, 216, 255, (int)((p ? 200 : 40) * a));
-        float stroke_w = f ? 2.5f : ((p) ? 1.6f : 1.0f);
-
-        if (f) {
-            ui::strokeCircle(vg, cx, cy, d * 0.5f + 3.0f,
-                             nvgRGBA(160, 223, 255, (int)(180 * a)), 3.0f);
+        // P1-3：当前打开 = #62C7F5 底 + #071018 图标；普通 = rgba(5,10,13,0.72)；
+        // 焦点 = 仅外圈 2px #62C7F5 描边（不叠加光晕）。
+        NVGcolor bg;
+        NVGcolor icon_color;
+        NVGcolor border;
+        float stroke_w = 1.0f;
+        if (active) {
+            bg = nvgRGBA(98, 199, 245, (int)(255 * a));
+            icon_color = nvgRGBA(7, 16, 24, (int)(255 * a));
+            border = nvgRGBA(98, 199, 245, (int)(255 * a));
+        } else {
+            const int alpha = (int)((p ? 230 : (hov ? 205 : 184)) * a);
+            bg = nvgRGBA(5, 10, 13, alpha);
+            icon_color = nvgRGBA(255, 255, 255, (int)(255 * a));
+            border = nvgRGBA(150, 216, 255, (int)((p ? 200 : 40) * a));
+            stroke_w = p ? 1.6f : 1.0f;
         }
-
-        ui::drawIconButton(vg, ic, cx, cy, d, iconSize, bg, white, border, stroke_w);
+        if (f && !active) {
+            ui::strokeCircle(vg, cx, cy, d * 0.5f + 2.0f,
+                             nvgRGBA(98, 199, 245, (int)(255 * a)), 2.0f);
+        }
+        if (f && active) {
+            ui::strokeCircle(vg, cx, cy, d * 0.5f + 2.0f,
+                             nvgRGBA(232, 245, 252, (int)(230 * a)), 2.0f);
+        }
+        ui::drawIconButton(vg, ic, cx, cy, d, iconSize, bg, icon_color, border, stroke_w);
         hit(cx, cy, d, ac);
     };
 
@@ -1534,27 +1574,27 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     struct RightTip { OsdFocusItem item; float cx; float w; std::string text; };
     std::vector<RightTip> right_tips;
     auto place = [&](ui::Icon ic, TouchAction ac, float iconSize, OsdFocusItem f_item,
-                     const std::string& tip) {
+                     const std::string& tip, bool active = false) {
         const float cx = right - osd::SETTINGS_D * 0.5f;
-        ghost(cx, scy, osd::SETTINGS_D, ic, iconSize, ac, f_item);
+        ghost(cx, scy, osd::SETTINGS_D, ic, iconSize, ac, f_item, active);
         right_tips.push_back({f_item, cx, osd::SETTINGS_D, tip});
         right = cx - osd::SETTINGS_D * 0.5f - 12.0f;
     };
 
-    // 更多（低频设置：A-B / 睡眠 / 字幕样式 / 音轨 / 画面 / 锁定）
-    place(ui::Icon::Sliders, TouchAction::More, 17.0f, OsdFocusItem::More,
-          i18n::tr("player.osd_tip_more", "更多 · 倍速/音轨"));
-    // 选集（播放列表抽屉）
-    place(ui::Icon::Playlist, TouchAction::Playlist, 17.0f, OsdFocusItem::Playlist,
-          i18n::tr("player.osd_tip_playlist", "播放列表"));
-
-    // 倍速与音轨收进「更多」抽屉：右下角只保留 3 个圆形一级入口
-    //（更多 / 播放列表 / 字幕），降低掌机误触与视觉密度。
+    // P1-3：固定顺序「字幕 / 播放列表 / 更多」，56×56、图标 22、间距 12。
+    // 从右向左排布，因此先放最右的「更多」。
+    place(ui::Icon::Sliders, TouchAction::More, 22.0f, OsdFocusItem::More,
+          i18n::tr("player.osd_tip_more", "更多 · 倍速/音轨"),
+          active_overlay_ == ActiveOverlay::More);
+    place(ui::Icon::Playlist, TouchAction::Playlist, 22.0f, OsdFocusItem::Playlist,
+          i18n::tr("player.osd_tip_playlist", "播放列表"),
+          active_overlay_ == ActiveOverlay::Playlist);
 
     const bool subs_on = selected_sid_ > 0;
     place(subs_on ? ui::Icon::Subtitles : ui::Icon::SubtitlesOff,
-          TouchAction::SubtitleTrack, 17.0f, OsdFocusItem::SubtitleTrack,
-          i18n::tr("player.osd_tip_subtitle", "字幕"));
+          TouchAction::SubtitleTrack, 22.0f, OsdFocusItem::SubtitleTrack,
+          i18n::tr("player.osd_tip_subtitle", "字幕"),
+          active_overlay_ == ActiveOverlay::Subtitle);
 
     // 右侧四个入口的文字提示：鼠标悬停 350ms / 手柄聚焦 250ms。
     OsdFocusItem hovered = OsdFocusItem::None;
@@ -1592,16 +1632,15 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
     if (tip_item != OsdFocusItem::None) {
         for (const auto& t : right_tips) {
             if (t.item != tip_item) continue;
-            const float tw = ui::textWidth(vg, 13.0f, t.text);
+            const float tw = ui::textWidth(vg, 14.0f, t.text);
             const float pw = tw + 20.0f;
             const float ph = 26.0f;
             const float px = std::clamp(t.cx - pw * 0.5f, x + m, x + width - m - pw);
-            const float py = scy - osd::SETTINGS_D * 0.5f - 8.0f - ph;
-            ui::fillRoundRect(vg, px, py, pw, ph, 7.0f,
-                              nvgRGBA(16, 25, 35, (int)(240 * a)));
-            ui::strokeRoundRect(vg, px, py, pw, ph, 7.0f,
-                                nvgRGBA(255, 255, 255, (int)(36 * a)), 1.0f);
-            ui::text(vg, px + pw * 0.5f, py + ph * 0.5f + 0.5f, 13.0f,
+            // P1-3：标签紧邻按钮下方，背景 #101923E6、圆角 6、内边距 6×10。
+            const float py = scy + osd::SETTINGS_D * 0.5f + 8.0f;
+            ui::fillRoundRect(vg, px, py, pw, ph, 6.0f,
+                              nvgRGBA(16, 25, 35, (int)(230 * a)));
+            ui::text(vg, px + pw * 0.5f, py + ph * 0.5f + 0.5f, 14.0f,
                      nvgRGBA(255, 255, 255, (int)(245 * a)),
                      NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, t.text);
             break;
@@ -1683,6 +1722,7 @@ void MPVPlayerView::performTouchAction(TouchAction action) {
                 brls::Application::notify(i18n::tr("player.no_more_subs", "没有可切换的字幕"));
                 break;
             }
+            active_overlay_ = ActiveOverlay::Subtitle;
             TrackSelectionDialog::showSubtitleDialog(tracks, subtitle_delay_,
                 [this](int track_id) { selectTrack("sub", track_id); },
                 [this](float delay) { setSubtitleDelay(delay); },
@@ -1699,10 +1739,12 @@ void MPVPlayerView::performTouchAction(TouchAction action) {
             toggleTouchLock();
             break;
         case TouchAction::Playlist:
+            active_overlay_ = ActiveOverlay::Playlist;
             if (on_show_playlist_cb_)
                 on_show_playlist_cb_();
             break;
         case TouchAction::More:
+            active_overlay_ = ActiveOverlay::More;
             if (on_show_more_cb_)
                 on_show_more_cb_();
             break;

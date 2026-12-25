@@ -80,6 +80,8 @@ private:
     std::chrono::steady_clock::time_point menu_t0_{};
     std::chrono::steady_clock::time_point press_t0_{};
     bool menu_press_ = false;
+    bool hover_active_ = false;
+    std::chrono::steady_clock::time_point hover_t0_{};
 };
 
 } // namespace muvik

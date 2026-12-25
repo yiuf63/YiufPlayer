@@ -797,9 +797,19 @@ bool Application::setInputType(InputType type)
     }
 
     globalInputTypeChangeEvent.fire(type);
-    // 提示栏键帽跟着输入设备切换（手柄图标 / Enter·Esc / 左键·右键）。
-    // 原先只发 inputTypeChange，Hints 订阅的是 hintsUpdate，导致
-    // 第一次切到键盘后底栏图标仍是手柄字形，直到焦点变化才刷新。
+
+    // P2-4：提示栏设备切换延迟 500ms（避免鼠标轻动立即改成鼠标提示）。
+    // 期间若输入设备又变化，则重置计时；真正切换后再刷新提示。
+    if (type != hintInputType)
+    {
+        pendingHintInputType = type;
+        hintSwitchPending    = true;
+        hintSwitchAt         = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    }
+    else
+    {
+        hintSwitchPending = false;
+    }
     globalHintsUpdateEvent.fire();
 
     return true;
@@ -963,6 +973,20 @@ bool Application::handleAction(const ActionType type, const int button, const bo
 
 void Application::frame()
 {
+    // P2-4：500ms 防抖后切换底部提示的输入设备语义。
+    if (hintSwitchPending && std::chrono::steady_clock::now() >= hintSwitchAt)
+    {
+        hintSwitchPending = false;
+        if (pendingHintInputType != hintInputType)
+        {
+            hintInputType = pendingHintInputType;
+            Logger::info("[hint] 底栏提示设备切换为 {}（防抖 500ms）",
+                         hintInputType == InputType::MOUSE ? "MOUSE" :
+                         (hintInputType == InputType::KEYBOARD ? "KEYBOARD" : "GAMEPAD"));
+            globalHintsUpdateEvent.fire();
+        }
+    }
+
     // 延迟显示文本输入期间排队的通知（关闭 300ms 后，同类去重）。
     if (!pendingNotifications.empty() && !Application::isTextInputActive())
     {

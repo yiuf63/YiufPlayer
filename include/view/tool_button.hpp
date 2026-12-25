@@ -43,6 +43,8 @@ public:
     // 选项 chip 模式：已选中且聚焦时保持浅蓝底 + 额外 2dp 白色描边，
     // 不再整块翻成实心强调色（与「主操作按钮」区分）。
     void setChipMode(bool chip) { chip_mode_ = chip; }
+    // 鼠标悬停 300ms 显示的小提示（字幕偏移按钮等）。
+    void setTooltip(std::string tip) { tooltip_ = std::move(tip); }
 
 private:
     void draw(NVGcontext* vg, float x, float y, float width, float height,
@@ -58,6 +60,9 @@ private:
     bool compact_ = false;
     bool chip_mode_ = false;
     bool enabled_ = true;
+    std::string tooltip_;
+    bool hover_active_ = false;
+    std::chrono::steady_clock::time_point hover_t0_{};
 
 public:
     // 按文字估算宽度（中文按 1 个字宽，ASCII 按 0.55）。构造按钮前先算宽。

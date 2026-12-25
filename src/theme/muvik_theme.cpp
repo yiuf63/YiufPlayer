@@ -32,8 +32,8 @@ namespace muvik {
 DisabledColors deriveDisabledColors(const ui::Palette& p) {
     const bool is_dark = (p.bg.r < 0.5f);
     DisabledColors out;
-    // 禁用文字：从主文字向背景靠 58% —— 明显变暗，但仍可辨认
-    out.text   = ui::mix(p.text, p.bg, 0.58f);
+    // 禁用文字：固定角色色（深 #596674 / 浅 #91A0AC），保证三套主题语义一致。
+    out.text   = p.textDisabled;
     // 禁用底色：从二级表面向背景靠。浅色主题靠得更多（0.55），
     // 否则浅底上的「稍深一点的面」看起来像一块脏斑。
     out.fill   = ui::mix(p.surfaceRaised, p.bg, is_dark ? 0.30f : 0.55f);
@@ -87,7 +87,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     set(t, "brls/applet_frame/separator", p.bg);
     set(t, "brls/text",       p.text);
     set(t, "brls/text_disabled", text_disabled);
-    set(t, "brls/backdrop",   nvgRGBA(0, 0, 0, 190));
+    set(t, "brls/backdrop",   nvgRGBA(0, 0, 0, 173));  // rgba(0,0,0,0.68)
     set(t, "brls/accent",     p.accent);
 
     set(t, "brls/click_pulse", ui::rgba(p.accent, 0.15f));
@@ -137,10 +137,8 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     // 主动作 #67BCEB、焦点 #3C8EBB + #8BD8FF；OLED 压到 #151A1F/#202830；
     // light 面板 #F2F5F7、键 #D9E2EA、主动作 #117FB4（不整屏灰洗）。
     const bool oled_theme = dark_theme && p.bg.r < 0.01f;
-    const NVGcolor kb_scrim = oled_theme
-        ? nvgRGBA(0, 0, 0, 173)                     // rgba(0,0,0,0.68)
-        : (dark_theme ? nvgRGBA(3, 7, 11, 148)      // rgba(3,7,11,0.58)
-                      : nvgRGBA(30, 38, 46, 89));   // rgba(30,38,46,0.35)
+    // 遮罩统一 #000000 70%（评审 P0-1）：底层页面只负责变暗，不参与文字对比。
+    const NVGcolor kb_scrim = nvgRGBA(0, 0, 0, 179);
     // 编辑条与键盘外壳使用不透明表面色（仅背景遮罩保留透明度），
     // 避免底层导航胶囊/文字从编辑条内部透出。
     const NVGcolor kb_panel = oled_theme ? nvgRGB(0x14, 0x19, 0x1E)
@@ -155,8 +153,8 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
                                               : nvgRGB(0xFF, 0xFF, 0xFF));
     const NVGcolor kb_text = dark_theme ? nvgRGB(0xF2, 0xF5, 0xF7)
                                         : nvgRGB(0x1B, 0x26, 0x32);
-    const NVGcolor kb_text_muted = oled_theme ? nvgRGB(0x93, 0xA4, 0xB6)
-                                 : (dark_theme ? nvgRGB(0x9A, 0xAA, 0xBD)
+    const NVGcolor kb_text_muted = oled_theme ? nvgRGB(0x9E, 0xAD, 0xBC)
+                                 : (dark_theme ? nvgRGB(0x9E, 0xAD, 0xBC)
                                                : nvgRGB(0x56, 0x66, 0x73));
     const NVGcolor kb_cursor = dark_theme ? nvgRGB(0x74, 0xC7, 0xF4)
                                           : nvgRGB(0x11, 0x7F, 0xB4);
@@ -164,7 +162,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
                               : (dark_theme ? nvgRGBA(0, 0, 0, 71)
                                             : nvgRGBA(20, 30, 40, 46));
     const NVGcolor kb_key_fill = oled_theme ? nvgRGB(0x20, 0x28, 0x30)
-                                : (dark_theme ? nvgRGB(0x29, 0x39, 0x4A)
+                                : (dark_theme ? nvgRGB(0x24, 0x34, 0x47)
                                               : nvgRGB(0xD9, 0xE2, 0xEA));
     const NVGcolor kb_key_text = dark_theme ? nvgRGB(0xE8, 0xED, 0xF2)
                                             : nvgRGB(0x1B, 0x26, 0x32);
@@ -188,7 +186,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
                                    : (dark_theme ? nvgRGB(0x35, 0x49, 0x5B)
                                                  : nvgRGB(0xA9, 0xB9, 0xC7));
     const NVGcolor kb_focus_fill = nvgRGB(0x27, 0x7F, 0xA8);
-    const NVGcolor kb_focus_ring = nvgRGB(0x91, 0xDF, 0xFF);
+    const NVGcolor kb_focus_ring = nvgRGB(0x62, 0xC7, 0xF5);
     const NVGcolor kb_status_success = dark_theme ? nvgRGB(0x70, 0xCA, 0xFA)
                                                   : nvgRGB(0x11, 0x7F, 0xB4);
     const NVGcolor kb_status_warn = dark_theme ? nvgRGB(0xF2, 0xB6, 0x6D)
@@ -197,7 +195,7 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
                                 : (dark_theme ? nvgRGB(0x22, 0x31, 0x40)
                                               : nvgRGB(0xD9, 0xE2, 0xEA));
     const NVGcolor kb_hint_border = oled_theme ? nvgRGB(0x30, 0x3C, 0x47)
-                                   : (dark_theme ? nvgRGB(0x35, 0x49, 0x5B)
+                                   : (dark_theme ? nvgRGB(0x30, 0x44, 0x55)
                                                  : nvgRGB(0x9F, 0xB1, 0xC1));
     set(t, "muvik/keyboard/scrim", kb_scrim);
     set(t, "muvik/keyboard/panel", kb_panel);
@@ -205,7 +203,18 @@ void applyPaletteTo(brls::Theme& t, const ui::Palette& p) {
     set(t, "muvik/keyboard/editor_bg", kb_editor_bg);
     set(t, "muvik/keyboard/editor_border", kb_panel_border);
     set(t, "muvik/keyboard/input_bg", kb_input_bg);
-    set(t, "muvik/keyboard/input_border", dark_theme ? nvgRGB(0x6C, 0xCB, 0xFF) : nvgRGB(0x11, 0x7F, 0xB4));
+    set(t, "muvik/keyboard/input_border", dark_theme ? nvgRGB(0x62, 0xC7, 0xF5) : nvgRGB(0x11, 0x7F, 0xB4));
+    set(t, "muvik/keyboard/input_border_dim", oled_theme ? nvgRGB(0x2A, 0x35, 0x40)
+                                             : (dark_theme ? nvgRGB(0x34, 0x48, 0x5A)
+                                                           : nvgRGB(0xC3, 0xD0, 0xDC)));
+    set(t, "muvik/keyboard/panel_inactive", oled_theme ? nvgRGB(0x10, 0x14, 0x18)
+                                              : (dark_theme ? nvgRGB(0x24, 0x34, 0x47)
+                                                            : nvgRGB(0xE7, 0xED, 0xF3)));
+    set(t, "muvik/keyboard/dim_key", dark_theme ? nvgRGB(0x24, 0x34, 0x47)
+                                                : nvgRGB(0xC9, 0xD5, 0xDF));
+    set(t, "muvik/keyboard/dim_key_focus", dark_theme ? nvgRGB(0x2D, 0x9B, 0xCB)
+                                                      : nvgRGB(0x11, 0x7F, 0xB4));
+    set(t, "muvik/keyboard/dim_key_text", nvgRGB(0xFF, 0xFF, 0xFF));
     set(t, "muvik/keyboard/text", kb_text);
     set(t, "muvik/keyboard/text_muted", kb_text_muted);
     set(t, "muvik/keyboard/cursor", kb_cursor);
@@ -569,7 +578,7 @@ void applyMuvikTheme(bool force_reapply) {
         // 瘦身成紧凑胶囊：键帽 22×20、文案 13.5、组间距 8。视觉重量降下来，
         // 底栏不再像机顶盒说明书压过内容。Hint 自绘见
         // external/borealis/PATCHES.md 修改 22。
-        style.addMetric("brls/applet_frame/footer_height", 72.0f);
+        style.addMetric("brls/applet_frame/footer_height", 64.0f);
         style.addMetric("brls/hints/footer_margin_sides", 48.0f);
         style.addMetric("brls/hints/footer_padding_sides", 0.0f);
         style.addMetric("brls/hints/footer_padding_top_bottom", 0.0f);

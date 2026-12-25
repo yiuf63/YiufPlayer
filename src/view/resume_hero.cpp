@@ -273,7 +273,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             if (!meta.empty()) {
                 ui::textClipped(vg, left, metaY,
                                 ui::font::detail(),
-                                ui::hex(0xD0D9E2),
+                                ui::hex(0xC6D3DF),
                                 NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, meta,
                                 width * 0.55f);
             }
@@ -281,17 +281,18 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
 
         // 进度条 + 百分比：设计稿是「细条 + 右端百分比」，在片名下方
         const float barW = width * 0.30f;
-        ui::fillRoundRect(vg, left, barY, barW, 4.0f, 2.0f, ui::hex(0x53606A));
+        // P1-1：轨道 #536170、进度 #62C7F5；百分比与进度条垂直居中 16px/600。
+        ui::fillRoundRect(vg, left, barY, barW, 4.0f, 2.0f, ui::hex(0x536170));
         if (ratio > 0.0f) {
             ui::fillRoundRect(vg, left, barY, barW * ratio, 4.0f, 2.0f,
-                              ui::hex(0x62C7F2));
+                              ui::hex(0x62C7F5));
         }
         {
             char pct[8];
             std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(ratio * 100.0f));
-            ui::text(vg, left + barW + 12.0f, barY + 2.0f, ui::font::detail(),
-                     ui::hex(0xDCE7EF),
-                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pct);
+            ui::text(vg, left + barW + 12.0f, barY + 2.0f,
+                     16.0f * ui::font::scale(), ui::hex(0xE8F5FC),
+                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pct, ui::Weight::Strong);
         }
 
         // 两个按钮：主按钮（冰蓝填充）+ 次按钮（描边）
@@ -309,7 +310,7 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             if (fa > 0.01f) {
                 ui::strokeRoundRect(vg, left - 2.0f, btnY - 2.0f, pw + 4.0f,
                                     btnH + 4.0f, btnH * 0.5f + 2.0f,
-                                    ui::rgba(ui::hex(0xFFFFFF), fa), 2.0f);
+                                    ui::rgba(pal.accent, fa), 2.0f);
             }
             ui::drawIcon(vg, ui::Icon::Play, left + 19.0f, btnY + btnH * 0.5f,
                          13.0f, pal.accentInk, 2.0f);

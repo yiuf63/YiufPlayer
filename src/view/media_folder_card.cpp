@@ -141,10 +141,11 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     // 叠印之后必须压一层底部渐变，否则浅色画面上文字读不出来 ——
     // 这与续播区遇到的是同一类问题。
     {
-        const float scrim_h = ch * 0.48f;
+        // P2-2 固定渐变：底部 rgba(0,0,0,0.86)，向上 120px 过渡到透明。
+        const float scrim_h = std::min(120.0f, ch * 0.85f);
         NVGpaint g = nvgLinearGradient(vg, 0, cy + ch - scrim_h, 0, cy + ch,
                                        nvgRGBAf(0, 0, 0, 0.0f),
-                                       nvgRGBAf(0, 0, 0, 0.88f));
+                                       nvgRGBAf(0, 0, 0, 0.86f));
         nvgBeginPath(vg);
         // 只给下方两个角倒角；整块矩形会盖住图片的圆角，露出黑色直角。
         nvgRoundedRectVarying(vg, cx, cy + ch - scrim_h, cw, scrim_h,
@@ -153,8 +154,8 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
         nvgFill(vg);
     }
 
-    const float tx = cx + 14.0f;
-    const float maxW = cw - 28.0f;
+    const float tx = cx + 24.0f;
+    const float maxW = cw - 48.0f;
 
     std::string sub;
     if (videos_ > 0) sub += std::to_string(videos_) + " " + i18n::tr("common.videos", "视频");
@@ -164,30 +165,47 @@ void MediaFolderCard::draw(NVGcontext* vg, float x, float y, float width, float 
     }
     if (sub.empty()) sub = i18n::tr("common.empty", "空文件夹");
 
-    // 副标题在下、主标题在上，都贴卡片底部
-    const float sub_y = cy + ch - 17.0f;
-    const float title_y = sub_y - 24.0f;
+    // P2-2：左右 24 / 底部 20；标题 24/600、副信息 16/400、间距 6。
+    const float title_fs = 24.0f * ui::font::scale();
+    const float sub_fs = 16.0f * ui::font::scale();
+    const float sub_y = cy + ch - 20.0f - sub_fs * 0.5f;
+    const float title_y = sub_y - sub_fs * 0.5f - 6.0f - title_fs * 0.5f;
 
     // 叠印在图片上的副标题固定浅色，不随浅色主题反转成深字。
-    ui::textClipped(vg, tx, sub_y, ui::font::detail(),
-                    ui::hex(0xE6ECF2, 0.92f),
+    ui::textClipped(vg, tx, sub_y, sub_fs, ui::hex(0xE6ECF2, 0.92f),
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, sub, maxW);
 
-    ui::textClipped(vg, tx, title_y, ui::font::title(),
-                    ui::hex(0xFFFFFF),
-                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name_, maxW,
-                    ui::Weight::Strong);
+    const std::string shown_name = ui::ellipsize(vg, title_fs, name_, maxW);
+    ui::text(vg, tx, title_y, title_fs, ui::hex(0xFFFFFF),
+             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, shown_name, ui::Weight::Strong);
 
-    // 未聚焦：一圈极淡界线把卡片从页面底上托出来；聚焦：强调色描边
-    // + 克制的柔光。旧版聚焦光晕过强，近看像一圈发光灯带。
+    // 悬停仅提升亮度 6%，不改变边框/尺寸；选中 2px #62C7F5 外框。
+    if (hovered && !focused) {
+        ui::fillRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0xFFFFFF, 0.06f));
+    }
     if (focused) {
-        ui::drawFocusGlow(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.9f));
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0x73CEFA), 2.0f);
-    } else if (hovered) {
-        // 鼠标悬停：1dp #4E829D 描边（不抢导航焦点）。
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0x4E829D), 1.0f);
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, pal.accent, 2.0f);
     } else {
         ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.55f), 1.0f);
+    }
+
+    // 鼠标悬停 500ms 显示完整标题 tooltip；手柄焦点不弹悬浮层。
+    if (hovered && !focused && shown_name != name_) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!hover_active_) { hover_active_ = true; hover_t0_ = now; }
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - hover_t0_).count() >= 500) {
+            const float tw = ui::textWidth(vg, ui::font::detail(), name_);
+            const float bw = std::min(maxW, tw + 20.0f);
+            const float bh = 28.0f;
+            const float bx = std::clamp(tx, cx + 8.0f, cx + cw - bw - 8.0f);
+            const float by = std::max(cy + 8.0f, title_y - title_fs * 0.5f - bh - 8.0f);
+            ui::fillRoundRect(vg, bx, by, bw, bh, 6.0f, ui::hex(0x101923, 0.90f));
+            ui::textClipped(vg, bx + 10.0f, by + bh * 0.5f, ui::font::detail(),
+                            ui::hex(0xF2F5F7),
+                            NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, name_, bw - 20.0f);
+        }
+    } else {
+        hover_active_ = false;
     }
 
     // 右上角 ··· 选项按钮：悬停或键盘/手柄聚焦时 100ms 淡入；

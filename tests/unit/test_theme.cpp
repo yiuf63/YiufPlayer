@@ -125,6 +125,41 @@ int main() {
         }
     }
 
+    TEST_BEGIN("P1-1 文字角色与遮罩对比度（三套主题）");
+    {
+        auto rel_lum = [](NVGcolor c) {
+            auto lin = [](float v) {
+                return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+            };
+            return 0.2126f * lin(c.r) + 0.7152f * lin(c.g) + 0.0722f * lin(c.b);
+        };
+        auto contrast = [&](NVGcolor a, NVGcolor b) {
+            const float la = rel_lum(a), lb = rel_lum(b);
+            const float hi = std::max(la, lb), lo = std::min(la, lb);
+            return (hi + 0.05f) / (lo + 0.05f);
+        };
+        auto near = [](NVGcolor c, unsigned rgb, float eps = 0.012f) {
+            return std::fabs(c.r - ((rgb >> 16) & 0xFF) / 255.0f) < eps &&
+                   std::fabs(c.g - ((rgb >> 8) & 0xFF) / 255.0f) < eps &&
+                   std::fabs(c.b - (rgb & 0xFF) / 255.0f) < eps;
+        };
+        const auto& d = ui::getBuiltinDarkPalette();
+        const auto& l = ui::getBuiltinLightPalette();
+        const auto& o = ui::getBuiltinOledPalette();
+        CHECK_TRUE(contrast(d.textDim, d.bg) >= 4.5f, "暗色正文对比度 >= 4.5");
+        CHECK_TRUE(contrast(d.textMute, d.bg) >= 4.5f, "暗色辅助信息对比度 >= 4.5");
+        CHECK_TRUE(near(d.text, 0xF2F5F7), "暗色主标题 #F2F5F7");
+        CHECK_TRUE(near(d.textDim, 0xB4C2D0), "暗色正文 #B4C2D0");
+        CHECK_TRUE(near(d.textMute, 0x8292A2), "暗色辅助 #8292A2");
+        CHECK_TRUE(near(d.textDisabled, 0x596674), "暗色禁用 #596674");
+        CHECK_TRUE(contrast(l.textDim, l.bg) >= 4.5f, "浅色正文对比度 >= 4.5");
+        CHECK_TRUE(near(l.textDim, 0x53687A), "浅色正文 #53687A");
+        CHECK_TRUE(near(l.textDisabled, 0x91A0AC), "浅色禁用 #91A0AC");
+        CHECK_TRUE(near(d.scrim, 0x000000) && std::fabs(d.scrimAlpha - 0.68f) < 0.01f,
+                   "暗色遮罩 #000 68%");
+        CHECK_TRUE(near(o.textDisabled, 0x596674), "OLED 禁用色与暗色角色一致");
+    }
+
     TEST_BEGIN("动效缓动工具 easeOut");
     // 端点：必须精确落在 0 / 1，否则动画会残留半截不透明度
     CHECK_TRUE(std::abs(ui::easeOut(0.0f) - 0.0f) < 1e-6f, "t=0 → 0");

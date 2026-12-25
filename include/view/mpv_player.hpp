@@ -171,6 +171,8 @@ public:
     void setOnShowPlaylistCallback(std::function<void()> cb) { on_show_playlist_cb_ = cb; }
     // 打开「更多」抽屉（A-B 循环 / 睡眠定时 / 字幕样式 / 音轨 / 画面比例 / 锁定）。
     void setOnShowMoreCallback(std::function<void()> cb) { on_show_more_cb_ = cb; }
+    // 当前打开的一级抽屉入口（播放列表 / 更多），用于 OSD 出口高亮。
+    void markOverlayOpened(bool playlist);
 
     // Borealis 绘制与事件
     void draw(NVGcontext* vg, float x, float y, float width, float height, brls::Style style, brls::FrameContext* ctx) override;
@@ -181,9 +183,20 @@ private:
     void renderMPV();
     void blitVideoTexture(int dst_x, int dst_y, int dst_w, int dst_h);
     void drawOverlay();
-    void drawHud(NVGcontext* vg, float x, float y, float width, float height);
+    void drawHud(NVGcontext* vg, float x, float y, float width, float height,
+                 bool with_top = true);
 
     // 手柄 OSD 导航焦点项
+    // 一级入口当前打开态（字幕 / 播放列表 / 更多）。
+    enum class ActiveOverlay {
+        None = 0,
+        Subtitle,
+        Playlist,
+        More,
+    };
+    ActiveOverlay active_overlay_ = ActiveOverlay::None;
+    bool overlay_in_front_ = false;
+
     enum class OsdFocusItem {
         None = 0,
         ProgressBar,

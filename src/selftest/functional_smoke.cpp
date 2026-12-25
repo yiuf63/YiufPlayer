@@ -605,12 +605,25 @@ void runFunctionalSmoke() {
     // popActivity() 带退出动画，是**异步**的：在同一个回调里立刻读
     // 栈深，看到的还是旧值 2。第一版写成一步，于是稳定报
     // 「深度 2 -> 2」—— 看起来像 B 键没生效，实际是断言时机错了。
-    steps.push_back({200, "按 B 取消", []() {
+    steps.push_back({200, "按 B 关闭虚拟键盘（第一段）", []() {
         brls::Application::injectButton(brls::BUTTON_B);
     }});
 
-    steps.push_back({400, "确认软键盘已关闭", []() {
-        check("按 B 后离开软键盘", stackDepth() < 2,
+    steps.push_back({250, "确认第一段 B 只关闭键盘回到输入框", []() {
+        auto* top = brls::Application::getTopActivity();
+        auto* dlg = top ? dynamic_cast<brls::EditTextDialog*>(top->getContentView()) : nullptr;
+        check("第一段 B 关闭虚拟键盘但仍停留在搜索弹窗",
+              dlg != nullptr && dlg->isKeyboardClosed() && dlg->isInputFocused(),
+              dlg ? std::string("closed=") + (dlg->isKeyboardClosed() ? "1" : "0")
+                    : "弹窗已关闭");
+    }});
+
+    steps.push_back({200, "再按 B 取消弹窗（第二段）", []() {
+        brls::Application::injectButton(brls::BUTTON_B);
+    }});
+
+    steps.push_back({400, "确认软键盘弹窗已关闭", []() {
+        check("第二段 B 后离开软键盘弹窗", stackDepth() < 2,
               "深度=" + std::to_string(stackDepth()));
     }});
 
@@ -1203,13 +1216,24 @@ void runPcInputSmoke() {
               "文本=" + dlg->getText());
         brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
     }});
-    steps.push_back({150, "[pc] 松开 Esc", [st]() {
+    steps.push_back({150, "[pc] 松开 Esc（第一段关闭虚拟键盘）", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
+        auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
+        check("[pc] 第一段 Esc 关闭虚拟键盘并回到输入框",
+              dlg != nullptr && dlg->isKeyboardClosed() && dlg->isInputFocused(),
+              dlg ? std::string("closed=") + (dlg->isKeyboardClosed() ? "1" : "0")
+                    : "弹窗已关闭");
+    }});
+    steps.push_back({200, "[pc] 再按 Esc（第二段关闭弹窗）", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
+    }});
+    steps.push_back({150, "[pc] 松开第二次 Esc", [st]() {
         brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
     }});
     steps.push_back({400, "[pc] 断言 Esc 取消输入", [st]() {
         auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
             brls::Application::getTopActivity());
-        check("[pc] Esc 取消文本输入并返回列表",
+        check("[pc] 两段 Esc 取消文本输入并返回列表",
               stackDepth() == 1 && !dynamic_cast<brls::EditTextDialog*>(topContent()),
               "栈深=" + std::to_string(stackDepth()));
         if (fb) check("[pc] 取消时搜索词不被改写", fb->searchQueryForTest().empty(),
@@ -1240,6 +1264,72 @@ void runPcInputSmoke() {
         if (fb) check("[pc] Enter 提交后搜索词生效",
                       fb->searchQueryForTest() == "Clip",
                       "query=" + fb->searchQueryForTest());
+        // 再开一次：输入 Z 后点击遮罩 → 关闭弹窗但保留查询词。
+        if (fb) fb->promptSearch();
+    }});
+    steps.push_back({300, "[pc] 输入 Z 准备测试遮罩点击", [st]() {
+        auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
+        if (!dlg) { check("[pc] 遮罩测试弹窗打开", false); return; }
+        auto* im = brls::Application::getPlatform()->getInputManager();
+        if (im) im->getKeyboardCharInputEvent()->fire((unsigned int)'Z');
+        check("[pc] 遮罩测试前文本追加成功", dlg->getText() == "ClipZ",
+              "文本=" + dlg->getText());
+    }});
+    steps.push_back({120, "[pc] 点击遮罩空白处（按下）", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(20.0f, 20.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({120, "[pc] 点击遮罩空白处（抬起）", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(20.0f, 20.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({450, "[pc] 断言点击遮罩只关闭弹窗并保留查询词", [st]() {
+        auto* fb = dynamic_cast<muvik::FileBrowserActivity*>(
+            brls::Application::getTopActivity());
+        check("[pc] 点击遮罩关闭搜索弹窗",
+              stackDepth() == 1 && !dynamic_cast<brls::EditTextDialog*>(topContent()),
+              "栈深=" + std::to_string(stackDepth()));
+        if (fb) check("[pc] 点击遮罩后查询词保留（不清空）",
+                      fb->searchQueryForTest() == "ClipZ",
+                      "query=" + fb->searchQueryForTest());
+        if (fb) fb->promptSearch();
+    }});
+    steps.push_back({350, "[pc] 点击输入框（按下）", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(640.0f, 287.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), true, false, false);
+    }});
+    steps.push_back({120, "[pc] 点击输入框（抬起）", [st]() {
+        brls::Application::injectRawMouse(
+            brls::Point(640.0f, 287.0f), brls::Point(0.0f, 0.0f),
+            brls::Point(0.0f, 0.0f), false, false, false);
+    }});
+    steps.push_back({250, "[pc] 断言点击输入框保留虚拟键盘且仅文本焦点", [st]() {
+        auto* dlg = dynamic_cast<brls::EditTextDialog*>(topContent());
+        check("[pc] 点击输入框保留虚拟键盘",
+              dlg != nullptr && !dlg->isKeyboardClosed() && dlg->isInputFocused(),
+              dlg ? std::string("closed=") + (dlg->isKeyboardClosed() ? "1" : "0") +
+                    " input=" + (dlg->isInputFocused() ? "1" : "0")
+                  : "弹窗已关闭");
+    }});
+    steps.push_back({200, "[pc] Esc 关闭虚拟键盘（第一段）", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
+    }});
+    steps.push_back({150, "[pc] 松开 Esc（第一段）", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
+    }});
+    steps.push_back({200, "[pc] Esc 关闭搜索弹窗（第二段）", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, true);
+    }});
+    steps.push_back({150, "[pc] 松开 Esc（第二段）", [st]() {
+        brls::Application::injectKeyState(BRLS_KBD_KEY_ESCAPE, false);
+    }});
+    steps.push_back({400, "[pc] 断言收尾关闭弹窗", [st]() {
+        check("[pc] 收尾两段 Esc 关闭搜索弹窗",
+              stackDepth() == 1 && !dynamic_cast<brls::EditTextDialog*>(topContent()),
+              "栈深=" + std::to_string(stackDepth()));
     }});
 
     steps.push_back({350, "[pc] 汇总", []() {

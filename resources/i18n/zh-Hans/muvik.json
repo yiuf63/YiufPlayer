@@ -641,6 +641,9 @@
     "season_prefix": "第 ",
     "season_suffix": " 季",
     "resume_ep_dot": "继续播放 · 第 ",
+    "replay_ep_dot": "从头播放 · 第 ",
+    "play_ep_prefix": "播放 · 第 ",
+    "interrupted": "播放中断",
     "play_ep1": "播放第 1 集",
     "played_prefix": "已播放 "
   },

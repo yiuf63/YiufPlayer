@@ -344,6 +344,7 @@ void PlayerActivity::showPlaylistDialog() {
         rows.push_back(std::move(row));
     }
 
+    if (player_view_) player_view_->markOverlayOpened(true);
     auto* drawer = new PlayerDrawerActivity(
         i18n::tr("player.playlist", "播放列表") + " · " + std::to_string(playlist_.size()),
         std::string(), std::move(rows), current_index_);
@@ -515,6 +516,7 @@ void PlayerActivity::showPlayerMoreDialog() {
         rows.push_back(std::move(row));
     }
 
+    if (player_view_) player_view_->markOverlayOpened(false);
     auto* drawer = new PlayerDrawerActivity(
         i18n::tr("player.more_title", "播放设置"),
         i18n::tr("player.more_subtitle", "低频设置与增强功能"),

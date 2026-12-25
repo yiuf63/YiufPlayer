@@ -87,7 +87,7 @@ class CloseCircle : public Box
         if (focused)
         {
             fill = themeColorOr("muvik/keyboard/focus_fill", nvgRGB(60, 142, 187));
-            border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(139, 216, 255));
+            border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(98, 199, 245));
             fg = themeColorOr("muvik/keyboard/focus_text", nvgRGB(255, 255, 255));
         }
         else if (hovered)
@@ -165,6 +165,7 @@ class KeyboardKey : public Box
     }
 
     bool isKeyEnabled() const { return enabled_; }
+    void setDimmed(bool dimmed) { dimmed_ = dimmed; }
     void setKeyRadius(float radius) { radius_ = radius; }
     void setKeyFontSize(float fontSize) { font_size_ = fontSize; }
     void setKeyStrong(bool strong) { strong_ = strong; }
@@ -207,23 +208,43 @@ class KeyboardKey : public Box
             fg = themeColorOr("muvik/keyboard/primary_disabled_text", nvgRGB(83, 97, 113));
             hasBorder = true;
         }
-        else if (focused)
+        else if (dimmed_)
         {
+            // 文本焦点层：虚拟键盘整体降权（#243447），只有逻辑焦点键
+            // 用 #2D9BCB 填充提示位置，不画 #62C7F5 焦点描边（避免双焦点）。
             if (role_ == KeyRole::Primary)
             {
-                // 主动作保持蓝色主按钮样式，获得焦点时加 2px 白色内环，
-                // 与普通字符键的蓝色焦点明显区分。
+                // 文本焦点层：提交键也随键盘整体降权（#243447），仅文字保留强调色。
+                fill = themeColorOr("muvik/keyboard/dim_key", nvgRGB(36, 52, 71));
+                fg = themeColorOr("muvik/keyboard/input_border", nvgRGB(98, 199, 245));
+            }
+            else if (focused)
+            {
+                fill = themeColorOr("muvik/keyboard/dim_key_focus", nvgRGB(45, 155, 203));
+                fg = themeColorOr("muvik/keyboard/dim_key_text", nvgRGB(255, 255, 255));
+            }
+            else
+            {
+                fill = themeColorOr("muvik/keyboard/dim_key", nvgRGB(36, 52, 71));
+                fg = themeColorOr("muvik/keyboard/text_muted", nvgRGB(158, 173, 188));
+            }
+        }
+        else if (focused)
+        {
+            // 任意时刻只有一个组件使用 2px #62C7F5 焦点描边。
+            if (role_ == KeyRole::Primary)
+            {
                 fill = themeColorOr("muvik/keyboard/primary_fill", nvgRGB(103, 188, 235));
-                border = nvgRGB(255, 255, 255);
+                border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(98, 199, 245));
                 fg = themeColorOr("muvik/keyboard/primary_text", nvgRGB(7, 19, 29));
                 ringW = 2.0f * uiScale_;
             }
             else
             {
                 fill = themeColorOr("muvik/keyboard/focus_fill", nvgRGB(39, 127, 168));
-                border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(145, 223, 255));
+                border = themeColorOr("muvik/keyboard/focus_ring", nvgRGB(98, 199, 245));
                 fg = themeColorOr("muvik/keyboard/focus_text", nvgRGB(255, 255, 255));
-                ringW = 3.0f * uiScale_;
+                ringW = 2.0f * uiScale_;
             }
         }
         else
@@ -370,6 +391,7 @@ class KeyboardKey : public Box
     bool focusLogged_ = false;
     bool hoverLogged_ = false;
     bool enabled_ = true;
+    bool dimmed_ = false;
     bool pressed_ = false;
     std::chrono::steady_clock::time_point pressUntil_{};
     float uiScale_ = 1.0f;
@@ -540,9 +562,74 @@ class KeyboardKey : public Box
         if (keyboardPanel)
             keyboardPanel->setPositionType(PositionType::ABSOLUTE);
 
+        // 输入设备决定初始焦点层：手柄/掌机默认字符层，PC 键鼠默认文本层。
+        inputFocused_ = (Application::getInputType() != InputType::GAMEPAD);
         metricsReady_ = true;
         this->applyMetrics();
         this->buildKeyboard();
+
+        if (inputCard)
+        {
+            inputCard->setFocusable(true);
+            inputCard->setHideHighlight(true);
+            inputCard->registerAction("hints/ok"_i18n, BUTTON_A, [this](View*) {
+                if (keyboardClosed_)
+                {
+                    reopenKeyboard();
+                    return true;
+                }
+                return false;
+            });
+        }
+
+        // 点击输入框 → 文本焦点（保留虚拟键盘但降权）；点击遮罩 → 关闭弹窗。
+        this->addGestureRecognizer(new TapGestureRecognizer(
+            [this](TapGestureStatus status, Sound*) {
+                if (status.state != GestureState::END || closing) return;
+                auto inside = [](View* v, Point p) -> bool {
+                    if (!v || v->getVisibility() != Visibility::VISIBLE) return false;
+                    Rect f = v->getFrame();
+                    return p.x >= f.getMinX() && p.x <= f.getMaxX() &&
+                           p.y >= f.getMinY() && p.y <= f.getMaxY();
+                };
+                if (inside(keyboardPanel, status.position)) return;
+                if (inside(inputCard, status.position))
+                {
+                    if (!inputFocused_)
+                    {
+                        inputFocused_ = true;
+                        updateFocusAppearance();
+                    }
+                    // 鼠标点击输入框保留虚拟键盘（只把焦点层切到文本）。
+                    return;
+                }
+                if (dismissPreservesText_)
+                    this->requestDismiss();
+                else
+                    this->requestCancel();
+            }));
+
+        if (Application::getGlobalInputTypeChangeEvent() && !inputTypeSubscribed_)
+        {
+            inputTypeSubscribed_ = true;
+            inputTypeSub_ = Application::getGlobalInputTypeChangeEvent()->subscribe(
+                [this](InputType type) {
+                    if (closing) return;
+                    if (type == InputType::GAMEPAD)
+                    {
+                        if (!keyboardClosed_)
+                        {
+                            inputFocused_ = false;
+                            updateFocusAppearance();
+                        }
+                    }
+                    else
+                    {
+                        inputFocused_ = true;
+                        updateFocusAppearance();
+                    }
+                });
+        }
 
         // Muvik 补丁：进入文本输入态，全局键盘快捷键让路给文本编辑。
         Application::pushTextInput();
@@ -567,37 +654,42 @@ class KeyboardKey : public Box
                 return true;
             });
 
-        // 取消退出 (手柄 B 键 / 键盘 Esc)
-        this->registerAction(
-            "hints/back"_i18n, BUTTON_B, [this](...)
+        // 两段关闭（P0-1）：第一段关闭虚拟键盘并回到输入框，第二段关闭弹窗。
+        auto stagedCancel = [this](...) {
+            if (closing) return true;
+            if (!keyboardClosed_)
             {
-                this->requestCancel();
-                return true; });
-        this->registerAction(
-            { BRLS_KBD_KEY_ESCAPE }, [this](...)
-            {
-                this->requestCancel();
+                closeKeyboardToInput();
                 return true;
-            });
+            }
+            this->requestCancel();
+            return true;
+        };
+        this->registerAction("hints/back"_i18n, BUTTON_B, stagedCancel);
+        this->registerAction({ BRLS_KBD_KEY_ESCAPE }, stagedCancel);
 
         // 物理键盘光标移动 / 首尾跳转（文本输入态由对话框自己处理）
         this->registerAction({ BRLS_KBD_KEY_LEFT }, [this](...)
             {
+                notifyPhysicalTextInput();
                 this->cursorMoveEvent.fire(-1);
                 return true;
             }, true);
         this->registerAction({ BRLS_KBD_KEY_RIGHT }, [this](...)
             {
+                notifyPhysicalTextInput();
                 this->cursorMoveEvent.fire(1);
                 return true;
             }, true);
         this->registerAction({ BRLS_KBD_KEY_HOME }, [this](...)
             {
+                notifyPhysicalTextInput();
                 this->cursorMoveEvent.fire(-100000);
                 return true;
             });
         this->registerAction({ BRLS_KBD_KEY_END }, [this](...)
             {
+                notifyPhysicalTextInput();
                 this->cursorMoveEvent.fire(100000);
                 return true;
             });
@@ -641,11 +733,13 @@ class KeyboardKey : public Box
         this->registerAction({ BRLS_KBD_KEY_DELETE }, [this](...)
         {
             // This is to ensure that the delete operation of the PSV ime will not be ignored
+            notifyPhysicalTextInput();
             this->backspaceEvent.fire();
             return true;
         }, true);
         this->registerAction({ BRLS_KBD_KEY_BACKSPACE }, [this](...)
         {
+            notifyPhysicalTextInput();
             this->backspaceEvent.fire();
             return true;
         }, true);
@@ -677,6 +771,11 @@ class KeyboardKey : public Box
 
     EditTextDialog::~EditTextDialog()
     {
+        if (inputTypeSubscribed_ && Application::getGlobalInputTypeChangeEvent())
+        {
+            Application::getGlobalInputTypeChangeEvent()->unsubscribe(inputTypeSub_);
+            inputTypeSubscribed_ = false;
+        }
         this->releaseTextInput();
         this->restoreFooter();
     }
@@ -688,30 +787,131 @@ class KeyboardKey : public Box
         Application::popTextInput();
     }
 
+    void EditTextDialog::popNow(bool submit)
+    {
+        Application::popActivity(TransitionAnimation::NONE, [this, submit]() {
+            if (submit)
+                this->summitEvent.fire();
+            else
+                this->cancelEvent.fire();
+        });
+    }
+
     void EditTextDialog::requestSubmit()
     {
         if (closing || !submit_enabled_) return;
         closing = true;
+        closeSubmit_ = true;
         releaseTextInput();
-        Application::popActivity(EDIT_TEXT_DIALOG_POP_ANIMATION, [this]() {
-            this->summitEvent.fire();
-        });
+        if (reducedMotion_ || !init)
+        {
+            popNow(true);
+            return;
+        }
+        closeAnimating_ = true;
+        closeProgress_ = 1.0f;
+        closeT0_ = std::chrono::steady_clock::now();
     }
 
     void EditTextDialog::requestCancel()
     {
         if (closing) return;
         closing = true;
+        closeSubmit_ = false;
         releaseTextInput();
-        Application::popActivity(EDIT_TEXT_DIALOG_POP_ANIMATION, [this]() {
-            this->cancelEvent.fire();
-        });
+        if (reducedMotion_ || !init)
+        {
+            popNow(false);
+            return;
+        }
+        closeAnimating_ = true;
+        closeProgress_ = 1.0f;
+        closeT0_ = std::chrono::steady_clock::now();
+    }
+
+    void EditTextDialog::requestDismiss()
+    {
+        if (closing) return;
+        closing = true;
+        closeSubmit_ = true;
+        releaseTextInput();
+        if (reducedMotion_ || !init)
+        {
+            popNow(true);
+            return;
+        }
+        closeAnimating_ = true;
+        closeProgress_ = 1.0f;
+        closeT0_ = std::chrono::steady_clock::now();
+    }
+
+    void EditTextDialog::notifyPhysicalTextInput()
+    {
+        if (closing) return;
+        if (!inputFocused_)
+        {
+            inputFocused_ = true;
+            updateFocusAppearance();
+            Logger::info("[keyboard] 文本焦点（输入框），隐藏虚拟键焦点环");
+        }
+    }
+
+    void EditTextDialog::closeKeyboardToInput()
+    {
+        if (keyboardClosed_ || closing) return;
+        keyboardClosed_ = true;
+        inputFocused_ = true;
+        lastKeyboardFocus_ = Application::getCurrentFocus();
+        if (lastKeyboardFocus_ == inputCard)
+            lastKeyboardFocus_ = nullptr;
+        updateFocusAppearance();
+        if (inputCard && !Application::isViewDead(inputCard))
+            Application::giveFocus(inputCard);
+        Logger::info("[keyboard] 关闭虚拟键盘，焦点回到输入框");
+    }
+
+    void EditTextDialog::reopenKeyboard()
+    {
+        if (!keyboardClosed_ || closing) return;
+        keyboardClosed_ = false;
+        inputFocused_ = false;
+        updateFocusAppearance();
+        View* target = (lastKeyboardFocus_ && !Application::isViewDead(lastKeyboardFocus_))
+                           ? lastKeyboardFocus_
+                           : (keyboardBox ? keyboardBox->getDefaultFocus() : nullptr);
+        if (target)
+            Application::giveFocus(target);
+        Logger::info("[keyboard] 重新打开虚拟键盘");
+    }
+
+    void EditTextDialog::updateFocusAppearance()
+    {
+        if (!metricsReady_) return;
+        const float s = uiScale_;
+        if (inputBox)
+        {
+            const bool textFocus = inputFocused_ || keyboardClosed_;
+            const NVGcolor border = textFocus
+                ? themeColorOr("muvik/keyboard/input_border", nvgRGB(98, 199, 245))
+                : themeColorOr("muvik/keyboard/input_border_dim", nvgRGB(52, 72, 90));
+            inputBox->setBorderColor(border);
+            inputBox->setBorderThickness((textFocus ? 2.0f : 1.0f) * s);
+        }
+        const bool dim = inputFocused_ || keyboardClosed_;
+        for (View* v : keyboardKeys_)
+        {
+            if (auto* key = dynamic_cast<KeyboardKey*>(v))
+                key->setDimmed(dim);
+        }
+        if (keyboardPanel)
+            keyboardPanel->setVisibility(keyboardClosed_ ? Visibility::GONE : Visibility::VISIBLE);
     }
 
     void EditTextDialog::buildKeyboard()
     {
         if (!this->keyboardBox) return;
         this->keyboardBox->clearViews();
+        this->keyboardKeys_.clear();
 
         const keyboard_layout::Metrics& m = metrics_;
         const float ui = uiScale_;
@@ -928,6 +1128,7 @@ class KeyboardKey : public Box
                     clear_key_ = k;
                     k->setKeyEnabled(clear_enabled_);
                 }
+                keyboardKeys_.push_back(k);
                 if (i + 1 < specs.size())
                     k->setMarginRight(gap);
                 rowBox->addView(k);
@@ -942,6 +1143,7 @@ class KeyboardKey : public Box
                 submit_key_ = primaryKey;
                 primaryKey->setKeyEnabled(submit_enabled_);
                 rowBox->addView(primaryKey);
+                keyboardKeys_.push_back(primaryKey);
             }
 
             if (rowIndex == 2)
@@ -955,6 +1157,7 @@ class KeyboardKey : public Box
 
         this->keyboardBox->setHeight(m.keyboard_h * ui);
         this->keyboardBox->setDefaultFocusedIndex(2);
+        this->updateFocusAppearance();
     }
 
     void EditTextDialog::applyEditorMetrics()
@@ -991,7 +1194,7 @@ class KeyboardKey : public Box
             inputBox->setPaddingRight(metrics_.input_pad_x * s);
             inputBox->setBorderThickness(2.0f * s);
             inputBox->setBorderColor(themeColorOr("muvik/keyboard/input_border",
-                                                  nvgRGB(108, 203, 255)));
+                                                  nvgRGB(98, 199, 245)));
         }
         if (label) {
             label->setFontSize(metrics_.input_font * s);
@@ -1023,6 +1226,7 @@ class KeyboardKey : public Box
                 : textCol);
         }
         last_layout_sig_.clear();
+        updateFocusAppearance();
     }
 
     void EditTextDialog::updateStatusVisibility()
@@ -1320,6 +1524,21 @@ class KeyboardKey : public Box
                               Style style, FrameContext* ctx)
     {
         (void)style;
+        if (closeAnimating_)
+        {
+            const float elapsed = std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - closeT0_).count();
+            const float dur = std::max(1.0f, reducedMotion_ ? 1.0f : keyboard_layout::kShellSlideMs);
+            const float t = std::clamp(elapsed / dur, 0.0f, 1.0f);
+            closeProgress_ = 1.0f - keyboard_layout::easeOut(t);
+            if (t >= 1.0f)
+            {
+                closeAnimating_ = false;
+                closeProgress_ = 0.0f;
+                const bool submit = closeSubmit_;
+                popNow(submit);
+            }
+        }
         if (animating_)
         {
             const float elapsed = std::chrono::duration<float, std::milli>(
@@ -1337,8 +1556,9 @@ class KeyboardKey : public Box
                 animating_ = false;
             }
         }
-        const float ps = std::clamp(shell_progress_, 0.0f, 1.0f);
-        const float pe = std::clamp(editor_progress_, 0.0f, 1.0f);
+        const float closeFactor = std::clamp(closeProgress_, 0.0f, 1.0f);
+        const float ps = std::clamp(shell_progress_, 0.0f, 1.0f) * closeFactor;
+        const float pe = std::clamp(editor_progress_, 0.0f, 1.0f) * closeFactor;
         const float ui = uiScale_;
 
         // 背景遮罩：dark rgba(3,7,11,0.58) / OLED rgba(0,0,0,0.68) /
@@ -1403,8 +1623,8 @@ class KeyboardKey : public Box
         }
 
         // 键盘外壳：左右 24 / 底部 16（900 左右 12 / 底部 12），最大宽 1440；
-        // 背景 #182330、顶部圆角 20 / 底部圆角 16；160ms 上移 16px + 淡入。
-        if (keyboardPanel)
+        // 背景 #182330、顶部圆角 20 / 底部圆角 16；160ms ease-out 上移 16px + 淡入。
+        if (keyboardPanel && !keyboardClosed_)
         {
             const float shellOffset = (1.0f - ps) * keyboard_layout::kShellSlidePx * ui;
             keyboardPanel->setTranslationY(shellOffset);
@@ -1417,7 +1637,11 @@ class KeyboardKey : public Box
             const float rt = metrics_.radius_top * ui;
             const float rb = metrics_.radius_bottom * ui;
             drawShadow(r, rt, ps);
-            NVGcolor bg = themeColorOr("muvik/keyboard/panel", nvgRGB(24, 35, 48));
+            // 文本焦点层：键盘整体降权为 #243447，且不画 #62C7F5 焦点环。
+            const NVGcolor panelBase = inputFocused_
+                ? themeColorOr("muvik/keyboard/panel_inactive", nvgRGB(36, 52, 71))
+                : themeColorOr("muvik/keyboard/panel", nvgRGB(24, 35, 48));
+            NVGcolor bg = panelBase;
             bg.a *= ps;
             nvgBeginPath(vg);
             nvgRoundedRectVarying(vg, r.x, r.y, r.w, r.h, rt, rt, rb, rb);

@@ -106,7 +106,15 @@ int main() {
         const Metrics normal = metricsFor(1280.0f, 800.0f, true, false);
         CHECK_TRUE(normal.slide_ms >= 150.0f && normal.slide_ms <= 220.0f,
                    "键盘外壳上移动效 150–220ms（160ms）");
-        CHECK_TRUE(near(normal.editor_slide_ms, 180.0f), "编辑条动效 180ms");
+        CHECK_TRUE(near(normal.editor_slide_ms, 160.0f), "编辑条动效 160ms（与外壳一致）");
+        CHECK_TRUE(near(normal.hints_gap, 12.0f), "提示栏距最后一排按键 12px");
+        const Metrics large = metricsFor(1920.0f, 1080.0f, true, false);
+        CHECK_TRUE(near(large.hints_gap, 12.0f) && near(large.shell_bottom, 20.0f),
+                   "1920：提示距按键 12 / 键盘距底 20");
+        const Metrics compact = metricsFor(900.0f, 600.0f, true, false);
+        CHECK_TRUE(near(compact.hints_gap, 12.0f) && near(compact.shell_bottom, 12.0f)
+                   && near(compact.shell_y - (compact.editor_y + compact.editor_h), 8.0f),
+                   "900×600：提示距按键 12 / 键盘距底 12 / 编辑条间距 8");
         const Metrics reduced = metricsFor(1280.0f, 800.0f, true, true);
         CHECK_TRUE(reduced.slide_ms == 0.0f && reduced.editor_slide_ms == 0.0f,
                    "reduced motion 时全部降级为 0ms");

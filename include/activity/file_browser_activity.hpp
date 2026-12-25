@@ -249,6 +249,9 @@ private:
     // 于是「从文件夹返回」落在某个最近添加的行上，而不是原来那张目录卡。
     // 实测就是这个现象。
     std::string pending_focus_identity_;
+    std::string recent_focus_identity_;
+    brls::GenericEvent::Subscription focus_sub_{};
+    bool focus_subscribed_ = false;
     // 设置页里「默认刮削源」那一行，改完后就地刷新标题用。
     class MediaCell* default_scraper_row_ = nullptr;
     // 设置页当前分类：0 播放 / 1 字幕 / 2 媒体库 / 3 外观 / 4 网络与插件 / 5 关于

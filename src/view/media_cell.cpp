@@ -48,8 +48,9 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     if (width < 60.0f || height < 24.0f) return;
 
     const auto& pal = ui::palette();
-    // 鼠标模式下隐藏旧的导航焦点环（逻辑焦点保留），只画 1dp 悬停描边；
-    // 下一次方向键/手柄输入自动恢复焦点环。
+    // P2-3 跨页面统一行状态语言：
+    //   普通 #111821 / 边框 #233140；悬停 #172432；焦点 2px #62C7F5 + #20384B；
+    //   激活/已选 #20384B。鼠标模式隐藏导航焦点环，只画悬停态。
     const bool focused = ui::showFocusRing(this);
     const bool hovered = ui::isMouseHovered(this);
     const bool active = focused || hovered;
@@ -57,7 +58,7 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     if (active != focus_last_) {
         focus_last_ = active;
         focus_from_ = focus_anim_;
-        focus_dur_ = focused ? 80.0f : 100.0f;   // 焦点 80ms / 悬停 100ms
+        focus_dur_ = focused ? 80.0f : 100.0f;
         focus_t0_   = std::chrono::steady_clock::now();
     }
     if (focus_anim_ != (active ? 1.0f : 0.0f)) {
@@ -74,30 +75,38 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     const float card_h = height - 12.0f;
 
     const ui::Palette& p = pal;
+    const bool light = p.bg.r >= 0.5f;
+    const bool oled = !light && p.bg.r < 0.01f;
     const float row_r = ui::radius::md;
-    const NVGcolor focus_ring = ui::hex(0x6CCBFF);
-    const NVGcolor hover_ring = ui::hex(0x4E829D);
+    const NVGcolor focus_ring = pal.accent;          // #62C7F5
+    const NVGcolor idle_bg = light ? ui::hex(0xFFFFFF)
+                                   : (oled ? ui::hex(0x0C1015) : ui::hex(0x111821));
+    const NVGcolor hover_bg = light ? ui::mix(p.surface, p.accent, 0.06f)
+                                    : ui::hex(0x172432);
+    const NVGcolor active_bg = light ? ui::mix(p.surface, p.accent, 0.16f)
+                                     : ui::hex(0x20384B);
+    const NVGcolor border_idle = light ? p.outline
+                                       : (oled ? ui::hex(0x202C38) : ui::hex(0x233140));
 
-    const NVGcolor idle_fill = playing_ ? ui::rgba(p.accent, 0.11f)
-                             : selected_ ? ui::mix(p.surfaceRaised, p.accent, 0.10f)
-                             : ui::mix(p.surface, p.bg, 0.22f);
-    const NVGcolor focus_fill = playing_ ? ui::rgba(p.accent, 0.17f)
-                              : selected_ ? ui::mix(p.surfaceRaised, p.accent, 0.16f)
-                              : (p.bg.r < 0.5f ? ui::hex(0x203446)
-                                               : ui::mix(p.surfaceRaised, p.accent, 0.12f));
+    const bool marked = selected_ || playing_;
+    NVGcolor idle_fill = marked ? active_bg : idle_bg;
+    NVGcolor focus_fill = focused ? active_bg : hover_bg;
+    if (quiet_focus_ && focused) {
+        // 设置左栏分类：焦点只提亮填充，不画整行外框。
+        focus_fill = marked ? ui::mix(active_bg, pal.accent, 0.10f)
+                            : ui::mix(idle_bg, hover_bg, 0.55f);
+    }
     NVGcolor fill = ui::mix(idle_fill, focus_fill, fa);
-    if (hovered && !focused) fill = ui::mix(fill, ui::hex(0xFFFFFF), 0.05f);
+    if (!focused && !hovered && marked) fill = active_bg;
     ui::fillRoundRect(vg, card_x, card_y, card_w, card_h, row_r, fill);
 
-    ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
-                        ui::rgba(p.outline, (quiet_focus_ ? 0.9f : 0.55f) * (1.0f - fa)), 1.0f);
-    // 选中/播放状态不叠加静态描边：选中靠填充+左侧 3dp 竖线，
-    // 播放靠浅蓝填充+右侧播放图标；焦点/悬停才画描边。
-    if (selected_) {
-        const float bar_a = std::max(0.82f, fa);
-        const float bar_h = 26.0f * bar_a;
-        ui::fillRoundRect(vg, card_x + 4.0f, y + height * 0.5f - bar_h * 0.5f,
-                          3.0f, bar_h, 1.5f, ui::rgba(p.accent, bar_a));
+    // 普通状态 1px 边框；焦点额外 2px #62C7F5 外框（不叠加光晕/左侧竖条）。
+    if (!(focused && quiet_focus_)) {
+        const float border_a = 1.0f - fa;
+        if (border_a > 0.01f) {
+            ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
+                                ui::rgba(border_idle, border_a), 1.0f);
+        }
     }
 
     float content_x = 0.0f;
@@ -131,7 +140,6 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     }
 
     if (!leading_.empty()) {
-        // 集号列：宽度足够三位数（约 72dp），主文字色 + Strong，与次信息拉开层级。
         const float lw = 72.0f;
         ui::textClipped(vg, content_x, y + height * 0.5f, ui::font::body(),
                         ui::mix(pal.textDim, pal.text, 0.55f + 0.45f * fa),
@@ -141,7 +149,8 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     }
 
     const float check_w = 26.0f;
-    const float right_edge = card_x + card_w - 18.0f;
+    // P2-3：行内右箭头统一 20px，距右边界 24px。
+    const float right_edge = card_x + card_w - 24.0f;
     const float check_x = right_edge - check_w;
     if (check_state_ >= 0) {
         const float cy = y + height * 0.5f;
@@ -161,8 +170,7 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         }
     }
 
-    const float right = card_x + card_w - 16.0f;
-    float content_right = right - (chevron_ ? 22.0f : 0.0f)
+    float content_right = right_edge - (chevron_ ? 28.0f : 0.0f)
                               - (check_state_ >= 0 ? check_w : 0.0f);
     if (playing_) {
         if (!playing_label_.empty()) {
@@ -182,9 +190,12 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     }
     if (!value_.empty()) {
         const float vw = ui::textWidth(vg, ui::font::detail(), value_);
+        // P2-3：设置项获得焦点时右侧值变 #62C7F5，未聚焦回到正文/次级文字色。
+        NVGcolor vc = pal.textDim;
+        if (focused) vc = pal.accent;
+        else if (!value_accent_) vc = ui::rgba(pal.textMute, 0.9f);
         ui::text(vg, content_right, y + height * 0.5f, ui::font::detail(),
-                 value_accent_ ? ui::rgba(p.accent, 0.95f) : pal.textDim,
-                 NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, value_);
+                 vc, NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, value_);
         content_right -= vw + 18.0f;
     }
     float badge_right = content_right;
@@ -199,15 +210,15 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         ui::strokeRoundRect(vg, tx, ty, badge_w, 22.0f, 6.0f,
                             ui::rgba(pal.outline, 0.9f), 1.0f);
         ui::text(vg, tx + badge_w * 0.5f, y + height * 0.5f, 12.0f,
-                 p.bg.r < 0.5f ? ui::hex(0xA9B8C7) : pal.textDim,
+                 light ? pal.textDim : ui::hex(0xB4C2D0),
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge_, ui::Weight::Strong);
         content_right -= badge_w + 16.0f;
     } else if (!badge_.empty()) {
         const float reserved = badge_check_ ? std::max(badge_w, 76.0f) : badge_w;
         const NVGcolor bc = badge_accent_
-                                ? (p.bg.r < 0.5f ? ui::hex(0x62C7F2) : p.accent)
-                                : (p.bg.r < 0.5f ? ui::hex(0xA9B8C7)
-                                                 : ui::mix(pal.textDim, pal.text, 0.4f));
+                                ? (light ? pal.accent : ui::hex(0x62C7F5))
+                                : (light ? ui::mix(pal.textDim, pal.text, 0.4f)
+                                         : ui::hex(0xB4C2D0));
         if (badge_check_) {
             ui::drawIcon(vg, ui::Icon::Check,
                          badge_right - badge_text_w - 18.0f + 7.0f,
@@ -218,8 +229,8 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
         content_right -= reserved + 20.0f;
     }
     if (chevron_) {
-        ui::drawIcon(vg, ui::Icon::ChevronRight, right - 7.0f, y + height * 0.5f, 16.0f,
-                     ui::mix(pal.textMute, pal.accent, fa), 1.8f);
+        ui::drawIcon(vg, ui::Icon::ChevronRight, right_edge - 10.0f, y + height * 0.5f,
+                     20.0f, ui::mix(pal.textMute, pal.accent, fa), 1.8f);
     }
 
     const float text_x = content_x;
@@ -252,23 +263,20 @@ void MediaCell::draw(NVGcontext* vg, float x, float y, float width, float height
     }
 
     if (has_progress) {
-        // 共用进度条：轨道高 4dp、圆角 2dp，贴卡片底部内距 8–9dp，
-        // 不与焦点描边/行底边相交（播放列表行高 96 后留白稳定）。
         const float pw = std::max(0.0f, text_right - text_x);
-        const float bar_h = 4.0f;
+        const float bar_h = progress_thickness_ > 0.0f ? progress_thickness_ : 4.0f;
         const float py = card_y + card_h - progress_bottom_inset_ - bar_h;
-        const NVGcolor track = pal.bg.r < 0.5f ? ui::hex(0x3A4652)
-                                               : ui::rgba(pal.outlineStrong, 0.55f);
-        const NVGcolor played = pal.bg.r < 0.5f ? ui::hex(0x70CAFA) : pal.accent;
-        ui::fillRoundRect(vg, text_x, py, pw, bar_h, 2.0f, track);
+        const NVGcolor track = light ? ui::rgba(pal.outlineStrong, 0.55f)
+                                     : ui::hex(0x536170);
+        const NVGcolor played = light ? pal.accent : ui::hex(0x62C7F5);
+        ui::fillRoundRect(vg, text_x, py, pw, bar_h, bar_h * 0.5f, track);
         ui::fillRoundRect(vg, text_x, py, pw * std::clamp(progress_, 0.0f, 1.0f),
-                          bar_h, 2.0f, played);
+                          bar_h, bar_h * 0.5f, played);
     }
 
-    if (fa > 0.01f && !quiet_focus_) {
-        ui::strokeRoundRect(vg, card_x, card_y, card_w, card_h, row_r,
-                            ui::rgba(focused ? focus_ring : hover_ring, fa),
-                            focused ? 2.0f : 1.0f);
+    if (focused && !quiet_focus_) {
+        ui::strokeRoundRect(vg, card_x - 1.0f, card_y - 1.0f, card_w + 2.0f,
+                            card_h + 2.0f, row_r + 1.0f, focus_ring, 2.0f);
     }
 }
 
@@ -306,8 +314,9 @@ void SectionHeader::draw(NVGcontext* vg, float x, float y, float width, float he
     // 分组标题在掌机距离下也要清楚：15px 字（1.5x 截图约 23px）+ 提亮的
     // 次级文字色；浅色主题用深蓝灰而不是淡灰，避免像禁用状态。
     const bool light_bg = pal.bg.r > 0.5f;
-    const NVGcolor title_color = light_bg ? ui::hex(0x526477) : ui::hex(0xACBDCC);
-    const float baseline = y + height - 12.0f;
+    // P1-1 文字角色：分组标题用正文色（深 #B4C2D0 / 浅 #53687A）。
+    const NVGcolor title_color = light_bg ? ui::hex(0x53687A) : ui::hex(0xB4C2D0);
+    const float baseline = y + height - 10.0f;
     // 装饰线与内容区左边缘对齐，标题相对装饰线缩进 10dp。
     ui::fillRoundRect(vg, x, baseline - 7.0f, 3.5f, 14.0f, 1.75f,
                       ui::rgba(pal.accent, 0.9f));
@@ -414,9 +423,8 @@ void EmptyState::draw(NVGcontext* vg, float x, float y, float width, float heigh
         const bool focused = this->isFocused();
         ui::fillRoundRect(vg, bx, by, bw, bh, bh * 0.5f, pal.accent);
         if (focused) {
-            ui::drawFocusGlow(vg, bx, by, bw, bh, bh * 0.5f, ui::rgba(pal.accent, 0.9f));
             ui::strokeRoundRect(vg, bx - 2.0f, by - 2.0f, bw + 4.0f, bh + 4.0f,
-                                bh * 0.5f + 2.0f, pal.text, 2.0f);
+                                bh * 0.5f + 2.0f, pal.accent, 2.0f);
         }
         const float is = 15.0f;
         const float text_w = tw;

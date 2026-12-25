@@ -17,7 +17,17 @@ namespace muvik {
 
 namespace {
 
-constexpr float kPanelWidthRatio = 0.30f;
+// 面板宽度（P1-3）：桌面物理宽 ≥1280 时 576px；低于 1280 时屏宽 42%，最小 360px。
+inline float drawerWidthLogical(float content_w) {
+    const float win_w = brls::Application::windowWidth > 0
+        ? static_cast<float>(brls::Application::windowWidth) : content_w;
+    const float scale = brls::Application::windowScale > 0.0f
+        ? brls::Application::windowScale : 1.0f;
+    const float phys = win_w > 1280.0f
+        ? 576.0f
+        : std::max(360.0f, win_w * 0.42f);
+    return std::min(content_w * 0.88f, phys / scale);
+}
 
 class DrawerPanel : public brls::Box {
 public:
@@ -35,9 +45,10 @@ public:
                                   ui::radius::lg, 0.0f, 0.0f, ui::radius::lg);
             nvgFillColor(vg, pal.surfaceRaised);
             nvgFill(vg);
-            // 左缘描边 + 顶部微弱高光
-            ui::strokeRoundRect(vg, x, y + 0.5f, width, height - 1.0f,
-                                ui::radius::lg, ui::rgba(pal.outline, 0.75f), 1.0f);
+            // P1-3：面板左侧 1px #304455 分隔线（不再画一整圈粗描边）。
+            const NVGcolor edge = pal.bg.r < 0.5f ? ui::hex(0x304455)
+                                                  : ui::rgba(pal.outline, 0.9f);
+            ui::fillRoundRect(vg, x, y, 1.0f, height, 0.0f, edge);
         }
         brls::Box::draw(vg, x, y, width, height, style, ctx);
     }
@@ -45,8 +56,10 @@ public:
 
 class DrawerRoot : public brls::Box {
 public:
-    DrawerRoot(DrawerPanel* panel, brls::View* focus_target)
-        : panel_(panel), focus_target_(focus_target) {
+    DrawerRoot(DrawerPanel* panel, brls::View* focus_target,
+               std::vector<brls::View*> focus_items)
+        : panel_(panel), focus_target_(focus_target),
+          focus_items_(std::move(focus_items)) {
         this->setAxis(brls::Axis::ROW);
         this->setJustifyContent(brls::JustifyContent::FLEX_END);
         this->setAlignItems(brls::AlignItems::FLEX_START);
@@ -82,6 +95,24 @@ public:
         return brls::Box::getDefaultFocus();
     }
 
+    // P1-3：方向键焦点在面板内循环，不跳回被面板遮挡的画面按钮。
+    brls::View* getNextFocus(brls::FocusDirection direction, brls::View* currentView) override {
+        if (focus_items_.empty()) return nullptr;
+        int idx = -1;
+        for (size_t i = 0; i < focus_items_.size(); ++i) {
+            if (focus_items_[i] == currentView) { idx = static_cast<int>(i); break; }
+        }
+        if (direction == brls::FocusDirection::LEFT || direction == brls::FocusDirection::RIGHT) {
+            if (idx >= 0) return currentView;
+            return focus_items_.front();
+        }
+        if (idx < 0) return focus_items_.front();
+        const int n = static_cast<int>(focus_items_.size());
+        idx = (direction == brls::FocusDirection::DOWN) ? (idx + 1) % n
+                                                        : (idx - 1 + n) % n;
+        return focus_items_[idx];
+    }
+
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override {
         const auto& pal = ui::palette();
@@ -96,6 +127,7 @@ public:
 private:
     DrawerPanel* panel_ = nullptr;
     brls::View* focus_target_ = nullptr;
+    std::vector<brls::View*> focus_items_;
 };
 
 } // namespace
@@ -112,7 +144,7 @@ brls::View* PlayerDrawerActivity::createContentView() {
     const float content_w = brls::Application::contentWidth > 0.0f
                                 ? static_cast<float>(brls::Application::contentWidth)
                                 : 1280.0f;
-    const float panel_w = std::clamp(content_w * kPanelWidthRatio, 380.0f, 520.0f);
+    const float panel_w = drawerWidthLogical(content_w);
 
     auto* panel = new DrawerPanel();
     panel->setWidth(panel_w);
@@ -121,7 +153,9 @@ brls::View* PlayerDrawerActivity::createContentView() {
     const float content_h = static_cast<float>(
         brls::Application::contentHeight > 0 ? brls::Application::contentHeight : 720);
     const float needed = 22.0f + 52.0f + 10.0f + static_cast<float>(rows_.size()) * 80.0f + 16.0f;
-    panel->setHeight(std::clamp(needed, 360.0f, content_h * 0.88f));
+    // 面板底部停在 OSD 控制栏/进度条上方，保证进度条与当前时间始终可见。
+    const float max_panel_h = std::max(360.0f, content_h - 180.0f);
+    panel->setHeight(std::clamp(needed, 360.0f, max_panel_h));
 
     // 标题区：标题 + 副标题 + 右上角关闭按钮
     auto* header = new brls::Box();
@@ -173,6 +207,8 @@ brls::View* PlayerDrawerActivity::createContentView() {
     list->setWidthPercentage(100.0f);
 
     brls::View* focus_target = nullptr;
+    std::vector<brls::View*> focus_items;
+    focus_items.reserve(rows_.size());
     size_t focus_index = std::min(initial_focus_, rows_.empty() ? 0 : rows_.size() - 1);
     for (size_t i = 0; i < rows_.size(); ++i) {
         auto& row = rows_[i];
@@ -204,13 +240,14 @@ brls::View* PlayerDrawerActivity::createContentView() {
             return true;
         });
         list->addView(cell);
+        focus_items.push_back(cell);
         if (i == focus_index) focus_target = cell;
     }
 
     scroller->setContentView(list);
     panel->addView(scroller);
 
-    auto* root = new DrawerRoot(panel, focus_target);
+    auto* root = new DrawerRoot(panel, focus_target, std::move(focus_items));
     focus_target_ = focus_target;
     root->registerAction(i18n::tr("common.close", "关闭"),
                          brls::ControllerButton::BUTTON_B,

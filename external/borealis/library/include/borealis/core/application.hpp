@@ -19,6 +19,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 
 #include <functional>
 
@@ -337,6 +338,13 @@ class Application
         return inputType;
     }
 
+    // P2-4：底部提示用的「最后输入设备」—— 与即时 inputType 分开做 500ms 防抖，
+    // 避免鼠标轻微移动立刻把提示改成鼠标键帽。
+    inline static InputType getHintInputType()
+    {
+        return hintInputType;
+    }
+
     inline static void enableDebuggingView(bool enable)
     {
         debuggingViewEnabled = enable;
@@ -588,6 +596,10 @@ class Application
     inline static int deactivatedTime      = 5000000; // 5s
 
     inline static View* repetitionOldFocus = nullptr;
+    inline static InputType hintInputType = InputType::GAMEPAD;
+    inline static InputType pendingHintInputType = InputType::GAMEPAD;
+    inline static bool hintSwitchPending = false;
+    inline static std::chrono::steady_clock::time_point hintSwitchAt{};
 
     inline static GenericEvent globalFocusChangeEvent;
     inline static VoidEvent globalHintsUpdateEvent;

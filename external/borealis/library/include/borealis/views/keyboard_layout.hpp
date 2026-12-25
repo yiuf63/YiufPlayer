@@ -21,7 +21,7 @@ inline constexpr float kBaseFuncFont = 16.0f;
 inline constexpr float kPrimaryWidth = 224.0f; // 主动作固定宽（220–240）
 inline constexpr float kShellSlidePx = 16.0f;  // 键盘上滑 16px
 inline constexpr float kShellSlideMs = 160.0f;
-inline constexpr float kEditorSlideMs = 180.0f;
+inline constexpr float kEditorSlideMs = 160.0f;
 inline constexpr float kEditorSlidePx = 8.0f;
 
 enum class Density {
@@ -141,8 +141,8 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.key_font = 16.0f;
             m.func_font = 14.0f;
             m.primary_font = 15.0f;
-            m.hints_gap = 8.0f;
-            m.hints_h = 20.0f;
+            m.hints_gap = 12.0f;
+            m.hints_h = 28.0f;
             m.hint_font = 12.0f;
             m.hint_icon = 18.0f;
             m.hint_gap = 20.0f;
@@ -183,8 +183,8 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.key_font = 23.0f;
             m.func_font = 19.0f;
             m.primary_font = 21.0f;
-            m.hints_gap = 18.0f;
-            m.hints_h = 20.0f;
+            m.hints_gap = 12.0f;
+            m.hints_h = 28.0f;
             break;
 
         case Density::Base:
@@ -223,8 +223,8 @@ inline Metrics metricsFor(float physW, float physH, bool statusVisible, bool red
             m.key_font = 20.0f;
             m.func_font = 17.0f;
             m.primary_font = 19.0f;
-            m.hints_gap = 18.0f;
-            m.hints_h = 20.0f;
+            m.hints_gap = 12.0f;
+            m.hints_h = 28.0f;
             break;
     }
 

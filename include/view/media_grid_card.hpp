@@ -11,6 +11,7 @@
 #include <string>
 
 #include <borealis/core/box.hpp>
+#include <chrono>
 
 #include "model/media_item.hpp"
 #include "ui/icons.hpp"
@@ -51,6 +52,8 @@ private:
     float progress_ = -1.0f;
     float inset_left_ = 8.0f;
     float inset_right_ = 8.0f;
+    bool hover_active_ = false;
+    std::chrono::steady_clock::time_point hover_t0_{};
 };
 
 } // namespace muvik

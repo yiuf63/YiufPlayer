@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cctype>
@@ -169,8 +170,11 @@ TrackDialogShell makeShell(const std::string& title, float preferred_width) {
 void finishShell(TrackDialogShell& shell) {
     float content_h = 0.0f;
     for (auto* child : shell.list->getChildren()) content_h += child->getHeight();
-    // 内容区可滚动上限 = 视口 82% 减去固定标题栏与上下内边距。
-    const float list_h = std::min(content_h + 2.0f, dialogScrollMax());
+    // 字幕弹窗底部工具栏上方列表保留 16px 内边距（P1-4）。
+    const float list_pad_bottom = shell.footer ? 16.0f : 0.0f;
+    if (shell.footer) shell.list->setPaddingBottom(list_pad_bottom);
+    // 内容区可滚动上限 = 视口 70% 减去固定标题栏与上下内边距。
+    const float list_h = std::min(content_h + list_pad_bottom + 2.0f, dialogScrollMax());
     brls::Logger::info("选择弹窗: 内容高={:.0f} 滚动高={:.0f} 视口高={:.0f}",
                        content_h, list_h, logicalContentHeight());
     shell.scroller->setContentView(shell.list);
@@ -182,71 +186,82 @@ void finishShell(TrackDialogShell& shell) {
     else
         shell.scroller->setHeight(list_h);
     shell.container->addView(shell.scroller);
-    if (shell.footer)
+    if (shell.footer) {
+        // 工具栏贴到弹窗左右/底部边缘（内容自身保留 16px 内边距）。
+        shell.container->setPaddingBottom(0.0f);
+        shell.footer->setMarginLeft(-kDialogPadX);
+        shell.footer->setMarginRight(-kDialogPadX);
         shell.container->addView(shell.footer);
+    }
+    if (shell.footer) {
+        brls::Logger::info(
+            "[sub-toolbar] 固定底部 80px 提前/延后 144x44 当前值 88px/18 重置 72px 范围 -99..+99 步进 0.5");
+    }
     shell.dialog->open();
 }
 
-// 字幕偏移单行：字幕偏移 | 提前 0.5 秒 | 0.0 秒 | 延后 0.5 秒 | 重置
+// 字幕偏移固定工具栏（P1-4）：高 80、顶部 1px #304455、背景 #111A24。
+// 布局：字幕偏移 → 提前 0.5 秒 → 当前值 → 延后 0.5 秒 → 重置；间距 12。
+constexpr float kDelayMin = -99.0f;
+constexpr float kDelayMax = 99.0f;
+constexpr float kDelayStep = 0.5f;
+
 class DelayValueView : public brls::Box {
 public:
     DelayValueView() {
-        this->setWidth(76.0f);
-        this->setHeight(36.0f);
+        this->setWidth(88.0f);
+        this->setHeight(44.0f);
         this->setFocusable(false);
     }
     void setValueText(std::string t) { text_ = std::move(t); }
     void setDim(bool dim) { dim_ = dim; }
+    void triggerShake() { shake_t0_ = std::chrono::steady_clock::now(); shake_on_ = true; }
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override {
         const auto& pal = ui::palette();
-        ui::text(vg, x + width * 0.5f, y + height * 0.5f, 15.0f,
-                 dim_ ? ui::rgba(pal.textMute, 0.65f) : pal.accent,
+        float dx = 0.0f;
+        if (shake_on_) {
+            const float elapsed = std::chrono::duration<float, std::milli>(
+                std::chrono::steady_clock::now() - shake_t0_).count();
+            if (elapsed >= 120.0f) {
+                shake_on_ = false;
+            } else {
+                dx = std::sin(elapsed / 120.0f * 6.28318f * 3.0f) * 3.0f * (1.0f - elapsed / 120.0f);
+            }
+        }
+        ui::text(vg, x + width * 0.5f + dx, y + height * 0.5f, 18.0f,
+                 dim_ ? pal.textDisabled : ui::hex(0x62C7F5),
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, text_, ui::Weight::Strong);
         brls::Box::draw(vg, x, y, width, height, style, ctx);
     }
 private:
     std::string text_;
     bool dim_ = false;
-};
-
-// 底部工具栏顶部分隔线（1px #2A3948）。
-class DividerLine : public brls::Box {
-public:
-    DividerLine() {
-        this->setWidthPercentage(100.0f);
-        this->setHeight(1.0f);
-        this->setMarginBottom(10.0f);
-        this->setFocusable(false);
-    }
-    void draw(NVGcontext* vg, float x, float y, float width, float height,
-              brls::Style style, brls::FrameContext* ctx) override {
-        (void)style; (void)ctx; (void)height;
-        if (width > 0.5f)
-            ui::fillRoundRect(vg, x, y, width, 1.0f, 0.5f, ui::hex(0x2A3948));
-    }
+    bool shake_on_ = false;
+    std::chrono::steady_clock::time_point shake_t0_{};
 };
 
 class DelayRow : public brls::Box {
 public:
     DelayRow(float current_delay,
              std::function<void(float)> on_adjust_delay,
-             bool subtitles_enabled)
+             bool subtitles_enabled,
+             std::function<brls::View*()> back_target)
         : delay_(std::make_shared<float>(current_delay)),
           on_adjust_(std::move(on_adjust_delay)),
+          back_target_(std::move(back_target)),
           row_enabled_(subtitles_enabled) {
         this->setAxis(brls::Axis::ROW);
         this->setAlignItems(brls::AlignItems::CENTER);
         this->setWidthPercentage(100.0f);
-        this->setHeight(56.0f);
-        this->setMarginTop(0.0f);
-        this->setPadding(0.0f, 0.0f, 0.0f, 0.0f);
+        this->setHeight(80.0f);
+        this->setPadding(0.0f, 16.0f, 0.0f, 16.0f);
         this->setFocusable(false);
         const auto& pal = ui::palette();
 
         auto* name = new brls::Label();
         name->setText(i18n::tr("player.sub_offset", "字幕偏移"));
-        name->setFontSize(ui::font::detail());
+        name->setFontSize(14.0f);
         name->setTextColor(pal.textDim);
         name->setSingleLine(true);
         name->setHorizontalAlign(brls::HorizontalAlign::LEFT);
@@ -258,39 +273,38 @@ public:
         this->addView(spacer);
 
         minus_ = new ToolButton(i18n::tr("player.sub_advance_btn", "提前 0.5 秒"),
-                                ui::Icon::None, 13.0f);
-        minus_->setCompact(true);
-        minus_->setWidth(96.0f);
-        minus_->setHeight(36.0f);
-        minus_->setMarginRight(8.0f);
+                                ui::Icon::None, 14.0f);
+        minus_->setWidth(144.0f);
+        minus_->setHeight(44.0f);
+        minus_->setTooltip(i18n::tr("player.sub_advance_btn", "提前 0.5 秒"));
         minus_->registerClickAction([this](brls::View*) {
-            if (row_enabled_) applyDelta(-0.5f);
+            applyDelta(-kDelayStep);
             return true;
         });
         this->addView(minus_);
 
         value_ = new DelayValueView();
         value_->setValueText(delayText());
+        value_->setMarginLeft(12.0f);
+        value_->setMarginRight(12.0f);
         this->addView(value_);
 
         plus_ = new ToolButton(i18n::tr("player.sub_delay_btn", "延后 0.5 秒"),
-                               ui::Icon::None, 13.0f);
-        plus_->setCompact(true);
-        plus_->setWidth(96.0f);
-        plus_->setHeight(36.0f);
-        plus_->setMarginLeft(8.0f);
-        plus_->setMarginRight(8.0f);
+                               ui::Icon::None, 14.0f);
+        plus_->setWidth(144.0f);
+        plus_->setHeight(44.0f);
+        plus_->setTooltip(i18n::tr("player.sub_delay_btn", "延后 0.5 秒"));
+        plus_->setMarginRight(12.0f);
         plus_->registerClickAction([this](brls::View*) {
-            if (row_enabled_) applyDelta(0.5f);
+            applyDelta(kDelayStep);
             return true;
         });
         this->addView(plus_);
 
         reset_ = new ToolButton(i18n::tr("player.sub_reset", "重置"),
-                                ui::Icon::None, 13.0f);
-        reset_->setCompact(true);
-        reset_->setWidth(60.0f);
-        reset_->setHeight(36.0f);
+                                ui::Icon::None, 14.0f);
+        reset_->setWidth(72.0f);
+        reset_->setHeight(44.0f);
         reset_->registerClickAction([this](brls::View*) {
             if (!row_enabled_ || std::fabs(*delay_) < 0.001f) return true;
             *delay_ = 0.0f;
@@ -299,18 +313,58 @@ public:
             return true;
         });
         this->addView(reset_);
+
+        // 工具栏内左右键直接调数值、B 返回字幕列表（P1-4）。
+        this->registerAction("", brls::ControllerButton::BUTTON_LEFT, [this](brls::View*) {
+            applyDelta(-kDelayStep);
+            return true;
+        }, true);
+        this->registerAction("", brls::ControllerButton::BUTTON_RIGHT, [this](brls::View*) {
+            applyDelta(kDelayStep);
+            return true;
+        }, true);
+        this->registerAction(i18n::tr("common.back", "返回"),
+                             brls::ControllerButton::BUTTON_B, [this](brls::View*) {
+            if (back_target_) {
+                if (brls::View* target = back_target_()) {
+                    if (!brls::Application::isViewDead(target)) {
+                        brls::Application::giveFocus(target);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }, false, false, brls::SOUND_BACK);
         refreshValue();
     }
 
     void draw(NVGcontext* vg, float x, float y, float width, float height,
               brls::Style style, brls::FrameContext* ctx) override {
+        // 固定底部区域：背景 #111A24 + 顶部 1px #304455（暗色主题）。
         const auto& p = ui::palette();
-        const float r = ui::radius::md;
-        const float cy = y + 4.0f;
-        const float ch = height - 8.0f;
-        ui::fillRoundRect(vg, x, cy, width, ch, r, ui::mix(p.surface, p.bg, 0.22f));
-        ui::strokeRoundRect(vg, x, cy, width, ch, r, ui::rgba(p.outline, 0.55f), 1.0f);
+        const bool dark = p.bg.r < 0.5f;
+        // 底部两个角与对话框外壳圆角一致，避免方形底盖住圆角。
+        nvgBeginPath(vg);
+        nvgRoundedRectVarying(vg, x, y, width, height, 0.0f, 0.0f, 20.0f, 20.0f);
+        nvgFillColor(vg, dark ? ui::hex(0x111A24) : ui::rgba(p.surface, 0.98f));
+        nvgFill(vg);
+        ui::fillRoundRect(vg, x, y, width, 1.0f, 0.0f,
+                          dark ? ui::hex(0x304455) : ui::rgba(p.outline, 0.9f));
         brls::Box::draw(vg, x, y, width, height, style, ctx);
+    }
+
+    void applyDelta(float d) {
+        if (!row_enabled_) return;
+        float next = *delay_ + d;
+        next = std::round(next / kDelayStep) * kDelayStep;
+        if (next < kDelayMin - 0.001f || next > kDelayMax + 0.001f) {
+            if (value_) value_->triggerShake();
+            brls::Logger::info("[sub-delay] 已到边界 {:.1f} 秒", *delay_);
+            return;
+        }
+        *delay_ = std::clamp(next, kDelayMin, kDelayMax);
+        refreshValue();
+        if (on_adjust_) on_adjust_(*delay_);
     }
 
 private:
@@ -330,19 +384,15 @@ private:
     void refreshValue() {
         if (value_) value_->setValueText(delayText());
         const bool can_reset = row_enabled_ && std::fabs(*delay_) >= 0.001f;
-        if (minus_) minus_->setEnabled(row_enabled_);
-        if (plus_) plus_->setEnabled(row_enabled_);
+        if (minus_) minus_->setEnabled(row_enabled_ && *delay_ > kDelayMin + 0.001f);
+        if (plus_) plus_->setEnabled(row_enabled_ && *delay_ < kDelayMax - 0.001f);
         if (reset_) reset_->setEnabled(can_reset);
         if (value_) value_->setDim(!row_enabled_);
-    }
-    void applyDelta(float d) {
-        *delay_ += d;
-        refreshValue();
-        if (on_adjust_) on_adjust_(*delay_);
     }
 
     std::shared_ptr<float> delay_;
     std::function<void(float)> on_adjust_;
+    std::function<brls::View*()> back_target_;
     bool row_enabled_ = true;
     ToolButton* minus_ = nullptr;
     ToolButton* plus_ = nullptr;
@@ -461,19 +511,23 @@ void TrackSelectionDialog::showSubtitleDialog(
                });
     }
 
-    // 4. 字幕偏移：固定在弹窗底部工具栏，与轨道列表用 1px 分隔线隔开。
+    // 4. 字幕偏移：固定底部工具栏（高 80、顶部 1px #304455、背景 #111A24）。
     bool subs_enabled = false;
     for (const auto& t : sub_tracks) {
         if (t.selected) { subs_enabled = true; break; }
     }
-    if (true) {
-        auto* foot = new brls::Box();
-        foot->setAxis(brls::Axis::COLUMN);
-        foot->setWidthPercentage(100.0f);
-        foot->setHeight(68.0f);
-        foot->setFocusable(false);
-        foot->addView(new DividerLine());
-        foot->addView(new DelayRow(current_delay, on_adjust_delay, subs_enabled));
+    if (!focus_cell) {
+        for (auto* child : shell.list->getChildren()) {
+            if (dynamic_cast<MediaCell*>(child)) { focus_cell = child; break; }
+        }
+    }
+    {
+        auto* foot = new DelayRow(current_delay, on_adjust_delay, subs_enabled,
+            [focus_cell]() -> brls::View* {
+                if (focus_cell && !brls::Application::isViewDead(focus_cell))
+                    return focus_cell;
+                return nullptr;
+            });
         shell.footer = foot;
     }
 

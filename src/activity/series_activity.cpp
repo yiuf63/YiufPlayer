@@ -210,7 +210,7 @@ brls::View* SeriesActivity::createContentView() {
             if (title_lbl_)
                 title_lbl_->setTextColor(on_image ? ui::hex(0xFFFFFF) : pal.text);
             if (meta_lbl_)
-                meta_lbl_->setTextColor(on_image ? ui::hex(0xAAB8C7)
+                meta_lbl_->setTextColor(on_image ? ui::hex(0xB4C2D0)
                                                 : ui::rgba(pal.textDim, 0.95f));
             if (ov_lbl_)
                 ov_lbl_->setTextColor(on_image ? ui::rgba(ui::hex(0xFFD2D2), 0.88f)
@@ -324,15 +324,31 @@ brls::View* SeriesActivity::createContentView() {
     const std::string title = series_.title.empty()
         ? i18n::tr("media.series_detail", "剧集详情") : series_.title;
     auto* hero = new SeriesHero(title, meta, overview, has_still, &series_);
-    hero->setMarginBottom(10.0f);   // + SectionHeader 内部留白 ≈ 头部到标题 22dp
+    hero->setMarginBottom(8.0f);    // Hero 与列表标题之间约 40px 视觉间距
     root->addView(hero);
 
     // ── 主操作行（在头部容器内，随内容纵向排列）──
+    // P1-2 单一决策点：Hero 只有一个主行动；「从头播放」不再作为第二颗按钮竞争。
     auto* actions = hero->actions();
 
+    const int watched_idx = (series_.last_watched_idx >= 0 &&
+                             series_.last_watched_idx < (int)series_.episodes.size())
+                                ? series_.last_watched_idx : -1;
+    HistoryRecord watched_rec;
+    const bool watched_has_rec = watched_idx >= 0 &&
+        PlaybackHistory::getInstance().getRecord(series_.episodes[watched_idx].path, watched_rec);
+    const bool watched_completed = watched_has_rec && watched_rec.completed;
+    const int resume_idx = watched_idx >= 0 ? watched_idx : 0;
+    const int primary_idx = watched_completed ? 0 : resume_idx;
+
     std::string play_label;
-    if (series_.last_watched_idx >= 0 && series_.last_watched_idx < (int)series_.episodes.size()) {
-        const int real_ep = series_.episodeOf(static_cast<size_t>(series_.last_watched_idx));
+    if (watched_completed) {
+        const int real_ep = series_.episodeOf(0);
+        play_label = i18n::tr("series.replay_ep_dot", "从头播放 · 第 ") +
+                     std::to_string(real_ep > 0 ? real_ep : 1) +
+                     i18n::tr("series.total_suffix", " 集");
+    } else if (watched_idx >= 0) {
+        const int real_ep = series_.episodeOf(static_cast<size_t>(watched_idx));
         if (real_ep > 0) {
             play_label = i18n::tr("series.resume_ep_dot", "继续播放 · 第 ") +
                          std::to_string(real_ep) +
@@ -341,40 +357,42 @@ brls::View* SeriesActivity::createContentView() {
             play_label = i18n::tr("series.resume_generic", "继续播放");
         }
     } else {
-        play_label = i18n::tr("series.play_ep1", "播放第 1 集");
+        const int real_ep = series_.episodeOf(0);
+        play_label = real_ep > 0
+            ? (i18n::tr("series.play_ep_prefix", "播放 · 第 ") +
+               std::to_string(real_ep) + i18n::tr("series.total_suffix", " 集"))
+            : i18n::tr("series.play_ep1", "播放第 1 集");
     }
 
-    play_btn_ = new ToolButton(play_label, ui::Icon::Play, 15.0f);
+    play_btn_ = new ToolButton(play_label, ui::Icon::Play, 18.0f);
     play_btn_->setActive(true);
-    play_btn_->setHeight(38.0f);
-    play_btn_->registerClickAction([this](brls::View*) {
-        int idx = (series_.last_watched_idx >= 0) ? series_.last_watched_idx : 0;
-        playEpisode(static_cast<size_t>(idx));
+    play_btn_->setHeight(56.0f);   // P1-2：主按钮 56px 高、18px/600
+    play_btn_->registerClickAction([this, primary_idx](brls::View*) {
+        playEpisode(static_cast<size_t>(primary_idx));
         return true;
     });
     actions->addView(play_btn_);
 
-    if (series_.last_watched_pos > 0) {
+    brls::Logger::info("[series] primary_action={} completed={} resume_idx={}",
+                       watched_completed ? "from_start" : (watched_idx >= 0 ? "resume" : "play_first"),
+                       watched_completed ? 1 : 0, primary_idx);
+    if (watched_completed) {
+        auto* played_lbl = new brls::Label();
+        played_lbl->setText(i18n::tr("common.played", "已看完"));
+        played_lbl->setFontSize(ui::font::detail());
+        played_lbl->setTextColor(ui::hex(0xB4C2D0));
+        played_lbl->setSingleLine(true);
+        played_lbl->setMarginLeft(14.0f);
+        actions->addView(played_lbl);
+    } else if (watched_has_rec && watched_rec.position > 0) {
         auto* played_lbl = new brls::Label();
         played_lbl->setText(i18n::tr("series.played_prefix", "已播放 ") +
-                            MediaScanner::formatDuration(series_.last_watched_pos));
+                            MediaScanner::formatDuration(watched_rec.position));
         played_lbl->setFontSize(ui::font::detail());
-        played_lbl->setTextColor(ui::hex(0xAAB8C7));
+        played_lbl->setTextColor(ui::hex(0xB4C2D0));
         played_lbl->setSingleLine(true);
-        played_lbl->setMarginLeft(10.0f);
+        played_lbl->setMarginLeft(14.0f);
         actions->addView(played_lbl);
-    }
-
-    if (series_.last_watched_idx > 0) {
-        auto* restart = new ToolButton(i18n::tr("series.from_start", "从头播放"),
-                                       ui::Icon::SeekBack, 14.0f);
-        restart->setHeight(38.0f);
-        restart->setMarginLeft(12.0f);
-        restart->registerClickAction([this](brls::View*) {
-            playEpisode(0);
-            return true;
-        });
-        actions->addView(restart);
     }
 
     // ── 选集列表标题 ──
@@ -408,10 +426,8 @@ brls::View* SeriesActivity::createContentView() {
                             });
     root->registerAction(i18n::tr("series.play_from_start", "播放"),
                          brls::ControllerButton::BUTTON_X,
-                         [this](brls::View*) {
-                             const int idx = (series_.last_watched_idx >= 0)
-                                                 ? series_.last_watched_idx : 0;
-                             this->playEpisode(static_cast<size_t>(idx));
+                         [this, primary_idx](brls::View*) {
+                             this->playEpisode(static_cast<size_t>(primary_idx));
                              return true;
                          });
 
@@ -631,10 +647,12 @@ void SeriesActivity::refreshEpisodeList() {
         const bool has_rec = hist.getRecord(item.path, rec);
         const bool completed = has_rec && rec.completed;
         const bool resumable = has_rec && !rec.completed && rec.duration > 0 && rec.position > 10;
+        // P1-2：当前集右侧只显示状态标签，不再重复显示与 Hero/进度同值的时间。
         std::string status = i18n::tr("series.unwatched", "未播放");
         if (completed) status = i18n::tr("common.played", "已看完");
-        else if (resumable) status = i18n::tr("series.resume_prefix", "续播 ") +
-                                     MediaScanner::formatDuration(rec.position);
+        else if (resumable) {
+            status = i18n::tr("series.interrupted", "播放中断");
+        }
 
         auto* cell = new MediaCell(ui::Icon::Video, row_title, detail);
         cell->setLeadingField(ep_label);       // 固定集号列
@@ -642,9 +660,11 @@ void SeriesActivity::refreshEpisodeList() {
         cell->setIdentity(item.path);
         cell->setHeight(76.0f);
         cell->setProgressBottomInset(9.0f);
+        cell->setProgressThickness(5.0f);      // P1-2：当前集进度条 5px
         cell->setHorizontalInset(0.0f);        // 与头部/分组标题同一条 48dp 边线
         cell->setBadge(status);                // 右侧唯一播放状态
         if (resumable) {
+            brls::Logger::info("[series] row_status=播放中断");
             cell->setBadgeAccent(true);
             cell->setProgress(static_cast<float>(
                 std::clamp(static_cast<double>(rec.position) / rec.duration, 0.0, 1.0)));

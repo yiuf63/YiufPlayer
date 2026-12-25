@@ -21,12 +21,38 @@
 #include <borealis/core/util.hpp>
 #include <borealis/views/applet_frame.hpp>
 #include <borealis/views/hint.hpp>
+#include <algorithm>
 
 
 using namespace brls::literals;
 
 namespace brls
 {
+// 手柄图标使用 Unicode 私有区（PUA）字形，只存在于默认 UI 字体里；
+// 粗体子集字体不含这些字形，误用会把整枚键帽画成空白。
+static bool isPrivateUseGlyphString(const std::string& s)
+{
+    for (size_t i = 0; i < s.size();)
+    {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        unsigned int cp = c;
+        size_t len = 1;
+        if (c < 0x80) { cp = c; len = 1; }
+        else if ((c >> 5) == 0x6 && i + 1 < s.size())
+        { cp = ((c & 0x1F) << 6) | (static_cast<unsigned char>(s[i + 1]) & 0x3F); len = 2; }
+        else if ((c >> 4) == 0xE && i + 2 < s.size())
+        { cp = ((c & 0x0F) << 12) | ((static_cast<unsigned char>(s[i + 1]) & 0x3F) << 6)
+             | (static_cast<unsigned char>(s[i + 2]) & 0x3F); len = 3; }
+        else if ((c >> 3) == 0x1E && i + 3 < s.size())
+        { cp = ((c & 0x07) << 18) | ((static_cast<unsigned char>(s[i + 1]) & 0x3F) << 12)
+             | ((static_cast<unsigned char>(s[i + 2]) & 0x3F) << 6)
+             | (static_cast<unsigned char>(s[i + 3]) & 0x3F); len = 4; }
+        if (cp >= 0xE000 && cp <= 0xF8FF) return true;
+        i += len;
+    }
+    return false;
+}
+
 
 const std::string hintXML = R"xml(
     <brls:Box
@@ -92,24 +118,25 @@ Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch, float uiScale
     {
         float bounds[4] = {0, 0, 0, 0};
         nvgFontFaceId(vg, Application::getDefaultFont());
-        nvgFontSize(vg, (compact_ ? 12.0f : 16.0f) * s);
+        nvgFontSize(vg, (compact_ ? 12.0f : 13.0f) * s);
         nvgTextBounds(vg, 0, 0, key.c_str(), nullptr, bounds);
         const float keyW = compact_
             ? std::max(18.0f * s, bounds[2] - bounds[0] + 6.0f * s)
             : std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
-        nvgFontSize(vg, (compact_ ? 12.0f : 16.0f) * s);
+        nvgFontSize(vg, (compact_ ? 12.0f : 13.0f) * s);
         nvgTextBounds(vg, 0, 0, label.c_str(), nullptr, bounds);
         const float textW = std::max(0.0f, bounds[2] - bounds[0]);
-        this->setWidth(compact_ ? (keyW + 6.0f * s + textW + 2.0f * s)
-                                : (keyW + 6.0f + textW + 4.0f));
+        // 键帽与说明间距 8px（compact 仍按物理缩放）。
+        this->setWidth(keyW + (compact_ ? 6.0f * s : 8.0f) + textW);
     }
     else
     {
         this->setWidth(90.0f * s);
     }
-    this->setHeight(compact_ ? 20.0f * s : 36.0f);
-    this->setMarginLeft((compact_ ? 10.0f : 9.0f) * s);
-    this->setMarginRight((compact_ ? 10.0f : 9.0f) * s);
+    this->setHeight(compact_ ? 20.0f * s : 24.0f);
+    // 操作组间距 24px（左右各 12）。
+    this->setMarginLeft((compact_ ? 10.0f : 12.0f) * s);
+    this->setMarginRight((compact_ ? 10.0f : 12.0f) * s);
     this->setFocusable(false);
 }
 
@@ -122,6 +149,7 @@ Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch, float uiScale
 void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
                 Style style, FrameContext* ctx)
 {
+    (void)width;
     (void)style;
     (void)ctx;
 
@@ -153,26 +181,38 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
     nvgFontFaceId(vg, Application::getDefaultFont());
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
-    const float keyFont = compact_ ? 12.0f * s : 14.0f;
-    const float txtFont = compact_ ? 12.0f * s : 14.0f;
+    // P2-4 统一键帽：24×24、圆角 6、边框 #304455 1px、文字 13px/600；
+    // 软键盘内部提示保持紧凑（18px 高）。
+    const float keyFont = compact_ ? 12.0f * s : 13.0f;
+    const float txtFont = compact_ ? 12.0f * s : 13.0f;
+    nvgFontFaceId(vg, Application::getDefaultFont());
     nvgFontSize(vg, keyFont);
     float bounds[4] = {0, 0, 0, 0};
     nvgTextBounds(vg, 0, 0, key.c_str(), nullptr, bounds);
     const float keyW = compact_
         ? std::max(18.0f * s, bounds[2] - bounds[0] + 6.0f * s)
         : std::max(24.0f, bounds[2] - bounds[0] + 10.0f);
-    const float keyH = compact_ ? 18.0f * s : 22.0f;
+    const float keyH = compact_ ? 18.0f * s : 24.0f;
+    const float keyR  = compact_ ? 5.0f * s : 6.0f;
 
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, 5.0f * s);
+    nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, keyR);
     nvgFillColor(vg, keyBg);
     nvgFill(vg);
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, 5.0f * s);
+    nvgRoundedRect(vg, x, cy - keyH * 0.5f, keyW, keyH, keyR);
     nvgStrokeColor(vg, keyBorder);
     nvgStrokeWidth(vg, 1.0f * s);
     nvgStroke(vg);
 
+    // 键帽文字：中文/英文用真粗体（若已注册），手柄 PUA 图标必须用默认字体。
+    int keyFace = Application::getDefaultFont();
+    if (!compact_ && !isPrivateUseGlyphString(key))
+    {
+        const int boldFont = nvgFindFont(vg, "ui-bold");
+        if (boldFont >= 0) keyFace = boldFont;
+    }
+    nvgFontFaceId(vg, keyFace);
     nvgFontSize(vg, keyFont);
     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
     nvgFillColor(vg, keyFg);
@@ -181,12 +221,13 @@ void Hint::draw(NVGcontext* vg, float x, float y, float width, float height,
     // Hint 的视图宽度已在构造时按完整文案实测；绘制期不再用 nvgTextBounds
     // 二次裁剪 —— 那是在 nvgScale(windowScale) 已生效的帧内调用，非 1.0 缩放下
     // 会把正常文案误判为超宽而截成「查看…」（900×600 实测复现）。
+    nvgFontFaceId(vg, Application::getDefaultFont());
     nvgFontSize(vg, txtFont);
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     nvgFillColor(vg, textFg);
     if (!label.empty())
     {
-        nvgText(vg, x + keyW + (compact_ ? 5.0f : 6.0f) * s, cy + 0.5f * s, label.c_str(), nullptr);
+        nvgText(vg, x + keyW + (compact_ ? 6.0f : 8.0f) * s, cy + 0.5f * s, label.c_str(), nullptr);
     }
 }
 
@@ -202,7 +243,7 @@ std::string Hint::getKeyIcon(ControllerButton button, [[maybe_unused]] bool igno
     // Muvik 补丁：键盘输入时显示键盘字符，而不是手柄图标。
     // 上游无论何种输入都显示 Switch 手柄字形，用户用键盘操作时
     // 会看到 A/B/X/Y，与实际按的 Enter/Esc 完全对不上。
-    const InputType inputType = Application::getInputType();
+    const InputType inputType = Application::getHintInputType();
     if (inputType == InputType::KEYBOARD || inputType == InputType::MOUSE)
     {
         if (inputType == InputType::MOUSE)
@@ -230,7 +271,7 @@ std::string Hint::getKeyIcon(ControllerButton button, [[maybe_unused]] bool igno
             case BUTTON_RT:    return "=";
             case BUTTON_LSB:   return "Z";
             case BUTTON_RSB:   return "C";
-            case BUTTON_START: return "L";
+            case BUTTON_START: return "Enter";
             case BUTTON_BACK:  return "Esc";
             case BUTTON_LEFT:  return "←";
             case BUTTON_UP:    return "↑";
@@ -287,6 +328,7 @@ Hints::Hints()
 {
     setAxis(Axis::ROW);
     setDirection(Direction::LEFT_TO_RIGHT);
+    setAlignItems(AlignItems::CENTER);
 
     hintSubscription = Application::getGlobalHintsUpdateEvent()->subscribe([this]()
     {
@@ -319,21 +361,22 @@ Hints::~Hints()
 
 static int buttonToSortableVal(ControllerButton button)
 {
-    // From left to right:
-    //  - first +
-    //  - then all hints that are not B and A in original order
-    //  - finally B and A
-
+    // P2-4：按「确认、返回、页面主操作、辅助操作」排序 = A、B、X、Y、其它。
     switch (button)
     {
-        case BUTTON_START:
+        case BUTTON_A:
             return 0;
         case BUTTON_B:
-            return 2;
-        case BUTTON_A:
-            return 3;
-        default:
             return 1;
+        case BUTTON_X:
+            return 2;
+        case BUTTON_Y:
+            return 3;
+        case BUTTON_START:
+        case BUTTON_BACK:
+            return 4;
+        default:
+            return 5;
     }
 }
 
@@ -362,10 +405,13 @@ void Hints::refillHints(View* focusView)
 
             if (action->isHidden())
                 continue;
+            // 没有可用操作时不显示占位/禁用项。
+            if (!action->isAvailable())
+                continue;
             // 键盘/鼠标模式没有手柄 Select 键：不要展示一个按不出来的 "BACK" 提示。
+            const InputType hint_type = Application::getHintInputType();
             if (action->getButton() == BUTTON_BACK &&
-                (Application::getInputType() == InputType::KEYBOARD ||
-                 Application::getInputType() == InputType::MOUSE))
+                (hint_type == InputType::KEYBOARD || hint_type == InputType::MOUSE))
                 continue;
 
             if (addedButtons.find(static_cast<ControllerButton>(action->getButton())) != addedButtons.end())
@@ -383,18 +429,11 @@ void Hints::refillHints(View* focusView)
         focusView = focusView->getParent();
     }
 
-    const auto it = std::find_if(actions.begin(), actions.end(), [](const std::shared_ptr<Action>& action)
-    {
-        return *action == BUTTON_A;
-    });
-
-    if (addUnableAButtonAction && it == actions.end())
-    {
-        actions.push_back(std::make_shared<GamepadAction>(BUTTON_A, 0, "hints/ok"_i18n, false, false, false, Sound::SOUND_NONE, nullptr));
-    }
-
-    // Sort the actions
+    // 排序（A/B/X/Y/其它）后最多显示 4 项；不再追加不可用的占位 A。
+    (void)addUnableAButtonAction;
     std::stable_sort(actions.begin(), actions.end(), actionsSortFunc);
+    if (actions.size() > 4)
+        actions.resize(4);
 
     for (auto action : actions)
     {

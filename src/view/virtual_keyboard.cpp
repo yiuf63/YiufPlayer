@@ -127,6 +127,8 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
                                                        : brls::KeyboardInputKind::Generic));
     if (kind == InputKind::Url)
         dialog->setSubmitLabel(i18n::tr("keyboard.confirm_url", "确认地址"));
+    // 点击遮罩：搜索保留当前查询词（只关闭弹窗），其余输入按取消处理。
+    dialog->setDismissPreservesText(kind == InputKind::MediaSearch);
     dialog->setText(trimToCp(initial, maxLength));
 
     struct State {
@@ -281,6 +283,8 @@ void VirtualKeyboard::show(const std::string& header, const std::string& initial
             auto* ev = im->getKeyboardCharInputEvent();
             state->charSub = ev->subscribe([insertText, alive, dialog, state](unsigned int cp) {
                 if (!alive->load() || state->done || brls::Application::isViewDead(dialog)) return;
+                // P0-1：物理键盘输入时进入文本焦点层，不移动虚拟键盘焦点环。
+                dialog->notifyPhysicalTextInput();
                 std::string s;
                 appendCodepoint(s, cp);
                 insertText(s);

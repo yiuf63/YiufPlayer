@@ -62,6 +62,8 @@ public:
     void setProgress(float ratio);
     // 进度条距卡片内底边距离（默认 8dp；剧集页 9dp）。
     void setProgressBottomInset(float inset) { progress_bottom_inset_ = inset; }
+    // 进度条粗细（默认 4dp；剧集当前集 5dp）。
+    void setProgressThickness(float thickness) { progress_thickness_ = thickness; }
     // 列表行左右内缩（默认 14）。首页最近添加 / 抽屉等需要与页面外边线
     // 对齐的场景设为 0，避免「页面 48 + 卡片内缩 14」的双重缩进。
     void setHorizontalInset(float inset) { horizontal_inset_ = inset; }
@@ -118,6 +120,7 @@ private:
     std::string leading_;
     float progress_ = -1.0f;
     float progress_bottom_inset_ = 8.0f;
+    float progress_thickness_ = 4.0f;
     float horizontal_inset_ = 14.0f;
     bool value_accent_ = true;
     bool badge_accent_ = false;
@@ -156,7 +159,7 @@ private:
 // 分组标题：小号大写感 + 大留白，负责把列表切成「段落」。
 class SectionHeader : public brls::Box {
 public:
-    static constexpr float HEIGHT = 40.0f;
+    static constexpr float HEIGHT = 36.0f;
     explicit SectionHeader(std::string title);
     void setTitle(std::string title) { title_ = std::move(title); }
     void draw(NVGcontext* vg, float x, float y, float width, float height,

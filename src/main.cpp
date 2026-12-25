@@ -525,8 +525,12 @@ int main(int argc, char* argv[]) {
                                 : std::chrono::microseconds(0);
     auto frame_start = std::chrono::steady_clock::now();
 
-    // 自检：打印当前输入类型与按键图标，用于验证键盘/手柄区隔
+    // 自检：打印当前输入类型与按键图标，用于验证键盘/手柄区隔。
+    // P2-4 起底栏提示设备切换有 500ms 防抖，因此等墙钟 700ms 后再打印一次，
+    // 避免在无节流的抓帧循环里第 120 帧（<100ms）就误报仍是手柄图标。
     const bool print_keyicon = std::getenv("MUVIK_PRINT_KEYICON") != nullptr;
+    bool keyicon_printed = false;
+    const auto keyicon_t0 = std::chrono::steady_clock::now();
     // 自检：模拟一次键盘操作，验证输入类型能正确切到 KEYBOARD
     if (std::getenv("MUVIK_FAKE_KEYBOARD")) {
         brls::Application::reportInputSource(true);
@@ -596,7 +600,9 @@ int main(int argc, char* argv[]) {
         }
         ++frame_index;
 
-        if (print_keyicon && frame_index == 120) {
+        if (print_keyicon && !keyicon_printed && frame_index >= 30 &&
+            std::chrono::steady_clock::now() - keyicon_t0 >= std::chrono::milliseconds(700)) {
+            keyicon_printed = true;
             auto type = brls::Application::getInputType();
             const char* tn = (type == brls::InputType::KEYBOARD) ? "KEYBOARD"
                            : (type == brls::InputType::GAMEPAD)  ? "GAMEPAD"

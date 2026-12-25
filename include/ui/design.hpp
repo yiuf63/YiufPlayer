@@ -45,6 +45,7 @@ struct Palette {
     NVGcolor warm;          // 提示/提醒色（未配置刮削器、低干扰提示）
     NVGcolor scrim;         // 浮层压暗底（浅色主题是暖白，见 kLight 注释）
     float scrimAlpha;       // 压暗底的使用浓度（深色 0.68 / 浅色 0.70）
+    NVGcolor textDisabled;  // 禁用态文字（角色色：深 #596674 / 浅 #91A0AC）
 };
 
 const Palette& palette();

@@ -535,8 +535,28 @@ CellMeta readVideoMeta(const MediaItem& item) {
     return m;
 }
 
-FileBrowserActivity::FileBrowserActivity() = default;
+FileBrowserActivity::FileBrowserActivity() {
+    // P2-3：记住历史页最后聚焦的行，返回历史页时恢复。
+    if (brls::Application::getGlobalFocusChangeEvent()) {
+        focus_subscribed_ = true;
+        focus_sub_ = brls::Application::getGlobalFocusChangeEvent()->subscribe(
+            [this](brls::View* v) {
+                if (!v || !recent_list_) return;
+                for (brls::View* p = v; p; p = p->getParent()) {
+                    if (p == recent_list_) {
+                        if (auto* cell = dynamic_cast<MediaCell*>(v))
+                            recent_focus_identity_ = cell->identity();
+                        break;
+                    }
+                }
+            });
+    }
+}
 FileBrowserActivity::~FileBrowserActivity() {
+    if (focus_subscribed_ && brls::Application::getGlobalFocusChangeEvent()) {
+        brls::Application::getGlobalFocusChangeEvent()->unsubscribe(focus_sub_);
+        focus_subscribed_ = false;
+    }
     // 把所有在跑的后台任务标记为失效
     for (auto& f : alive_flags_) {
         if (f) f->store(false);
@@ -1167,7 +1187,7 @@ void FileBrowserActivity::renderSourcesContent() {
     list->setAxis(brls::Axis::COLUMN);
     list->setPaddingRight(18.0f);
     // 底部留白：最后一个卡片滚到底时完整露出，并额外留 16dp 滚动内边距。
-    list->setPaddingBottom(96.0f);
+    list->setPaddingBottom(80.0f);
 
     if (current_path_.empty()) {
         // 1. 本地存储挂载点
@@ -1724,7 +1744,7 @@ brls::View* FileBrowserActivity::createLibraryView() {
     library_list_->setAxis(brls::Axis::COLUMN);
     library_list_->setPaddingRight(18.0f);   // 为右侧滚动条预留通道
     // 列表末尾增加 16dp 滚动内边距（最后一项完整露出）。
-    library_list_->setPaddingBottom(96.0f);
+    library_list_->setPaddingBottom(80.0f);
     library_scroller_->setContentView(library_list_);
     library_root_->addView(library_scroller_);
     root->content_ = library_list_;   // 默认焦点指向内容区第一个卡片
@@ -2470,7 +2490,7 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         head->setHeight(48.0f);
         head->setAlignItems(brls::AlignItems::CENTER);
         head->setJustifyContent(brls::JustifyContent::SPACE_BETWEEN);
-        head->setMarginTop(6.0f);
+        head->setMarginTop(14.0f);
         head->setMarginBottom(6.0f);
 
         auto* title = new brls::Label();
@@ -4429,7 +4449,7 @@ brls::View* FileBrowserActivity::createRecentView() {
     *recent_slot_ = recent_list_;
     recent_list_->setAxis(brls::Axis::COLUMN);
     recent_list_->setPaddingRight(18.0f);
-    recent_list_->setPaddingBottom(96.0f);
+    recent_list_->setPaddingBottom(80.0f);
 
     renderRecentContent();
 
@@ -4569,6 +4589,20 @@ void FileBrowserActivity::renderRecentContent() {
         });
 
         recent_list_->addView(cell);
+    }
+
+    // P2-3：返回历史页时恢复上一次选中的行。
+    if (!recent_focus_identity_.empty()) {
+        for (auto* child : recent_list_->getChildren()) {
+            auto* cell = dynamic_cast<MediaCell*>(child);
+            if (cell && cell->identity() == recent_focus_identity_) {
+                brls::sync([cell]() {
+                    if (cell && !brls::Application::isViewDead(cell))
+                        brls::Application::giveFocus(cell);
+                });
+                break;
+            }
+        }
     }
 
     if (!thumb_paths_to_request.empty() && ThumbnailCache::getInstance().enabled()) {

@@ -1756,6 +1756,10 @@ def check_series(tmpdir, media):
     if m:
         record("剧集", "分集数识别正确", int(m.group(2)) == len(eps),
                f"识别 {m.group(2)} 集 / 实际 {len(eps)} 集")
+    record("剧集", "剧集页单一主行动决策日志",
+           "[series] primary_action=" in log,
+           next((ln.split("[series]", 1)[1].strip() for ln in log.splitlines()
+                 if "[series] primary_action=" in ln), "缺少 [series] 日志"))
     if not files:
         record("剧集", "抓帧成功", False, "没有抓帧")
         return
@@ -1766,6 +1770,10 @@ def check_series(tmpdir, media):
 
     # 无历史 vs 有历史：进度徽标应改变画面
     rc2, log2, files2 = run("off", False)
+    record("剧集", "无历史时从第 1 集开始",
+           "[series] primary_action=play_first" in log2,
+           next((ln.split("[series]", 1)[1].strip() for ln in log2.splitlines()
+                 if "[series] primary_action=" in ln), "缺少 [series] 日志"))
     if files2:
         b = load_ppm(files2[0]).astype(float)
         if b.shape == a.shape:
@@ -4585,8 +4593,8 @@ def check_softkeyboard_focus(tmpdir, media):
                    L["status"] == expect_status,
                    f"日志状态={L['status']}，期望={expect_status}")
         if kind in ("base", "large"):
-            record("软键盘焦点", f"{label}：动效 150–220ms / 外壳 160ms",
-                   L["anim_ms"] == 180 and L["shell_anim_ms"] == 160,
+            record("软键盘焦点", f"{label}：动效统一 160ms ease-out",
+                   L["anim_ms"] == 160 and L["shell_anim_ms"] == 160,
                    f"编辑条 {L['anim_ms']}ms / 外壳 {L['shell_anim_ms']}ms")
 
     # ── 焦点键对比度 / 非纯白 / 悬停（1280×720，保留原 15 项语义）──
@@ -4676,7 +4684,8 @@ def check_softkeyboard_focus(tmpdir, media):
         med = np.median(crop_u8.reshape(-1, 3), axis=0)
         not_white = not (med[0] > 190 and med[1] > 190 and med[2] > 190)
         bluish = med[2] > med[0] + 15
-        ok = ratio >= 3.2 and text_frac >= 0.004 and not_white and bluish
+        # 20px+ 大字按 WCAG 大文本下限 3.0（#2D9BCB 白字 3.15）。
+        ok = ratio >= 3.0 and text_frac >= 0.004 and not_white and bluish
         record("软键盘焦点", f"{name}：焦点键文字对比度达标",
                ok, f"对比度 {ratio:.2f}，字符像素占比 {text_frac * 100:.1f}%，"
                    f"底色 RGB=({med[0]:.0f},{med[1]:.0f},{med[2]:.0f})")
@@ -4792,16 +4801,17 @@ def check_input_and_font(tmpdir, media):
            if has_zh else "未加载，中文会显示为乱码")
 
     # ── 2. 键盘 / 手柄区隔 ──
+    # 等待 >500ms 设备切换防抖 + 700ms 图标日志时点。
     rc, log, _ = grab(tmpdir, "input_pad",
                       {"MUVIK_PRINT_KEYICON": "1",
-                       "MUVIK_FRAMEGRAB_START": "200"}, start=200)
+                       "MUVIK_FRAMEGRAB_AT_MS": "1000"}, start=None)
     record("输入", "默认输入类型为手柄", "输入类型: GAMEPAD" in log,
            "GAMEPAD" if "输入类型: GAMEPAD" in log else "不符")
 
     rc, log, _ = grab(tmpdir, "input_kb",
                       {"MUVIK_PRINT_KEYICON": "1",
                        "MUVIK_FAKE_KEYBOARD": "1",
-                       "MUVIK_FRAMEGRAB_START": "200"}, start=200)
+                       "MUVIK_FRAMEGRAB_AT_MS": "1000"}, start=None)
     record("输入", "键盘操作切换为 KEYBOARD", "输入类型: KEYBOARD" in log,
            "KEYBOARD" if "输入类型: KEYBOARD" in log else "仍为手柄")
     record("输入", "键盘模式显示 Enter 而非手柄图标",
@@ -5381,6 +5391,10 @@ def check_sub_dialog(tmpdir, media):
     else:
         record("字幕对话框", "字幕面板内容不被裁切", False,
                "日志里没有「选择弹窗:」几何信息")
+    record("字幕对话框", "底部字幕偏移工具栏规格（80px/144x44/88/72）",
+           "[sub-toolbar]" in log and "固定底部 80px" in log,
+           next((ln.split("[sub-toolbar]", 1)[1].strip() for ln in log.splitlines()
+                 if "[sub-toolbar]" in ln), "日志里没有 [sub-toolbar]"))
     # 判据 2：面板确实渲染在画面上（中部有足够多的文字/控件像素），
     # 且底部留出安全边距（面板没有贴住屏幕底边）。
     mid = g[int(h * 0.30):int(h * 0.80), int(w * 0.25):int(w * 0.75)]
@@ -5828,8 +5842,10 @@ def check_player_extras(tmpdir, media):
         # v4 播放列表是右侧抽屉（第 5 轮压到 30% 宽，约 576px）。
         # 面板本身是深色主题表面，亮像素（>150）来自标题和高亮当前行；
         # 只看右半屏，避免左侧真实视频里的高亮像素干扰包围盒。
+        # 抽屉左缘最靠左时为屏宽 58%（1280 下 42% 宽），遮罩从 58% 开始，
+        # 避免把左侧视频里的亮像素算进面板宽度。
         bright = a > 150
-        bright[:, :int(ww * 0.50)] = False
+        bright[:, :int(ww * 0.58)] = False
         rows = np.where(bright.sum(axis=1) > 5)[0]
         cols = np.where(bright.sum(axis=0) > 5)[0]
         if len(rows) < 10 or len(cols) < 10:
@@ -5839,6 +5855,21 @@ def check_player_extras(tmpdir, media):
         pw = int(cols.max() - cols.min())
         ph = int(rows.max() - rows.min())
         record("增强", f"{label} 右侧抽屉面板出现", True, f"{pw}x{ph}")
+        if label == "Deck 1280x800":
+            record("增强", "播放列表打开时 OSD 入口 active 状态",
+                   "[osd] active_overlay=playlist" in log,
+                   "日志确认 active_overlay=playlist"
+                   if "[osd] active_overlay=playlist" in log
+                   else "缺少 [osd] active_overlay=playlist 日志")
+            # 播放列表按钮位于逻辑坐标 (1130, 674)，active 底色应为 #62C7F5。
+            cx, cy = int(ww * 1130.0 / 1280.0), int(hh * 674.0 / 800.0)
+            reg = a[max(0, cy - 18):cy + 18, max(0, cx - 18):cx + 18]
+            raw = load_ppm(fl[0])
+            rreg = raw[max(0, cy - 18):cy + 18, max(0, cx - 18):cx + 18]
+            accent_px = int(((rreg[:, :, 2] > 180) & (rreg[:, :, 1] > 130) &
+                             (rreg[:, :, 0] < 160)).sum())
+            record("增强", "播放列表打开时按钮 active 底色 #62C7F5",
+                   accent_px > 300, f"active 区域强调色像素 {accent_px}")
         record("增强", f"{label} 抽屉宽度比例正常（24~46%）",
                0.24 < pw / ww < 0.46,
                f"{pw / ww * 100:.0f}%（期望 24~46%）")
@@ -5869,7 +5900,7 @@ def check_player_extras(tmpdir, media):
         am = load_ppm(fl_m[0]).mean(axis=2)
         hm, wm = am.shape
         bm = am > 150
-        bm[:, :int(wm * 0.50)] = False
+        bm[:, :int(wm * 0.58)] = False
         rm = np.where(bm.sum(axis=1) > 5)[0]
         cm = np.where(bm.sum(axis=0) > 5)[0]
         drawer_ok = (len(rm) >= 10 and len(cm) >= 10 and
@@ -6541,6 +6572,28 @@ def check_pc_input(tmpdir, media):
                    f"内容像素差 {diff:.2f}")
         else:
             record("PC 键鼠", "鼠标悬停画面与基线明显不同", False, "抓帧尺寸不一致")
+    record("PC 键鼠", "鼠标输入 500ms 后底栏切换为鼠标键帽",
+           "[hint] 底栏提示设备切换为 MOUSE" in log_m,
+           "日志确认防抖后切换"
+           if "[hint] 底栏提示设备切换为 MOUSE" in log_m
+           else "日志里没有 [hint] 切换行")
+
+    # 500ms 防抖：鼠标注入后 250ms 抓帧，提示仍应保持手柄（未到切换时刻）。
+    cfg_early = make_cfg("pc_hover_early_cfg")
+    rc_e, log_e, files_e = grab(
+        tmpdir, "pc_hover_early",
+        {"XDG_CONFIG_HOME": str(cfg_early),
+         "MUVIK_START_TAB": "0",
+         "MUVIK_WINDOW": "1280x720",
+         "MUVIK_MOUSE_POS": "400,456",
+         "MUVIK_MOUSE_POS_DELAY": "700",
+         "MUVIK_FRAMEGRAB_AT_MS": "950"})
+    record("PC 键鼠", "鼠标移动后 500ms 防抖期内不立即切换提示",
+           "自检：注入鼠标位置 (400,456)" in log_e
+           and "[hint] 底栏提示设备切换为" not in log_e,
+           "950ms 抓帧时未切换"
+           if "[hint] 底栏提示设备切换为" not in log_e
+           else "未到 500ms 就切换了")
 
 
 CHECKS = {

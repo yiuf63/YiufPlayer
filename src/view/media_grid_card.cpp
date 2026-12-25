@@ -58,12 +58,13 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
 
     ui::drawScene(vg, cx, cy, cw, ch, r, r, r, r, sceneSpecFor(item_));
 
-    // 底部压暗：从 55% 高度起渐变到 92% 黑，保证任何画面上的白字都可读
+    // 底部固定渐变：从底部 rgba(0,0,0,0.86) 向上 120px 过渡到透明，
+    // 不依赖图片自身暗部（P2-2）。
     {
-        const float scrim_h = ch * 0.58f;
+        const float scrim_h = std::min(120.0f, ch * 0.85f);
         NVGpaint fade = nvgLinearGradient(vg, cx, cy + ch - scrim_h, cx, cy + ch,
                                           ui::rgba(ui::hex(0x000000), 0.0f),
-                                          ui::rgba(ui::hex(0x05080D), 0.92f));
+                                          ui::rgba(ui::hex(0x000000), 0.86f));
         nvgBeginPath(vg);
         nvgRoundedRectVarying(vg, cx, cy + ch - scrim_h, cw, scrim_h,
                               0.0f, 0.0f, r, r);
@@ -104,30 +105,52 @@ void MediaGridCard::draw(NVGcontext* vg, float x, float y, float width, float he
                  NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, badge_, ui::Weight::Strong);
     }
 
-    // 叠印文字：主标题 + 副标题（副标题空则主标题独占底边）
-    const float tx = cx + 14.0f;
-    const float maxW = cw - 28.0f;
+    // 叠印文字（P2-2）：左右 24 / 底部 20；标题 24/600、副信息 16/400、间距 6。
+    const float tx = cx + 24.0f;
+    const float maxW = cw - 48.0f;
     const bool has_sub = !subtitle_.empty();
-    const float title_y = cy + ch - (has_sub ? 41.0f : 24.0f);
-    const float sub_y = cy + ch - 18.0f;
+    const float title_fs = 24.0f * ui::font::scale();
+    const float sub_fs = 16.0f * ui::font::scale();
+    const float sub_y = cy + ch - 20.0f - sub_fs * 0.5f;
+    const float title_y = has_sub ? (sub_y - sub_fs * 0.5f - 6.0f - title_fs * 0.5f)
+                                  : (cy + ch - 20.0f - title_fs * 0.5f);
 
-    ui::textClipped(vg, tx, title_y, ui::font::body(), ui::hex(0xFFFFFF),
-                    NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, maxW,
-                    ui::Weight::Strong);
+    const std::string shown_title = ui::ellipsize(vg, title_fs, title_, maxW);
+    ui::text(vg, tx, title_y, title_fs, ui::hex(0xFFFFFF),
+             NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, shown_title, ui::Weight::Strong);
     if (has_sub) {
-        ui::textClipped(vg, tx, sub_y, ui::font::detail(),
-                        ui::hex(0xE6ECF2, 0.92f),
+        ui::textClipped(vg, tx, sub_y, sub_fs, ui::hex(0xE6ECF2, 0.92f),
                         NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, subtitle_, maxW);
     }
 
+    // 悬停仅提升亮度 6%，不改变描边粗细/卡片尺寸（P2-2）。
+    if (hovered && !focused) {
+        ui::fillRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0xFFFFFF, 0.06f));
+    }
     if (focused) {
-        ui::drawFocusGlow(vg, cx, cy, cw, ch, r, ui::rgba(pal.accent, 0.9f));
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0x73CEFA), 2.0f);
-    } else if (hovered) {
-        // 鼠标悬停：1dp #4E829D 描边（不抢焦点）。
-        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::hex(0x4E829D), 1.0f);
+        // 选中卡片：2px #62C7F5 外框，无额外发光。
+        ui::strokeRoundRect(vg, cx, cy, cw, ch, r, pal.accent, 2.0f);
     } else {
         ui::strokeRoundRect(vg, cx, cy, cw, ch, r, ui::rgba(pal.outline, 0.55f), 1.0f);
+    }
+
+    // 鼠标悬停 500ms 显示完整标题 tooltip（手柄焦点不弹悬浮层）。
+    if (hovered && !focused && shown_title != title_) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!hover_active_) { hover_active_ = true; hover_t0_ = now; }
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - hover_t0_).count() >= 500) {
+            const float tw = ui::textWidth(vg, ui::font::detail(), title_);
+            const float bw = std::min(maxW, tw + 20.0f);
+            const float bh = 28.0f;
+            const float bx = std::clamp(tx, cx + 8.0f, cx + cw - bw - 8.0f);
+            const float by = std::max(cy + 8.0f, title_y - title_fs * 0.5f - bh - 8.0f);
+            ui::fillRoundRect(vg, bx, by, bw, bh, 6.0f, ui::hex(0x101923, 0.90f));
+            ui::textClipped(vg, bx + 10.0f, by + bh * 0.5f, ui::font::detail(),
+                            ui::hex(0xF2F5F7),
+                            NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, title_, bw - 20.0f);
+        }
+    } else {
+        hover_active_ = false;
     }
 }
 

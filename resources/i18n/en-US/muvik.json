@@ -640,7 +640,10 @@
     "has_sub_plain": "Subtitles",
     "season_prefix": "Season ",
     "season_suffix": "",
-    "resume_ep_dot": "Resume · Ep ",
+    "resume_ep_dot": "Resume · Episode ",
+    "replay_ep_dot": "Play from start · Episode ",
+    "play_ep_prefix": "Play · Episode ",
+    "interrupted": "Interrupted",
     "play_ep1": "Play episode 1",
     "played_prefix": "Watched "
   },

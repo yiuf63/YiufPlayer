@@ -1,6 +1,8 @@
 #pragma once
 #include <chrono>
 #include <string>
+#include <vector>
+#include <borealis/core/application.hpp>
 #include <borealis/core/box.hpp>
 #include <borealis/views/label.hpp>
 #include <borealis/core/bind.hpp>
@@ -52,6 +54,7 @@ class EditTextDialog : public Box
     // 软键盘「完成」按钮都走这里），保证文本输入态及时释放。
     void requestSubmit();
     void requestCancel();
+    void requestDismiss();
     // Muvik 补丁：reduced motion 时关闭键盘上滑动效（由调用方读取环境/系统设置传入）。
     void setReducedMotion(bool reduced) { reducedMotion_ = reduced; }
     // Muvik 补丁：切换屏幕键盘布局（0=字母 / 1=大写 / 2=符号）。
@@ -59,6 +62,13 @@ class EditTextDialog : public Box
     void setKeyboardMode(int mode);
     // Muvik 补丁：测试/自检时在日志里输出当前焦点按键的屏幕矩形。
     void setDebugKeyFocus(bool enabled);
+    // P0-1 三层焦点：文本输入焦点 / 虚拟键盘字符焦点 / 提交焦点。
+    // 物理键盘输入时进入文本焦点；Esc/B 第一段关闭虚拟键盘并回到输入框，
+    // 第二段才关闭整个弹窗；点击遮罩按调用方设置保留或取消文本。
+    void notifyPhysicalTextInput();
+    void setDismissPreservesText(bool preserves) { dismissPreservesText_ = preserves; }
+    bool isKeyboardClosed() const { return keyboardClosed_; }
+    bool isInputFocused() const { return inputFocused_; }
     bool isTranslucent() override;
     void onLayout() override;
     // Muvik 补丁：三层浮层（遮罩 / 悬浮编辑条 / 悬浮键盘外壳）的绘制与动效。
@@ -94,8 +104,23 @@ class EditTextDialog : public Box
     void startDockAnimation();
     void logLayoutIfSettled(float width, float height);
     void releaseTextInput();
+    void updateFocusAppearance();
+    void closeKeyboardToInput();
+    void reopenKeyboard();
+    void popNow(bool submit);
     bool textInputCaptured = false;
     bool closing = false;
+    bool closeAnimating_ = false;
+    bool closeSubmit_ = false;
+    std::chrono::steady_clock::time_point closeT0_{};
+    float closeProgress_ = 1.0f;
+    bool inputFocused_ = false;
+    bool keyboardClosed_ = false;
+    bool dismissPreservesText_ = false;
+    View* lastKeyboardFocus_ = nullptr;
+    std::vector<View*> keyboardKeys_;
+    Event<InputType>::Subscription inputTypeSub_{};
+    bool inputTypeSubscribed_ = false;
     std::string submit_label_ = "\xE5\xAE\x8C\xE6\x88\x90"; // 完成
     Box* submit_key_ = nullptr;
     Box* clear_key_ = nullptr;
