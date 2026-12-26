@@ -97,6 +97,8 @@ public:
     bool isPlaying() const { return is_playing_; }
     bool isOsdVisible() const { return osd_visible_; }
     int64_t getCurrentPosition() const { return current_position_; }
+    int64_t getTotalDuration() const { return total_duration_; }
+    std::string getTitle() const { return video_title_; }
     void seek(int64_t seconds_offset);
     void seekTo(int64_t target_seconds);
 
@@ -165,6 +167,8 @@ public:
     // 回调事件
     void setOnFinishCallback(std::function<void()> cb) { on_finish_cb_ = cb; }
     void setOnPrevNextCallback(std::function<void(bool is_next)> cb) { on_prev_next_cb_ = cb; }
+    // 供 WebPortal 遥控切集（与 OSD 上一集/下一集同一回调）。
+    void triggerPrevNext(bool is_next) { if (on_prev_next_cb_) on_prev_next_cb_(is_next); }
 
     // 打开播放列表（由 PlayerActivity 提供内容与跳转能力）。
     // 若未设置，则按「播放列表」键不会有反应——单文件播放时也没有列表可显示。
@@ -196,6 +200,7 @@ private:
     };
     ActiveOverlay active_overlay_ = ActiveOverlay::None;
     bool overlay_in_front_ = false;
+    bool drawer_tools_hidden_ = false;
 
     enum class OsdFocusItem {
         None = 0,

@@ -31,6 +31,8 @@ class FileBrowserActivity : public brls::Activity {
 public:
     // 打开搜索软键盘。public 是为了让冒烟测试走真实用户路径。
     void promptSearch();
+    // WebPortal 切换语言：同步 i18n、顶部标签与底栏提示，但不强制跳到设置页。
+    void applyLanguageForPortal(const std::string& code);
     FileBrowserActivity();
     ~FileBrowserActivity() override;
 

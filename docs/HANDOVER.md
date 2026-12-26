@@ -18,7 +18,7 @@ GPL-3.0 开源（2026-10-29 起，此前闭源商业），**最终目标是发�
 MX Player 式媒体文件夹扫描；创意工坊式插件（视频源 + 刮削源）；
 **不假定是 Steam Deck、不限制屏幕尺寸**（含 Android、开源掌机）。
 
-平台现状：macOS arm64 是唯一可实测环境；Linux/SteamOS 有容器构建；Windows x64 已支持 MSYS2 UCRT64 构建（见 `docs/WINDOWS.md`）；Android 目录存在但未验证。
+平台现状：macOS arm64 是唯一可实测环境；Linux/SteamOS 有容器构建；Windows x64 已支持 MSYS2 UCRT64 构建（`./scripts/build-windows.sh`，含 WinSock2 版 WebPortal，见 `docs/WINDOWS.md`；本轮未重编 Windows 二进制）；Android 目录存在但未验证。
 
 ---
 
@@ -40,6 +40,19 @@ MX Player 式媒体文件夹扫描；创意工坊式插件（视频源 + 刮削�
 ---
 
 ## 2. 当前进度快照（2026-11-05）
+
+### 2026-12 收尾进展（最新）
+
+- **UI 收口**：筛选 chip 选中态（深色 `#1D4A65` / 浅色 `#D7EEF9`）、单媒体库右侧
+  「暂无其他媒体库」占位、设置页右栏 112dp 底部安全区 + 左分类可滚动、播放器抽屉展开时
+  隐藏右下工具入口并让时间轴右端避开面板 32px、Hero 左侧三段压暗与浅色描边 `#C8D5E1`。
+- **WebPortal 控制面板**：新增 `/api/library`（媒体库浏览/拼音搜索）、`/api/play`、
+  `/api/playback/control`、`/api/config`；页面新增「媒体库 / 播放控制」标签；
+  Windows 已接入 WinSock2（`ws2_32`）与 `CreateFileA(CREATE_NEW)` 临时文件；
+  验证见 `verify_ui --only portal` 与 `--only polish`（跨平台在 macOS/Linux 实测）。
+- **验证补充**：新增 `verify_ui` 的 `polish` / `portal` 组；`test_theme` 覆盖浅色描边；
+  `check_docs` / `check_store_assets` / 单测 / Linux 容器构建与打包按改动复跑。
+- 仍无 Steam Deck 真机；Windows 只加代码/脚本/文档，不重编分发二进制；旧 git 历史不清理。
 
 ### 最近提交
 
@@ -179,6 +192,7 @@ ffmpeg -y -i /tmp/x.ppm /tmp/x.png
 - [ ] 开源掌机（wiliwili 对齐的平台列表）适配验证
 - [ ] 创意工坊式插件生态继续完善（视频源 + 刮削源已有 ABI 与示例）
 - [ ] 后台音乐播放体验打磨（now_playing_bar 已有雏形）
+- [x] WebPortal 跨平台控制面板（媒体库/播放控制/搜索/状态/配置；Windows WinSock2 代码与构建脚本已加）
 
 ---
 

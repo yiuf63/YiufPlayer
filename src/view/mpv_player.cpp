@@ -1264,9 +1264,20 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     const float time_w = std::max(ui::tabularTextWidth(vg, osd::FONT_TIME, total_str), 64.0f);
     constexpr float kTimeGap = 16.0f; // 时间文字与进度条两端留出的安全间距
 
+    // 抽屉打开时时间轴/时间文本右端避开面板 32px（P1-4），
+    // 面板关闭后恢复为原来的右内边距 m。
+    const bool drawer_open = active_overlay_ == ActiveOverlay::Playlist ||
+                             active_overlay_ == ActiveOverlay::More;
+    const float content_w = brls::Application::contentWidth > 0.0f
+                                ? static_cast<float>(brls::Application::contentWidth)
+                                : width;
+    const float panel_w = drawer_open ? drawerPanelWidthLogical(content_w) : 0.0f;
+    const float content_right = drawer_open
+        ? std::max(x + m + time_w + kTimeGap + 60.0f, x + width - panel_w - 32.0f)
+        : x + width - m;
     // 进度条两端让出时间显示区域，时间与进度条位于同一垂直中心线
     const float bar_x   = x + m + time_w + kTimeGap;
-    const float bar_w   = width - (m + time_w + kTimeGap) * 2.0f;
+    const float bar_w   = std::max(40.0f, content_right - time_w - kTimeGap - bar_x);
     const bool bar_hover = mouse_mode && a > 0.5f &&
                            mp.y >= bar_cy - 20.0f && mp.y <= bar_cy + 20.0f &&
                            mp.x >= bar_x - 8.0f && mp.x <= bar_x + bar_w + 8.0f;
@@ -1329,7 +1340,7 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
         const float tw = ui::tabularTextWidth(vg, 14.0f, label);
         const float pw = tw + 20.0f;
         const float ph = 26.0f;
-        float px = std::clamp(anchor_x - pw * 0.5f, x + m, x + width - m - pw);
+        float px = std::clamp(anchor_x - pw * 0.5f, x + m, content_right - pw);
         const float py = bar_cy - track_h * 0.5f - 12.0f - ph;
         ui::fillRoundRect(vg, px, py, pw, ph, ph * 0.5f,
                           nvgRGBA(11, 14, 19, (int)(240 * a)));
@@ -1345,7 +1356,7 @@ void MPVPlayerView::drawHud(NVGcontext* vg, float x, float y, float width, float
     ui::tabularText(vg, x + m, time_cy, osd::FONT_TIME,
                     nvgRGBA(255, 255, 255, (int)(232 * a)),
                     NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE, pos_str);
-    ui::tabularText(vg, x + width - m, time_cy, osd::FONT_TIME,
+    ui::tabularText(vg, content_right, time_cy, osd::FONT_TIME,
                     nvgRGBA(255, 255, 255, (int)(150 * a)),
                     NVG_ALIGN_RIGHT | NVG_ALIGN_MIDDLE, total_str);
 
@@ -1581,20 +1592,39 @@ void MPVPlayerView::drawTouchControls(NVGcontext* vg, float x, float y,
         right = cx - osd::SETTINGS_D * 0.5f - 12.0f;
     };
 
-    // P1-3：固定顺序「字幕 / 播放列表 / 更多」，56×56、图标 22、间距 12。
-    // 从右向左排布，因此先放最右的「更多」。
-    place(ui::Icon::Sliders, TouchAction::More, 22.0f, OsdFocusItem::More,
-          i18n::tr("player.osd_tip_more", "更多 · 倍速/音轨"),
-          active_overlay_ == ActiveOverlay::More);
-    place(ui::Icon::Playlist, TouchAction::Playlist, 22.0f, OsdFocusItem::Playlist,
-          i18n::tr("player.osd_tip_playlist", "播放列表"),
-          active_overlay_ == ActiveOverlay::Playlist);
+    // P1-4：右侧抽屉（播放列表 / 更多）展开时隐藏底部右侧工具入口，
+    // 避免按钮被面板压住；面板关闭后恢复。时间轴右端同时让出面板 32px。
+    const bool drawer_open = active_overlay_ == ActiveOverlay::Playlist ||
+                             active_overlay_ == ActiveOverlay::More;
+    if (drawer_open != drawer_tools_hidden_) {
+        drawer_tools_hidden_ = drawer_open;
+        const float content_w = brls::Application::contentWidth > 0.0f
+                                    ? static_cast<float>(brls::Application::contentWidth)
+                                    : width;
+        const float panel_w = drawer_open ? drawerPanelWidthLogical(content_w) : 0.0f;
+        brls::Logger::info("[osd] 抽屉{}：右侧工具入口{}，面板宽={:.0f}，时间轴右界={:.0f}",
+                           drawer_open ? "打开" : "关闭",
+                           drawer_open ? "隐藏" : "恢复",
+                           panel_w,
+                           drawer_open ? (x + width - panel_w - 32.0f)
+                                       : (x + width - m));
+    }
+    if (!drawer_open) {
+        // P1-3：固定顺序「字幕 / 播放列表 / 更多」，56×56、图标 22、间距 12。
+        // 从右向左排布，因此先放最右的「更多」。
+        place(ui::Icon::Sliders, TouchAction::More, 22.0f, OsdFocusItem::More,
+              i18n::tr("player.osd_tip_more", "更多 · 倍速/音轨"),
+              active_overlay_ == ActiveOverlay::More);
+        place(ui::Icon::Playlist, TouchAction::Playlist, 22.0f, OsdFocusItem::Playlist,
+              i18n::tr("player.osd_tip_playlist", "播放列表"),
+              active_overlay_ == ActiveOverlay::Playlist);
 
-    const bool subs_on = selected_sid_ > 0;
-    place(subs_on ? ui::Icon::Subtitles : ui::Icon::SubtitlesOff,
-          TouchAction::SubtitleTrack, 22.0f, OsdFocusItem::SubtitleTrack,
-          i18n::tr("player.osd_tip_subtitle", "字幕"),
-          active_overlay_ == ActiveOverlay::Subtitle);
+        const bool subs_on = selected_sid_ > 0;
+        place(subs_on ? ui::Icon::Subtitles : ui::Icon::SubtitlesOff,
+              TouchAction::SubtitleTrack, 22.0f, OsdFocusItem::SubtitleTrack,
+              i18n::tr("player.osd_tip_subtitle", "字幕"),
+              active_overlay_ == ActiveOverlay::Subtitle);
+    }
 
     // 右侧四个入口的文字提示：鼠标悬停 350ms / 手柄聚焦 250ms。
     OsdFocusItem hovered = OsdFocusItem::None;

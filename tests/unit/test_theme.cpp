@@ -155,6 +155,8 @@ int main() {
         CHECK_TRUE(contrast(l.textDim, l.bg) >= 4.5f, "浅色正文对比度 >= 4.5");
         CHECK_TRUE(near(l.textDim, 0x53687A), "浅色正文 #53687A");
         CHECK_TRUE(near(l.textDisabled, 0x91A0AC), "浅色禁用 #91A0AC");
+        CHECK_TRUE(near(l.outline, 0xC8D5E1), "浅色卡片描边 #C8D5E1");
+        CHECK_TRUE(contrast(l.text, l.bg) >= 4.5f, "浅色主文字对比度 >= 4.5");
         CHECK_TRUE(near(d.scrim, 0x000000) && std::fabs(d.scrimAlpha - 0.68f) < 0.01f,
                    "暗色遮罩 #000 68%");
         CHECK_TRUE(near(o.textDisabled, 0x596674), "OLED 禁用色与暗色角色一致");

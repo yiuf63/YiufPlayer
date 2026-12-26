@@ -35,8 +35,9 @@ libmpv 播放以及键盘/鼠标/手柄界面操作（详见 [`../WINDOWS.md`](.
 | 显卡 | 支持 OpenGL 3.2 | 与 Linux 版本相同（Borealis GLFW 3.2 core） |
 | 存储空间 | 400 MB | 含随包 DLL 与 resources |
 
-Windows 首版限制：局域网手机配置门户不可用；原生插件默认禁用（需
-`MUVIK_ENABLE_NATIVE_PLUGINS=1`）；ZIP 插件安装未做 Windows 实机端到端验证。
+Windows 版本已实现局域网手机配置/控制门户（WinSock2 / `ws2_32`，本轮未在
+Windows 上重编二进制；同一套跨平台代码已在 macOS/Linux 实测）。原生插件默认禁用
+（需 `MUVIK_ENABLE_NATIVE_PLUGINS=1`）；ZIP 插件安装未做 Windows 实机端到端验证。
 
 ## 推荐配置（Recommended）
 

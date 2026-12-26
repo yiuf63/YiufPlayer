@@ -16,6 +16,10 @@ Windows 版本使用 MSYS2 的 UCRT64 工具链和 MSYS2 运行时库构建。�
 在 MSYS2 UCRT64 环境中（或等价地把 `/ucrt64/bin` 放在 `PATH` 前、设置 `PKG_CONFIG_PATH=/ucrt64/lib/pkgconfig:/ucrt64/share/pkgconfig`、`MSYSTEM=UCRT64`）：
 
 ```sh
+# 方式一：脚本（推荐，等价于下面的手写命令）
+./scripts/build-windows.sh
+
+# 方式二：手写
 cmake -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DPLATFORM_DESKTOP=ON \
   -DOPENSSL_ROOT_DIR=C:/msys64/ucrt64 \
@@ -40,5 +44,6 @@ cmake --build build-win
 - 路径：`AppPaths` 使用 `%APPDATA%\yiufplayer` 与 `%USERPROFILE%`；`ResourceLocator::executableDir` 使用 `GetModuleFileNameW`；文件页列出本地磁盘盘符。
 - 动态库：原生插件与存储提供者改用 `LoadLibraryA`/`GetProcAddress`/`FreeLibrary`，插件扩展名接受 `.dll`。
 - POSIX 兼容：`atomic_file` 用 `_open/_write/_commit/_close` + `MoveFileExA`；`crash_log` 用 `localtime_s` 和 `signal()`；`plugin_installer` 用 `CreateProcessW` 管道 + `SearchPathW` 查找可执行文件（不经过 cmd.exe / shell，不使用 `.cmd/.bat`）；`video_probe.hpp` 补 `<cstdint>`。
-- 暂未实现（Windows 首版）：局域网手机扫码配置门户（依赖 POSIX socket/poll/mkstemps，点击入口会提示暂不支持）；原生插件（含存储提供者）默认禁用，需设置 `MUVIK_ENABLE_NATIVE_PLUGINS=1` 后通过 DLL 加载。
+- WebPortal（局域网手机扫码配置/控制面板）：已接入 WinSock2（`winsock2.h` / `WSAStartup` / `select` / `WSAGetLastError`），CMake 在 WIN32 分支自动链接 `ws2_32`；临时上传文件改用 `CreateFileA(CREATE_NEW)`，不再依赖 `mkstemps`。安全模型与 POSIX 相同（每进程随机 128 位令牌、所有 `/api/*` 必须携带令牌），支持媒体库浏览/搜索、播放控制、状态、插件配置、遥控与 ZIP 上传。**本轮未在 Windows 上重新编译/运行二进制**；同一套代码已在 macOS 与 Linux 容器上通过 `verify_ui --only portal` 实测全部 API。
+- 原生插件（含存储提供者）默认禁用，需设置 `MUVIK_ENABLE_NATIVE_PLUGINS=1` 后通过 DLL 加载。
 - ZIP 插件安装：Windows 上使用 `CreateProcessW` 直接调用解压工具（`unzip` / `busybox` / `bsdtar` / `7z`，仅接受 `.exe`/`.com`），不经 shell；候选工具不包含 Windows 自带 `tar.exe`，且未做 Windows 实机 ZIP 安装端到端验证。

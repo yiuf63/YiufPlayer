@@ -100,7 +100,7 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 **本项目状态：✅ 已生成** —— `docs/store-assets/trailer/yiufplayer-trailer.mp4`
 
     分辨率  1920×1080      帧率  30 fps
-    码率    5976 Kbps      编码  H.264 + AAC
+    码率    5941 Kbps      编码  H.264 + AAC
     时长    31.6 秒        容器  .mp4（16:9）
 
 由 `scripts/gen_store_trailer.py` **程序化生成**：把 12 张 1920×1080
@@ -208,7 +208,7 @@ Valve 的定义：
 | :--- | :--- | :--- |
 | 通过 Steam 启动跑满 5 分钟 | ❌ 未做 | 需要先上传 depot，再实测 |
 | 至少 5 张宽屏截图 | ✅ 已准备（12 张，均 1920×1080） | 其中 5 张已指定归类为 gameplay，见 [`store-assets/README.md`](store-assets/README.md)。**仍需在 Steamworks 后台逐张设置类别标签** —— 那是后台操作，图片本身已就绪 |
-| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5976 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
+| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5941 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
 | 商店宣传图（含 logo） | ✅ 8 张 capsule + **12 张截图**（截图均 1920×1080，其中 5 张标注为 gameplay） | 见 `docs/store-assets/` |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
@@ -275,7 +275,7 @@ grep -rn "https\?://" src/ --include=*.cpp | grep -vE "w3\.org|xmlns"
 | 功能 | 联网行为 | 是否回传开发者 |
 | :--- | :--- | :--- |
 | 程序本体 | 不联网 | — |
-| 局域网 WebPortal | 绑定 `INADDR_ANY`（局域网可访问），供手机遥控/传插件。**每进程随机 128 位令牌，`/api/*` 全部校验**，见下 | ❌ |
+| 局域网 WebPortal | 绑定 `INADDR_ANY`（局域网可访问），供手机遥控/传插件/浏览媒体库与控制播放。**每进程随机 128 位令牌，`/api/*` 全部校验**，见下 | ❌ |
 | WebDAV / 网络存储 | 连**用户自己填**的地址；**HTTPS 默认校验证书**（自签名需用户显式勾选才放行） | ❌ |
 | JS 插件 | 连插件声明的地址（已限制 http/https） | ❌ |
 | 刮削元数据 | 用户配置的源 | ❌ |
@@ -323,7 +323,7 @@ JS 沙箱的三项防护也已确认仍在位（`AGENTS.md` 陷阱 32 记录过�
 
 | 项 | 状态 |
 | :--- | :--- |
-| WebPortal 鉴权 | ✅ 每进程随机 128 位令牌，`/api/*` 全部校验 |
+| WebPortal 鉴权 | ✅ 每进程随机 128 位令牌，`/api/*` 全部校验（含新增的媒体库/播放控制/配置接口） |
 | WebPortal 监听地址 | ✅ 绑 `INADDR_ANY`（局域网多网卡需要）；**鉴权已实测生效**，见下 |
 | 插件网络白名单 | ✅ 只允许 `http://` / `https://`（AGENTS.md 陷阱 32） |
 | CORS | ✅ 已去掉通配，只允许同源 |
@@ -746,8 +746,8 @@ Steam 启动选项里加的 `-something` 或 `%command%` 残留不会让程序�
 
 ## WebPortal 鉴权：实测记录
 
-Portal 会对局域网提供插件配置读写、按键注入、插件安装这些能力，
-所以「能不能被随便访问」是必须确认的问题，不能只看代码里有没有校验。
+Portal 会对局域网提供插件配置读写、按键注入、插件安装、媒体库浏览搜索与
+播放控制这些能力，所以「能不能被随便访问」是必须确认的问题，不能只看代码里有没有校验。
 
 实测（2026-12-14）：
 
@@ -761,7 +761,9 @@ curl -s -o /dev/null -w "%{http_code}" \
 # → 401   令牌错误
 ```
 
-两种未授权访问都被拒绝。令牌是每进程随机生成的 128 位值，
+两种未授权访问都被拒绝。新增的 `/api/library`、`/api/play`、
+`/api/playback/control`、`/api/config` 走同一套 `checkAuth`（无令牌同样 401，
+`verify_ui --only portal` 实测）。令牌是每进程随机生成的 128 位值，
 在 Portal 启动时打印，**并写进二维码链接（`?token=`）**，只在本次进程
 生命周期内有效。
 

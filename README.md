@@ -180,9 +180,10 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 
 ### Windows (x64, MSYS2 UCRT64)
 Build with the MSYS2 UCRT64 toolchain (GCC / MinGW-w64, CMake, Ninja, pkgconf,
-libmpv, FFmpeg, libcurl). See [`docs/WINDOWS.md`](docs/WINDOWS.md) for the
-package list, configure/build commands, runtime DLL layout, and current
-limitations (LAN config portal is not yet available on Windows).
+libmpv, FFmpeg, libcurl). Run `./scripts/build-windows.sh` (or follow the manual
+commands in [`docs/WINDOWS.md`](docs/WINDOWS.md)) for the package list, runtime
+DLL layout, and current limitations. The LAN Web Portal is supported on Windows
+via WinSock2 (`ws2_32`).
 
 ### Android (arm64-v8a)
 No pre-built APK yet; the Android build is not verified on device. See

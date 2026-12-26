@@ -5,14 +5,33 @@
 #include "plugin/plugin_config_store.hpp"
 #include "plugin/plugin_installer.hpp"
 #include "utils/app_paths.hpp"
+#include "utils/i18n.hpp"
+#include "utils/pinyin.hpp"
+#include "utils/playback_history.hpp"
+#include "model/media_library.hpp"
+#include "model/library_view_options.hpp"
+#include "model/metadata_store.hpp"
+#include "activity/player_activity.hpp"
+#include "activity/file_browser_activity.hpp"
+#include "view/mpv_player.hpp"
+#include "playback/audio_player.hpp"
+#include "theme/muvik_theme.hpp"
 #include <borealis/core/application.hpp>
 #include <borealis/core/thread.hpp>
 #include <borealis/core/logger.hpp>
 #include <nlohmann/json.hpp>
 #include <cctype>
 #include <cstdlib>
+#include <cstdio>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#else
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -24,7 +43,10 @@
 #endif
 #include <cerrno>
 #include <cstdint>
+#include <cmath>
 #include <random>
+#include <future>
+#include <chrono>
 
 #include <algorithm>
 #include <cctype>
@@ -104,6 +126,164 @@ std::string urlDecode(const std::string& in) {
     return out;
 }
 
+
+// ── 跨平台 socket / 临时文件小工具（POSIX + WinSock2）──────────────
+#if defined(_WIN32)
+using NativeSocket = SOCKET;
+constexpr NativeSocket kInvalidNativeSocket = INVALID_SOCKET;
+inline NativeSocket nativeSocket(WebPortal::SocketHandle h) {
+    return static_cast<NativeSocket>(h);
+}
+inline WebPortal::SocketHandle toSocketHandle(NativeSocket s) {
+    return static_cast<WebPortal::SocketHandle>(s);
+}
+#else
+using NativeSocket = int;
+constexpr NativeSocket kInvalidNativeSocket = -1;
+inline NativeSocket nativeSocket(WebPortal::SocketHandle h) {
+    return static_cast<NativeSocket>(h);
+}
+inline WebPortal::SocketHandle toSocketHandle(NativeSocket s) {
+    return static_cast<WebPortal::SocketHandle>(s);
+}
+#endif
+
+bool portalWinsockInit() {
+#if defined(_WIN32)
+    WSADATA wsa{};
+    return WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
+#else
+    return true;
+#endif
+}
+
+void portalWinsockCleanup() {
+#if defined(_WIN32)
+    WSACleanup();
+#endif
+}
+
+void portalCloseSocket(WebPortal::SocketHandle fd) {
+    if (fd < 0) return;
+#if defined(_WIN32)
+    closesocket(nativeSocket(fd));
+#else
+    close(nativeSocket(fd));
+#endif
+}
+
+bool portalSetSocketTimeout(WebPortal::SocketHandle fd, int seconds) {
+#if defined(_WIN32)
+    DWORD tv = static_cast<DWORD>(seconds * 1000);
+    return setsockopt(nativeSocket(fd), SOL_SOCKET, SO_RCVTIMEO,
+                      reinterpret_cast<const char*>(&tv), sizeof(tv)) == 0 &&
+           setsockopt(nativeSocket(fd), SOL_SOCKET, SO_SNDTIMEO,
+                      reinterpret_cast<const char*>(&tv), sizeof(tv)) == 0;
+#else
+    struct timeval tv;
+    tv.tv_sec = seconds;
+    tv.tv_usec = 0;
+    return setsockopt(nativeSocket(fd), SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0 &&
+           setsockopt(nativeSocket(fd), SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) == 0;
+#endif
+}
+
+bool portalWaitReadable(WebPortal::SocketHandle fd, int timeout_ms) {
+    if (fd < 0) return false;
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(nativeSocket(fd), &rfds);
+    struct timeval tv;
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+#if defined(_WIN32)
+    int ret = select(0, &rfds, nullptr, nullptr, &tv);
+    return ret > 0 && FD_ISSET(nativeSocket(fd), &rfds) != 0;
+#else
+    int ret = select(nativeSocket(fd) + 1, &rfds, nullptr, nullptr, &tv);
+    return ret > 0 && FD_ISSET(nativeSocket(fd), &rfds);
+#endif
+}
+
+WebPortal::SocketHandle portalAccept(WebPortal::SocketHandle listener) {
+    if (listener < 0) return -1;
+    struct sockaddr_in client_addr{};
+#if defined(_WIN32)
+    int client_len = sizeof(client_addr);
+#else
+    socklen_t client_len = sizeof(client_addr);
+#endif
+    NativeSocket s = accept(nativeSocket(listener),
+                            reinterpret_cast<struct sockaddr*>(&client_addr),
+                            &client_len);
+    if (s == kInvalidNativeSocket) return -1;
+    return toSocketHandle(s);
+}
+
+// 创建唯一的临时 ZIP 路径并打开写入（POSIX mkstemps / Windows CreateFileA CREATE_NEW）。
+bool createTempZipFile(std::string& path, WebPortal::SocketHandle& fd) {
+    fd = -1;
+#if defined(_WIN32)
+    char dir[MAX_PATH] = {0};
+    DWORD n = GetTempPathA(MAX_PATH, dir);
+    if (n == 0 || n >= MAX_PATH) return false;
+    std::random_device rd;
+    const uint64_t r = (static_cast<uint64_t>(rd()) << 32) ^ rd();
+    char name[80];
+    std::snprintf(name, sizeof(name), "yiufplayer_plugin_%016llx.zip",
+                  static_cast<unsigned long long>(r));
+    path = std::string(dir) + name;
+    HANDLE h = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    fd = static_cast<WebPortal::SocketHandle>(reinterpret_cast<std::intptr_t>(h));
+    return true;
+#else
+    char tmpl[] = "/tmp/yiufplayer_plugin_XXXXXX.zip";
+    int tfd = mkstemps(tmpl, 4);
+    if (tfd < 0) return false;
+    path = tmpl;
+    fd = static_cast<WebPortal::SocketHandle>(tfd);
+    return true;
+#endif
+}
+
+bool writeTempZipFile(WebPortal::SocketHandle fd, const std::string& body) {
+    size_t off = 0;
+#if defined(_WIN32)
+    HANDLE h = reinterpret_cast<HANDLE>(static_cast<std::intptr_t>(fd));
+    while (off < body.size()) {
+        const DWORD chunk = static_cast<DWORD>(
+            std::min<size_t>(body.size() - off, 1u << 20));
+        DWORD written = 0;
+        if (!WriteFile(h, body.data() + off, chunk, &written, nullptr) ||
+            written == 0) return false;
+        off += written;
+    }
+    return true;
+#else
+    while (off < body.size()) {
+        const ssize_t w = write(static_cast<int>(fd), body.data() + off,
+                                body.size() - off);
+        if (w <= 0) {
+            if (w < 0 && errno == EINTR) continue;
+            return false;
+        }
+        off += static_cast<size_t>(w);
+    }
+    return true;
+#endif
+}
+
+void closeTempZipFile(WebPortal::SocketHandle fd) {
+    if (fd < 0) return;
+#if defined(_WIN32)
+    CloseHandle(reinterpret_cast<HANDLE>(static_cast<std::intptr_t>(fd)));
+#else
+    close(static_cast<int>(fd));
+#endif
+}
+
 } // namespace
 
 WebPortal& WebPortal::getInstance() {
@@ -116,14 +296,12 @@ WebPortal::~WebPortal() {
 }
 
 bool WebPortal::start(int port) {
-#if defined(_WIN32)
-    // Windows 移植版：局域网配置门户依赖 POSIX socket/poll/mkstemps，
-    // 首版暂不启用（核心媒体库/播放功能不受影响）。
-    (void)port;
-    brls::Logger::warning("WebPortal：Windows 版本暂未实现局域网配置门户");
-    return false;
-#else
     if (running_.load()) return true;
+
+    if (!portalWinsockInit()) {
+        brls::Logger::error("WebPortal 初始化网络库失败");
+        return false;
+    }
 
     // 每次启动生成一个新的访问令牌。
     //
@@ -149,52 +327,53 @@ bool WebPortal::start(int port) {
     bootstrap_used_.store(false);
 
     port_ = port;
-    server_fd_ = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd_ < 0) {
+    NativeSocket sock = socket(AF_INET, SOCK_STREAM, 0);
+    server_fd_ = toSocketHandle(sock);
+    if (sock == kInvalidNativeSocket) {
         brls::Logger::error("WebPortal 创建 socket 失败");
+        portalWinsockCleanup();
         return false;
     }
 
     int opt = 1;
-    setsockopt(server_fd_, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR,
+               reinterpret_cast<const char*>(&opt), sizeof(opt));
 
     struct sockaddr_in addr{};
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = htons(static_cast<uint16_t>(port_));
 
-    if (bind(server_fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
+    if (bind(sock, reinterpret_cast<struct sockaddr*>(&addr),
+             static_cast<int>(sizeof(addr))) < 0) {
         brls::Logger::error("WebPortal 端口 {} 绑定失败", port_);
-        close(server_fd_);
+        portalCloseSocket(server_fd_);
         server_fd_ = -1;
+        portalWinsockCleanup();
         return false;
     }
 
-    if (listen(server_fd_, 10) < 0) {
+    if (listen(sock, 10) < 0) {
         brls::Logger::error("WebPortal 监听失败");
-        close(server_fd_);
+        portalCloseSocket(server_fd_);
         server_fd_ = -1;
+        portalWinsockCleanup();
         return false;
     }
 
     running_.store(true);
     thread_ = std::make_unique<std::thread>(&WebPortal::serverLoop, this);
-    brls::Logger::info("WebPortal 局域网配置服务已启动: {}", getPortalUrl());
+    brls::Logger::info("WebPortal 局域网配置/控制服务已启动: {}", getPortalUrl());
     brls::Logger::info("访问令牌: {}（仅日志/调试可见，二维码只携带一次性令牌）", access_token_);
     return true;
-#endif
 }
 
 void WebPortal::stop() {
-#if defined(_WIN32)
-    running_.store(false);
-    return;
-#else
     if (!running_.load()) return;
     running_.store(false);
 
     if (server_fd_ >= 0) {
-        close(server_fd_);
+        portalCloseSocket(server_fd_);
         server_fd_ = -1;
     }
 
@@ -202,8 +381,8 @@ void WebPortal::stop() {
         thread_->join();
     }
     thread_.reset();
-    brls::Logger::info("WebPortal 局域网配置服务已停止");
-#endif
+    portalWinsockCleanup();
+    brls::Logger::info("WebPortal 局域网配置/控制服务已停止");
 }
 
 std::string WebPortal::getPortalUrl() const {
@@ -309,6 +488,181 @@ std::string cookieValue(const std::string& raw, const std::string& key) {
     return "";
 }
 
+
+// ── 媒体库 / 播放控制辅助 ────────────────────────────────────────────
+// 门户 API 在服务线程里执行，所有触碰 Borealis 视图/Activity 栈的操作
+// 都通过 brls::sync 投递到主线程，并用带超时的 future 等结果（避免退出
+// 或主线程卡顿时把服务线程拖死）。
+template <typename Fn>
+bool runOnMainSync(Fn&& fn, int timeout_ms = 800) {
+    auto promise = std::make_shared<std::promise<void>>();
+    auto future = promise->get_future();
+    brls::sync([promise, fn = std::forward<Fn>(fn)]() mutable {
+        try {
+            fn();
+        } catch (...) {
+        }
+        try {
+            promise->set_value();
+        } catch (...) {
+        }
+    });
+    return future.wait_for(std::chrono::milliseconds(timeout_ms)) ==
+           std::future_status::ready;
+}
+
+struct PlaybackSnapshot {
+    bool active = false;
+    std::string mode;       // video / audio
+    std::string title;
+    int64_t position = 0;
+    int64_t duration = 0;
+    bool playing = false;
+    int volume = 100;
+    double speed = 1.0;
+    bool muted = false;
+};
+
+void fillPlaybackSnapshotMainThread(PlaybackSnapshot& out) {
+    out = PlaybackSnapshot{};
+    PlayerActivity* pa = nullptr;
+    const auto stack = brls::Application::getActivitiesStack();
+    for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+        if (auto* cand = dynamic_cast<PlayerActivity*>(*it)) {
+            pa = cand;
+            break;
+        }
+    }
+    if (pa) {
+        if (MPVPlayerView* pv = pa->getPlayerView()) {
+            out.active = true;
+            out.mode = "video";
+            out.title = pv->getTitle();
+            out.position = pv->getCurrentPosition();
+            out.duration = pv->getTotalDuration();
+            out.playing = pv->isPlaying();
+            out.volume = pv->getVolume();
+            out.speed = pv->getPlaybackSpeed();
+            out.muted = pv->isMuted();
+            return;
+        }
+    }
+    auto& audio = AudioPlayer::getInstance();
+    const AudioPlayer::State st = audio.getState();
+    if (audio.isActive() || !st.path.empty()) {
+        out.active = true;
+        out.mode = "audio";
+        out.title = st.title;
+        out.position = st.position;
+        out.duration = st.duration;
+        out.playing = st.playing;
+        out.volume = st.volume;
+        out.speed = st.speed;
+        out.muted = st.volume <= 0;
+    }
+}
+
+PlaybackSnapshot currentPlaybackSnapshot(int timeout_ms = 600) {
+    auto snap = std::make_shared<PlaybackSnapshot>();
+    if (!runOnMainSync([snap]() { fillPlaybackSnapshotMainThread(*snap); }, timeout_ms)) {
+        // 主线程超时：至少返回线程安全的音频状态
+        auto& audio = AudioPlayer::getInstance();
+        const AudioPlayer::State st = audio.getState();
+        if (audio.isActive() || !st.path.empty()) {
+            snap->active = true;
+            snap->mode = "audio";
+            snap->title = st.title;
+            snap->position = st.position;
+            snap->duration = st.duration;
+            snap->playing = st.playing;
+            snap->volume = st.volume;
+            snap->speed = st.speed;
+            snap->muted = st.volume <= 0;
+        }
+    }
+    return *snap;
+}
+
+json playbackToJson(const PlaybackSnapshot& s) {
+    return json{
+        {"active", s.active},
+        {"mode", s.mode},
+        {"title", sanitizeUtf8(s.title)},
+        {"position", s.position},
+        {"duration", s.duration},
+        {"playing", s.playing},
+        {"volume", s.volume},
+        {"speed", s.speed},
+        {"muted", s.muted}
+    };
+}
+
+std::string mediaStableId(const std::string& path) {
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : path) {
+        h ^= static_cast<uint64_t>(c);
+        h *= 1099511628211ULL;
+    }
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(h));
+    return std::string(buf);
+}
+
+std::string leafName(const std::string& path) {
+    size_t p = path.find_last_of("/\\");
+    return p == std::string::npos ? path : path.substr(p + 1);
+}
+
+std::string parentKey(const std::string& path) {
+    size_t p = path.find_last_of("/\\");
+    return p == std::string::npos ? std::string() : path.substr(0, p);
+}
+
+// 填充刮削标题并返回当前库条目（每次调用都是副本，线程安全）。
+std::vector<MediaItem> libraryWithTitles() {
+    auto all = MediaLibrary::getInstance().getItems();
+    auto& store = MetadataStore::getInstance();
+    for (auto& it : all) {
+        if (!it.display_title.empty()) continue;
+        if (auto meta = store.get(it.path); meta && !meta->title.empty())
+            it.display_title = meta->title;
+    }
+    return all;
+}
+
+double itemProgress(const MediaItem& item, int64_t& pos_out, int64_t& dur_out,
+                    bool& completed_out) {
+    HistoryRecord rec;
+    pos_out = item.last_position;
+    dur_out = item.duration;
+    completed_out = false;
+    double progress = 0.0;
+    if (PlaybackHistory::getInstance().getRecord(item.path, rec)) {
+        pos_out = rec.position;
+        if (rec.duration > 0) dur_out = rec.duration;
+        completed_out = rec.completed;
+        if (rec.completed) progress = 1.0;
+        else if (rec.duration > 0) {
+            progress = static_cast<double>(rec.position) /
+                       static_cast<double>(rec.duration);
+        }
+    }
+    if (dur_out <= 0 && item.duration > 0) dur_out = item.duration;
+    return std::clamp(progress, 0.0, 1.0);
+}
+
+int intParam(const std::string& path, const std::string& key, int fallback,
+             int min_v, int max_v) {
+    const std::string v = queryParam(path, key);
+    if (v.empty()) return fallback;
+    try {
+        int n = std::stoi(v);
+        return std::clamp(n, min_v, max_v);
+    } catch (...) {
+        return fallback;
+    }
+}
+
 } // namespace
 
 bool WebPortal::tokenMatches(const std::string& candidate) const {
@@ -355,48 +709,43 @@ bool WebPortal::bootstrapMatches(const std::string& candidate) const {
 }
 
 
-bool WebPortal::sendAll(int fd, const std::string& data) {
-#if defined(_WIN32)
-    (void)fd;
-    (void)data;
-    return false;
-#else
+bool WebPortal::sendAll(SocketHandle fd, const std::string& data) {
+    if (fd < 0) return false;
     size_t sent = 0;
     while (sent < data.size()) {
-        // MSG_NOSIGNAL：对端已关闭时返回 EPIPE 而不是投递 SIGPIPE。
-        // 不加它，客户端提前 RST 会让整个进程被信号杀掉
-        // （实测退出码 141 = 128 + SIGPIPE）。
-#if defined(SO_NOSIGPIPE)
-        // macOS/BSD 没有 MSG_NOSIGNAL，用 socket 选项；已在 accept 后设置。
-        ssize_t n = send(fd, data.data() + sent, data.size() - sent, 0);
+        // POSIX：MSG_NOSIGNAL（或 macOS SO_NOSIGPIPE）防止对端 RST 触发 SIGPIPE；
+        // Windows：没有 SIGPIPE，send 的 flags 必须为 0。
+        const size_t remain = data.size() - sent;
+        const int chunk = static_cast<int>(std::min<size_t>(remain, 1u << 20));
+#if defined(_WIN32)
+        int n = send(nativeSocket(fd), data.data() + sent, chunk, 0);
+        if (n <= 0) {
+            if (n == SOCKET_ERROR && WSAGetLastError() == WSAEINTR) continue;
+            return false;
+        }
 #else
-        ssize_t n = send(fd, data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
+#if defined(SO_NOSIGPIPE)
+        ssize_t n = send(nativeSocket(fd), data.data() + sent,
+                         static_cast<size_t>(chunk), 0);
+#else
+        ssize_t n = send(nativeSocket(fd), data.data() + sent,
+                         static_cast<size_t>(chunk), MSG_NOSIGNAL);
 #endif
         if (n <= 0) {
-            if (n < 0 && (errno == EINTR)) continue;
-            return false;   // 对端断开 / 超时 / 其它错误，放弃这个响应
+            if (n < 0 && errno == EINTR) continue;
+            return false;
         }
+#endif
         sent += static_cast<size_t>(n);
     }
     return true;
-#endif
 }
 
 void WebPortal::serverLoop() {
-#if defined(_WIN32)
-    return;
-#else
     while (running_.load()) {
-        struct pollfd pfd{};
-        pfd.fd = server_fd_;
-        pfd.events = POLLIN;
+        if (!portalWaitReadable(server_fd_, 500)) continue; // 500ms 超时响应退出信号
 
-        int ret = poll(&pfd, 1, 500); // 500ms 超时响应退出信号
-        if (ret <= 0) continue;
-
-        struct sockaddr_in client_addr{};
-        socklen_t client_len = sizeof(client_addr);
-        int client_fd = accept(server_fd_, reinterpret_cast<struct sockaddr*>(&client_addr), &client_len);
+        SocketHandle client_fd = portalAccept(server_fd_);
         if (client_fd >= 0) {
             // 整个处理过程必须包在 try 里。
             //
@@ -411,40 +760,25 @@ void WebPortal::serverLoop() {
             } catch (...) {
                 brls::Logger::warning("WebPortal 处理请求出现未知异常");
             }
-            close(client_fd);
+            portalCloseSocket(client_fd);
         }
     }
-#endif
 }
 
-void WebPortal::handleClient(int client_fd) {
-#if defined(_WIN32)
-    (void)client_fd;
-    return;
-#else
+void WebPortal::handleClient(SocketHandle client_fd) {
     // 接收超时：防止「连上但不发完请求」的客户端把服务线程永久占住。
-    //
-    // 之前这里没有超时，recv 会一直阻塞在 serverLoop 里，
-    // 一个 `nc <ip> 8888` 就能让整个门户失联；退出时 stop() 里 join
-    // 也会被这个连接拖住（实测退出被拖了 24 秒）。
-    // SO_RCVTIMEO / SO_SNDTIMEO 在 macOS 与 Linux 上都是 timeval，
-    // 用同一份代码即可（原先写了两份一模一样的 #if 分支）。
-    struct timeval tv;
-    tv.tv_sec = 5;
-    tv.tv_usec = 0;
-    setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    setsockopt(client_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    portalSetSocketTimeout(client_fd, 5);
 
 #if defined(SO_NOSIGPIPE)
     // macOS / BSD：没有 MSG_NOSIGNAL，只能在 socket 上关掉 SIGPIPE。
     int one = 1;
-    setsockopt(client_fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+    setsockopt(nativeSocket(client_fd), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
 
     // 读取 HTTP 请求报文
     std::string req_data;
     char buf[4096];
-    ssize_t n = 0;
+    int n = 0;
     size_t content_length = 0;
     bool header_done = false;
     size_t body_start_idx = 0;
@@ -455,7 +789,8 @@ void WebPortal::handleClient(int client_fd) {
     // 请求头上限：防止超大 header 撑爆内存
     constexpr size_t kMaxHeaderBytes = 64u * 1024u;
 
-    while ((n = recv(client_fd, buf, sizeof(buf), 0)) > 0) {
+    while ((n = static_cast<int>(recv(nativeSocket(client_fd), buf,
+                                      static_cast<int>(sizeof(buf)), 0))) > 0) {
         req_data.append(buf, static_cast<size_t>(n));
         if (!header_done) {
             size_t pos = req_data.find("\r\n\r\n");
@@ -578,13 +913,396 @@ void WebPortal::handleClient(int client_fd) {
     }
 
     if (method == "GET" && path == "/api/status") {
+        const auto items = MediaLibrary::getInstance().getItems();
+        size_t video_count = 0, audio_count = 0;
+        for (const auto& it : items) {
+            if (it.is_video()) ++video_count;
+            else if (it.is_audio()) ++audio_count;
+        }
         json st = {
             {"app", "YiufPlayer"},
             {"ip", NetworkUtils::getLocalIPv4()},
             {"port", port_},
-            {"plugins_count", PluginManager::getInstance().getPlugins().size()}
+            {"plugins_count", PluginManager::getInstance().getPlugins().size()},
+            {"theme", sanitizeUtf8(resolveThemeId())},
+            {"language", sanitizeUtf8(i18n::getLanguage())},
+            {"resolved_language", sanitizeUtf8(i18n::getResolvedLanguage())},
+            {"scanning", MediaLibrary::getInstance().isScanning()},
+            {"library", {
+                {"folders", MediaLibrary::getInstance().getFolders().size()},
+                {"items", items.size()},
+                {"videos", video_count},
+                {"audios", audio_count}
+            }},
+            {"playback", playbackToJson(currentPlaybackSnapshot())}
         };
-        sendResponse(200, "application/json; charset=utf-8", st.dump());
+        try {
+            sendResponse(200, "application/json; charset=utf-8", st.dump());
+        } catch (const std::exception&) {
+            sendResponse(500, "application/json; charset=utf-8",
+                         "{\"ok\":false,\"error\":\"status encoding failed\"}");
+        }
+        return;
+    }
+
+    // ── 媒体库浏览 / 搜索 / 播放控制（扫码后的浏览器控制面板）──────────
+    if (method == "GET" && path.rfind("/api/library", 0) == 0) {
+        std::string q = sanitizeUtf8(queryParam(path, "q"));
+        while (!q.empty() && std::isspace(static_cast<unsigned char>(q.front()))) q.erase(0, 1);
+        while (!q.empty() && std::isspace(static_cast<unsigned char>(q.back()))) q.pop_back();
+        const std::string kind = queryParam(path, "kind");
+        const int offset = intParam(path, "offset", 0, 0, 1000000);
+        const int limit = intParam(path, "limit", 100, 1, 200);
+
+        auto all = libraryWithTitles();
+        std::vector<MediaItem> filtered;
+        filtered.reserve(all.size());
+        for (auto& it : all) {
+            if (kind == "video" && !it.is_video()) continue;
+            if (kind == "audio" && !it.is_audio()) continue;
+            if (!q.empty()) {
+                const bool hit = pinyin::matches(it.name, q) ||
+                                 pinyin::matches(it.displayTitle(), q);
+                if (!hit) continue;
+            }
+            filtered.push_back(std::move(it));
+        }
+        std::stable_sort(filtered.begin(), filtered.end(),
+                         [](const MediaItem& a, const MediaItem& b) {
+                             return naturalLess(a.prettyDisplayTitle(), b.prettyDisplayTitle());
+                         });
+        const int total = static_cast<int>(filtered.size());
+        json items_json = json::array();
+        const int begin = std::min(offset, total);
+        const int end = std::min(total, begin + limit);
+        for (int i = begin; i < end; ++i) {
+            const auto& it = filtered[static_cast<size_t>(i)];
+            int64_t pos = 0, dur = 0;
+            bool completed = false;
+            const double progress = itemProgress(it, pos, dur, completed);
+            const char* k = it.is_video() ? "video" : (it.is_audio() ? "audio" : "other");
+            items_json.push_back({
+                {"id", mediaStableId(it.path)},
+                {"title", sanitizeUtf8(it.prettyDisplayTitle())},
+                {"name", sanitizeUtf8(it.name)},
+                {"kind", k},
+                {"folder", sanitizeUtf8(leafName(parentKey(it.path)))},
+                {"duration", dur},
+                {"position", pos},
+                {"progress", progress},
+                {"completed", completed},
+                {"size", it.size}
+            });
+        }
+        json res = {
+            {"ok", true},
+            {"total", total},
+            {"offset", begin},
+            {"limit", limit},
+            {"query", q},
+            {"kind", sanitizeUtf8(kind)},
+            {"items", items_json}
+        };
+        sendResponse(200, "application/json; charset=utf-8", res.dump());
+        return;
+    }
+
+    if (method == "POST" && path == "/api/play") {
+        try {
+            json req = json::parse(body);
+            const std::string id = req.value("id", "");
+            if (id.empty()) {
+                sendResponse(400, "application/json; charset=utf-8",
+                             "{\"ok\":false,\"error\":\"missing media id\"}");
+                return;
+            }
+            auto all = libraryWithTitles();
+            MediaItem target;
+            bool found = false;
+            for (const auto& it : all) {
+                if (mediaStableId(it.path) == id) {
+                    target = it;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                sendResponse(404, "application/json; charset=utf-8",
+                             "{\"ok\":false,\"error\":\"media not found\"}");
+                return;
+            }
+            const bool audio = target.is_audio();
+            const std::string dir = parentKey(target.path);
+            std::vector<MediaItem> playlist;
+            for (const auto& it : all) {
+                if (audio ? it.is_audio() : it.is_video()) {
+                    if (parentKey(it.path) == dir) playlist.push_back(it);
+                }
+            }
+            if (playlist.empty()) playlist.push_back(target);
+            std::stable_sort(playlist.begin(), playlist.end(),
+                             [](const MediaItem& a, const MediaItem& b) {
+                                 return naturalLess(a.prettyDisplayTitle(),
+                                                    b.prettyDisplayTitle());
+                             });
+            size_t idx = 0;
+            for (size_t i = 0; i < playlist.size(); ++i) {
+                if (playlist[i].path == target.path) { idx = i; break; }
+            }
+            const bool ok_dispatch = runOnMainSync([audio, playlist, idx]() {
+                if (audio) {
+                    // 背景音乐与视频播放页互斥：若顶页是视频播放器，先退出它，
+                    // 避免两个 mpv 实例同时出声 / 状态条显示成视频。
+                    if (auto* top = brls::Application::getTopActivity();
+                        top && dynamic_cast<PlayerActivity*>(top)) {
+                        brls::Application::popActivity();
+                    }
+                    AudioPlayer::getInstance().playPlaylist(playlist, idx);
+                } else {
+                    brls::Application::pushActivity(new PlayerActivity(playlist, idx));
+                }
+            }, 1200);
+            if (!ok_dispatch) {
+                sendResponse(503, "application/json; charset=utf-8",
+                             "{\"ok\":false,\"error\":\"main thread busy\"}");
+                return;
+            }
+            brls::Logger::info("WebPortal: 播放请求 kind={} title={} index={}/{}",
+                               audio ? "audio" : "video",
+                               sanitizeUtf8(target.prettyDisplayTitle()), idx + 1,
+                               playlist.size());
+            json res = {
+                {"ok", true},
+                {"kind", audio ? "audio" : "video"},
+                {"index", idx},
+                {"count", playlist.size()},
+                {"title", sanitizeUtf8(target.prettyDisplayTitle())}
+            };
+            sendResponse(200, "application/json; charset=utf-8", res.dump());
+        } catch (const std::exception&) {
+            sendResponse(400, "application/json; charset=utf-8",
+                         "{\"ok\":false,\"error\":\"invalid json\"}");
+        }
+        return;
+    }
+
+    if (method == "POST" && path == "/api/playback/control") {
+        try {
+            json req = json::parse(body);
+            const std::string action = req.value("action", "");
+            if (action.empty()) {
+                sendResponse(400, "application/json; charset=utf-8",
+                             "{\"ok\":false,\"error\":\"missing action\"}");
+                return;
+            }
+            std::string err;
+            PlaybackSnapshot snap;
+            bool handled = false;
+            const bool dispatched = runOnMainSync([&]() {
+                PlayerActivity* pa = nullptr;
+                const auto stack = brls::Application::getActivitiesStack();
+                for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+                    if (auto* cand = dynamic_cast<PlayerActivity*>(*it)) {
+                        pa = cand;
+                        break;
+                    }
+                }
+                MPVPlayerView* pv = pa ? pa->getPlayerView() : nullptr;
+                if (pv) {
+                    if (action == "toggle") pv->togglePlayPause();
+                    else if (action == "play") pv->play();
+                    else if (action == "pause") pv->pause();
+                    else if (action == "stop") {
+                        brls::Application::popActivity();
+                        handled = true;
+                        return;
+                    }
+                    else if (action == "seek") {
+                        if (req.contains("position")) {
+                            pv->seekTo(static_cast<int64_t>(
+                                std::llround(req.value("position", 0.0))));
+                        } else {
+                            pv->seek(static_cast<int64_t>(
+                                std::llround(req.value("delta", 0.0))));
+                        }
+                    } else if (action == "volume") {
+                        pv->setVolume(std::clamp(req.value("value", 100), 0, 100));
+                    } else if (action == "mute") {
+                        pv->toggleMute();
+                    } else if (action == "speed") {
+                        pv->setPlaybackSpeed(std::clamp(req.value("value", 1.0), 0.25, 4.0));
+                    } else if (action == "next") {
+                        pv->triggerPrevNext(true);
+                    } else if (action == "prev") {
+                        pv->triggerPrevNext(false);
+                    } else {
+                        err = "unknown action";
+                        return;
+                    }
+                    fillPlaybackSnapshotMainThread(snap);
+                    handled = true;
+                    return;
+                }
+                auto& audio = AudioPlayer::getInstance();
+                const auto st = audio.getState();
+                if (audio.isActive() || !st.path.empty()) {
+                    if (action == "toggle") audio.togglePlayPause();
+                    else if (action == "play") audio.resume();
+                    else if (action == "pause") audio.pause();
+                    else if (action == "stop") audio.stop();
+                    else if (action == "seek") {
+                        if (req.contains("position")) {
+                            audio.seekTo(static_cast<int64_t>(
+                                std::llround(req.value("position", 0.0))));
+                        } else {
+                            audio.seek(static_cast<int64_t>(
+                                std::llround(req.value("delta", 0.0))));
+                        }
+                    } else if (action == "volume") {
+                        audio.setVolume(std::clamp(req.value("value", 100), 0, 100));
+                    } else if (action == "mute") {
+                        audio.setVolume(st.volume > 0 ? 0 : 100);
+                    } else if (action == "speed") {
+                        audio.setSpeed(std::clamp(req.value("value", 1.0), 0.25, 4.0));
+                    } else if (action == "next") {
+                        audio.next();
+                    } else if (action == "prev") {
+                        audio.previous();
+                    } else {
+                        err = "unknown action";
+                        return;
+                    }
+                    fillPlaybackSnapshotMainThread(snap);
+                    handled = true;
+                    return;
+                }
+                err = "no active playback";
+            }, 1200);
+            if (!dispatched) {
+                sendResponse(503, "application/json; charset=utf-8",
+                             "{\"ok\":false,\"error\":\"main thread busy\"}");
+                return;
+            }
+            if (!handled) {
+                json res = {{"ok", false}, {"error", sanitizeUtf8(err)}};
+                sendResponse(err == "unknown action" ? 400 : 409,
+                             "application/json; charset=utf-8", res.dump());
+                return;
+            }
+            brls::Logger::info("WebPortal: 播放控制 action={} mode={} playing={} pos={}",
+                               action, snap.mode, snap.playing, snap.position);
+            json res = {
+                {"ok", true},
+                {"action", action},
+                {"playback", playbackToJson(snap)}
+            };
+            sendResponse(200, "application/json; charset=utf-8", res.dump());
+        } catch (const std::exception&) {
+            sendResponse(400, "application/json; charset=utf-8",
+                         "{\"ok\":false,\"error\":\"invalid json\"}");
+        }
+        return;
+    }
+
+    if (method == "GET" && path == "/api/config") {
+        json themes = json::array();
+        for (const auto& t : getAvailableThemes()) {
+            themes.push_back({{"id", sanitizeUtf8(t.id)}, {"name", sanitizeUtf8(t.name)}});
+        }
+        json langs = json::array();
+        for (const auto& l : i18n::getAvailableLanguages()) {
+            langs.push_back({{"code", sanitizeUtf8(l.code)}, {"name", sanitizeUtf8(l.name)}});
+        }
+        json cfg = {
+            {"ok", true},
+            {"theme", sanitizeUtf8(resolveThemeId())},
+            {"language", sanitizeUtf8(i18n::getLanguage())},
+            {"resolved_language", sanitizeUtf8(i18n::getResolvedLanguage())},
+            {"themes", themes},
+            {"languages", langs},
+            {"portal", {{"port", port_}, {"lan", true}, {"auth", "token"}}}
+        };
+        sendResponse(200, "application/json; charset=utf-8", cfg.dump());
+        return;
+    }
+
+    if (method == "POST" && path == "/api/config") {
+        try {
+            json req = json::parse(body);
+            if (!req.is_object() || req.empty()) {
+                sendResponse(400, "application/json; charset=utf-8",
+                             "{\"ok\":false,\"error\":\"empty config\"}");
+                return;
+            }
+            std::string err;
+            bool changed = false;
+            if (req.contains("theme")) {
+                if (!req["theme"].is_string()) {
+                    err = "invalid theme";
+                } else {
+                    const std::string theme = req["theme"].get<std::string>();
+                    bool exists = false;
+                    for (const auto& t : getAvailableThemes()) {
+                        if (t.id == theme) { exists = true; break; }
+                    }
+                    if (!exists) {
+                        err = "unknown theme";
+                    } else {
+                        runOnMainSync([theme]() { applyThemeById(theme); }, 1200);
+                        changed = true;
+                    }
+                }
+            }
+            if (err.empty() && req.contains("language")) {
+                if (!req["language"].is_string()) {
+                    err = "invalid language";
+                } else {
+                    const std::string lang = req["language"].get<std::string>();
+                    const bool valid = (lang == "auto" || lang == "zh-Hans" ||
+                                        lang == "en-US");
+                    if (!valid) {
+                        err = "unknown language";
+                    } else {
+                        runOnMainSync([lang]() {
+                            i18n::setLanguage(lang);
+                            bool updated = false;
+                            const auto stack = brls::Application::getActivitiesStack();
+                            for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+                                if (auto* fba = dynamic_cast<FileBrowserActivity*>(*it)) {
+                                    fba->applyLanguageForPortal(lang);
+                                    updated = true;
+                                    break;
+                                }
+                            }
+                            if (!updated) {
+                                brls::Application::getGlobalHintsUpdateEvent()->fire();
+                            }
+                        }, 1200);
+                        changed = true;
+                    }
+                }
+            }
+            if (!err.empty()) {
+                json res = {{"ok", false}, {"error", err}};
+                sendResponse(400, "application/json; charset=utf-8", res.dump());
+                return;
+            }
+            if (!changed) {
+                sendResponse(400, "application/json; charset=utf-8",
+                             "{\"ok\":false,\"error\":\"no supported fields\"}");
+                return;
+            }
+            json res = {
+                {"ok", true},
+                {"theme", sanitizeUtf8(resolveThemeId())},
+                {"language", sanitizeUtf8(i18n::getLanguage())},
+                {"resolved_language", sanitizeUtf8(i18n::getResolvedLanguage())}
+            };
+            sendResponse(200, "application/json; charset=utf-8", res.dump());
+        } catch (const std::exception&) {
+            sendResponse(400, "application/json; charset=utf-8",
+                         "{\"ok\":false,\"error\":\"invalid json\"}");
+        }
         return;
     }
 
@@ -667,39 +1385,30 @@ void WebPortal::handleClient(int client_fd) {
     if (method == "POST" && path == "/api/plugins/upload") {
         // 保存上传的二进制 ZIP 并解压安装。
         //
-        // 临时文件必须用 mkstemp 生成唯一名字，不能用固定的
-        // /tmp/uploaded_plugin.zip：
+        // 临时文件必须用 mkstemps（POSIX）/ CreateFileA CREATE_NEW（Windows）
+        // 生成唯一名字，不能用固定路径：
         //   · ofstream 会**穿透符号链接**写目标文件（实测确认），
-        //     任何能写 /tmp 的进程预置一个软链，就能让我们覆盖它的目标；
+        //     任何能写临时目录的进程预置一个软链，就能让我们覆盖它的目标；
         //   · 固定名字还意味着并发上传会互相踩。
-        // mkstemp 以 O_CREAT|O_EXCL 打开，软链存在时直接失败，天然免疫。
-        char tmpl[] = "/tmp/yiufplayer_plugin_XXXXXX.zip";
-        int tfd = mkstemps(tmpl, 4);   // 4 = ".zip" 后缀长度
-        if (tfd < 0) {
+        // O_CREAT|O_EXCL / CREATE_NEW 在目标已存在时直接失败，天然免疫。
+        std::string temp_path;
+        WebPortal::SocketHandle tfd = -1;
+        if (!createTempZipFile(temp_path, tfd)) {
             sendResponse(500, "application/json; charset=utf-8",
                          "{\"ok\":false,\"error\":\"cannot create temp file\"}");
             return;
         }
-        {
-            ssize_t off = 0;
-            const ssize_t total = static_cast<ssize_t>(body.size());
-            bool write_ok = true;
-            while (off < total) {
-                ssize_t w = write(tfd, body.data() + off, static_cast<size_t>(total - off));
-                if (w <= 0) { write_ok = false; break; }
-                off += w;
-            }
-            close(tfd);
-            if (!write_ok) {
-                std::remove(tmpl);
-                sendResponse(500, "application/json; charset=utf-8",
-                             "{\"ok\":false,\"error\":\"cannot write temp file\"}");
-                return;
-            }
+        if (!writeTempZipFile(tfd, body)) {
+            closeTempZipFile(tfd);
+            std::remove(temp_path.c_str());
+            sendResponse(500, "application/json; charset=utf-8",
+                         "{\"ok\":false,\"error\":\"cannot write temp file\"}");
+            return;
         }
+        closeTempZipFile(tfd);
 
-        auto res = PluginInstaller::installFromZip(tmpl);
-        std::remove(tmpl);
+        auto res = PluginInstaller::installFromZip(temp_path);
+        std::remove(temp_path.c_str());
         if (res.ok) {
             PluginManager::getInstance().loadAll();
             brls::sync([res]() {
@@ -793,7 +1502,6 @@ void WebPortal::handleClient(int client_fd) {
     }
 
     sendResponse(404, "text/plain", "Not Found");
-#endif
 }
 
 std::string WebPortal::buildIndexHtml() const {
@@ -841,6 +1549,23 @@ std::string WebPortal::buildIndexHtml() const {
         .pad-btn { height: 56px; font-size: 1.1rem; font-weight: 700; background: var(--bg-card-hover); border: 1px solid var(--border); border-radius: 10px; color: var(--text-main); cursor: pointer; display: flex; align-items: center; justify-content: center; }
         .pad-btn:active { background: var(--accent); color: white; transform: scale(0.96); }
         .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #238636; color: white; padding: 10px 20px; border-radius: 30px; font-size: 0.9rem; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,0.4); opacity: 0; pointer-events: none; transition: opacity 0.3s; z-index: 100; }
+        .row-flex { display: flex; gap: 8px; align-items: center; }
+        .row-between { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--text-muted); margin-top: 6px; }
+        .select { width: auto; min-width: 96px; padding: 9px 10px; }
+        .btn-small { width: auto; padding: 9px 14px; font-size: 0.9rem; white-space: nowrap; }
+        .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+        .btn-row .btn { flex: 1 1 96px; }
+        .progress { height: 8px; border-radius: 4px; background: #0d1117; overflow: hidden; margin-top: 8px; }
+        .progress-bar { height: 100%; background: var(--accent); transition: width 0.25s; }
+        .media-item { display: flex; flex-direction: column; gap: 6px; }
+        .media-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .media-title { font-size: 1rem; font-weight: 600; word-break: break-word; }
+        .media-meta { font-size: 0.8rem; color: var(--text-muted); }
+        .media-kind { font-size: 0.72rem; padding: 2px 8px; border-radius: 20px; background: var(--bg-card-hover); color: var(--text-main); white-space: nowrap; }
+        .media-progress { height: 5px; border-radius: 3px; background: #0d1117; overflow: hidden; }
+        .media-progress > div { height: 100%; background: var(--accent); }
+        input[type=range] { width: 100%; accent-color: var(--accent); }
+        .clickable-none { pointer-events: none; }
         .toast.show { opacity: 1; }
     </style>
 </head>
@@ -850,13 +1575,91 @@ std::string WebPortal::buildIndexHtml() const {
         <div class="badge" id="ip-badge" data-i18n="connected">连接正常</div>
     </header>
     <div class="nav-tabs">
-        <div class="nav-tab active" onclick="switchTab('plugins')" data-i18n="navPlugins">📦 插件配置</div>
-        <div class="nav-tab" onclick="switchTab('remote')" data-i18n="navRemote">🕹️ 手机遥控</div>
-        <div class="nav-tab" onclick="switchTab('upload')" data-i18n="navUpload">📤 上传插件</div>
+        <div class="nav-tab active" data-tab="library" onclick="switchTab('library')" data-i18n="navLibrary">📚 媒体库</div>
+        <div class="nav-tab" data-tab="control" onclick="switchTab('control')" data-i18n="navControl">▶️ 播放控制</div>
+        <div class="nav-tab" data-tab="plugins" onclick="switchTab('plugins')" data-i18n="navPlugins">📦 插件配置</div>
+        <div class="nav-tab" data-tab="remote" onclick="switchTab('remote')" data-i18n="navRemote">🕹️ 手机遥控</div>
+        <div class="nav-tab" data-tab="upload" onclick="switchTab('upload')" data-i18n="navUpload">📤 上传插件</div>
     </div>
     <div class="container">
+        <!-- 媒体库 Tab -->
+        <div id="tab-library">
+            <div class="card">
+                <div class="card-title" data-i18n="libraryTitle">媒体库</div>
+                <div class="card-desc" data-i18n="libraryDesc">浏览媒体库、搜索片名/文件名（支持拼音全拼与首字母），点击即可在掌机上播放</div>
+                <div class="row-flex">
+                    <input type="text" id="lib-query" class="form-control" placeholder="搜索片名或文件名..." data-i18n-ph="libSearchPh" onkeydown="if(event.key==='Enter')loadLibrary()">
+                    <select id="lib-kind" class="form-control select" onchange="loadLibrary()">
+                        <option value="all" data-i18n="libAll">全部</option>
+                        <option value="video" data-i18n="libVideo">视频</option>
+                        <option value="audio" data-i18n="libAudio">音乐</option>
+                    </select>
+                    <button class="btn btn-small" onclick="loadLibrary()" data-i18n="refresh">刷新</button>
+                </div>
+                <div id="lib-status" class="card-desc" style="margin:10px 0 0"></div>
+            </div>
+            <div id="lib-list"></div>
+        </div>
+
+        <!-- 播放控制 Tab -->
+        <div id="tab-control" style="display:none">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title" data-i18n="nowPlaying">当前播放</span>
+                    <span id="play-mode" style="font-size:0.8rem;color:var(--text-muted)"></span>
+                </div>
+                <div id="play-title" class="media-title" style="margin-bottom:6px">—</div>
+                <div class="progress"><div id="play-progress" class="progress-bar" style="width:0%"></div></div>
+                <div class="row-between"><span id="play-pos">00:00</span><span id="play-dur">00:00</span></div>
+                <div class="btn-row">
+                    <button class="btn btn-small" onclick="controlAction('prev')" data-i18n="prev">⏮ 上一集</button>
+                    <button class="btn btn-small" onclick="controlAction('toggle')" data-i18n="playPause">播放/暂停</button>
+                    <button class="btn btn-small" onclick="controlAction('next')" data-i18n="next">下一集 ⏭</button>
+                </div>
+                <div class="btn-row">
+                    <button class="btn btn-small btn-outline" onclick="controlAction('seek',{delta:-10})">-10s</button>
+                    <button class="btn btn-small btn-outline" onclick="controlAction('seek',{delta:10})">+10s</button>
+                    <button class="btn btn-small btn-outline" onclick="controlAction('mute')" data-i18n="mute">静音</button>
+                </div>
+                <div class="form-group" style="margin-top:12px">
+                    <label class="form-label" data-i18n="seekLabel">跳转到（秒）</label>
+                    <div class="row-flex">
+                        <input type="number" id="seek-pos" class="form-control" min="0" step="1" value="0">
+                        <button class="btn btn-small" onclick="seekToInput()" data-i18n="seekGo">跳转</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label"><span data-i18n="volume">音量</span>: <span id="vol-val">100</span>%</label>
+                    <input type="range" id="vol-range" min="0" max="100" onchange="controlAction('volume',{value:Number(this.value)})">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" data-i18n="speed">倍速</label>
+                    <select id="speed-select" class="form-control select" onchange="controlAction('speed',{value:Number(this.value)})">
+                        <option value="0.75">0.75×</option>
+                        <option value="1">1.0×</option>
+                        <option value="1.25">1.25×</option>
+                        <option value="1.5">1.5×</option>
+                        <option value="2">2.0×</option>
+                    </select>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-title" data-i18n="appearanceTitle">界面与配置</div>
+                <div class="card-desc" data-i18n="appearanceDesc">修改掌机主题与界面语言（即时生效并持久化）</div>
+                <div class="form-group">
+                    <label class="form-label" data-i18n="theme">主题</label>
+                    <select id="theme-select" class="form-control select"></select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" data-i18n="language">界面语言</label>
+                    <select id="lang-select" class="form-control select"></select>
+                </div>
+                <button class="btn" onclick="saveConfig()" data-i18n="saveConfig">保存配置</button>
+            </div>
+        </div>
+
         <!-- 插件配置 Tab -->
-        <div id="tab-plugins">
+        <div id="tab-plugins" style="display:none">
             <div id="plugin-list"><div style="text-align:center;padding:40px;color:var(--text-muted)" data-i18n="loadingPlugins">正在读取已加载插件...</div></div>
         </div>
 
@@ -912,7 +1715,15 @@ std::string WebPortal::buildIndexHtml() const {
         const PORTAL_I18N = {
             zh: {
                 title: 'YiufPlayer 掌机控制台', logo: '🎮 YiufPlayer 掌机控制台', connected: '连接正常',
-                navPlugins: '📦 插件配置', navRemote: '🕹️ 手机遥控', navUpload: '📤 上传插件',
+                navLibrary: '📚 媒体库', navControl: '▶️ 播放控制', navPlugins: '📦 插件配置', navRemote: '🕹️ 手机遥控', navUpload: '📤 上传插件',
+                libraryTitle: '媒体库', libraryDesc: '浏览媒体库、搜索片名/文件名（支持拼音全拼与首字母），点击即可在掌机上播放',
+                libSearchPh: '搜索片名或文件名...', libAll: '全部', libVideo: '视频', libAudio: '音乐', refresh: '刷新',
+                libEmpty: '媒体库暂无匹配条目', libCount: '共 ', libItems: ' 项', playing: '正在掌机播放：',
+                nowPlaying: '当前播放', prev: '⏮ 上一集', playPause: '播放/暂停', next: '下一集 ⏭', mute: '静音',
+                seekLabel: '跳转到（秒）', seekGo: '跳转', volume: '音量', speed: '倍速',
+                appearanceTitle: '界面与配置', appearanceDesc: '修改掌机主题与界面语言（即时生效并持久化）',
+                theme: '主题', language: '界面语言', saveConfig: '保存配置', configSaved: '配置已保存',
+                noActive: '当前没有正在播放的媒体', video: '视频', audio: '音乐', idle: '空闲',
                 loadingPlugins: '正在读取已加载插件...', remoteTitle: '向掌机输入文字',
                 remoteDesc: '方便在手机上长按粘贴复杂密码、直播源链接或搜索词',
                 remotePlaceholder: '在此粘贴长文本或输入文字...', sendText: '发送文字到掌机屏幕',
@@ -931,7 +1742,15 @@ std::string WebPortal::buildIndexHtml() const {
             },
             en: {
                 title: 'YiufPlayer Handheld Console', logo: '🎮 YiufPlayer Console', connected: 'Connected',
-                navPlugins: '📦 Plugin config', navRemote: '🕹️ Remote', navUpload: '📤 Upload plugin',
+                navLibrary: '📚 Library', navControl: '▶️ Playback', navPlugins: '📦 Plugin config', navRemote: '🕹️ Remote', navUpload: '📤 Upload plugin',
+                libraryTitle: 'Media library', libraryDesc: 'Browse the library or search titles/filenames (pinyin initials supported); tap to play on the handheld',
+                libSearchPh: 'Search title or filename...', libAll: 'All', libVideo: 'Video', libAudio: 'Audio', refresh: 'Refresh',
+                libEmpty: 'No matching media in the library', libCount: 'Total ', libItems: ' items', playing: 'Now playing on handheld: ',
+                nowPlaying: 'Now playing', prev: '⏮ Prev', playPause: 'Play/Pause', next: 'Next ⏭', mute: 'Mute',
+                seekLabel: 'Seek to (seconds)', seekGo: 'Seek', volume: 'Volume', speed: 'Speed',
+                appearanceTitle: 'Appearance & configuration', appearanceDesc: 'Change handheld theme and UI language (applied and persisted immediately)',
+                theme: 'Theme', language: 'UI language', saveConfig: 'Save configuration', configSaved: 'Configuration saved',
+                noActive: 'Nothing is playing right now', video: 'Video', audio: 'Audio', idle: 'Idle',
                 loadingPlugins: 'Loading plugins...', remoteTitle: 'Send text to handheld',
                 remoteDesc: 'Paste long passwords, stream URLs or search terms from your phone',
                 remotePlaceholder: 'Paste long text or type here...', sendText: 'Send text to handheld',
@@ -969,13 +1788,165 @@ std::string WebPortal::buildIndexHtml() const {
             t.classList.add('show');
             setTimeout(() => t.classList.remove('show'), 2500);
         }
+        function esc(s) {
+            return String(s === undefined || s === null ? '' : s)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        function fmtTime(sec) {
+            const s = Math.max(0, Math.floor(Number(sec) || 0));
+            const h = Math.floor(s / 3600);
+            const m = Math.floor((s % 3600) / 60);
+            const ss = String(s % 60).padStart(2, '0');
+            return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+        }
         function switchTab(name) {
-            document.querySelectorAll('.nav-tab').forEach((el, idx) => {
-                el.classList.toggle('active', (name === 'plugins' && idx === 0) || (name === 'remote' && idx === 1) || (name === 'upload' && idx === 2));
+            ['library', 'control', 'plugins', 'remote', 'upload'].forEach(n => {
+                const el = document.getElementById('tab-' + n);
+                if (el) el.style.display = (name === n) ? 'block' : 'none';
             });
-            document.getElementById('tab-plugins').style.display = name === 'plugins' ? 'block' : 'none';
-            document.getElementById('tab-remote').style.display = name === 'remote' ? 'block' : 'none';
-            document.getElementById('tab-upload').style.display = name === 'upload' ? 'block' : 'none';
+            document.querySelectorAll('.nav-tab').forEach(el => {
+                el.classList.toggle('active', el.dataset.tab === name);
+            });
+            if (name === 'library') loadLibrary();
+            if (name === 'control') refreshStatus();
+            if (name === 'plugins') loadPlugins();
+        }
+        async function loadLibrary() {
+            const q = (document.getElementById('lib-query').value || '').trim();
+            const kind = document.getElementById('lib-kind').value || 'all';
+            const statusEl = document.getElementById('lib-status');
+            const listEl = document.getElementById('lib-list');
+            try {
+                const res = await portalFetch('/api/library?q=' + encodeURIComponent(q) + '&kind=' + encodeURIComponent(kind) + '&limit=200');
+                if (res.status === 401) {
+                    statusEl.textContent = '';
+                    listEl.innerHTML = '<div class="card"><div class="card-desc" style="text-align:center">' + T('unauthorized') + '</div></div>';
+                    return;
+                }
+                const data = await res.json();
+                statusEl.textContent = T('libCount') + data.total + T('libItems');
+                if (!data.items || !data.items.length) {
+                    listEl.innerHTML = '<div class="card"><div class="card-desc" style="text-align:center">' + T('libEmpty') + '</div></div>';
+                    return;
+                }
+                listEl.innerHTML = data.items.map(it => {
+                    const pct = Math.round((it.progress || 0) * 100);
+                    const duration = it.duration > 0 ? fmtTime(it.duration) : '';
+                    const meta = [it.folder, duration, it.position > 0 ? fmtTime(it.position) : ''].filter(Boolean).join(' · ');
+                    return `
+                        <div class="card media-item">
+                            <div class="media-top">
+                                <div>
+                                    <div class="media-title">${esc(it.title)}</div>
+                                    <div class="media-meta">${esc(meta)}</div>
+                                </div>
+                                <span class="media-kind">${esc(it.kind === 'audio' ? T('audio') : T('video'))}</span>
+                            </div>
+                            ${pct > 0 ? '<div class="media-progress"><div style="width:' + pct + '%"></div></div>' : ''}
+                            <button class="btn btn-small" data-play-id="${esc(it.id)}" onclick="playMedia(this.getAttribute('data-play-id'))">${esc(T('playPause').split('/')[0])} ▶</button>
+                        </div>`;
+                }).join('');
+            } catch (e) {
+                statusEl.textContent = T('netErr') + e.message;
+            }
+        }
+        async function playMedia(id) {
+            try {
+                const res = await portalFetch('/api/play', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id })
+                });
+                const ret = await res.json();
+                if (ret.ok) {
+                    showToast(T('playing') + (ret.title || ''));
+                    switchTab('control');
+                    refreshStatus();
+                } else {
+                    showToast(T('netErr') + (ret.error || res.status));
+                }
+            } catch (e) { showToast(T('netErr') + e.message); }
+        }
+        function renderPlayback(pb) {
+            const active = pb && pb.active;
+            document.getElementById('play-title').textContent = active ? (pb.title || '—') : T('noActive');
+            document.getElementById('play-mode').textContent = active
+                ? ((pb.mode === 'audio' ? T('audio') : T('video')) + ' · ' + (pb.playing ? '▶' : '⏸'))
+                : T('idle');
+            const dur = active && pb.duration > 0 ? pb.duration : 0;
+            const pos = active ? pb.position : 0;
+            const pct = dur > 0 ? Math.min(100, Math.max(0, pos / dur * 100)) : 0;
+            document.getElementById('play-progress').style.width = pct.toFixed(1) + '%';
+            document.getElementById('play-pos').textContent = fmtTime(pos);
+            document.getElementById('play-dur').textContent = dur > 0 ? fmtTime(dur) : '--:--';
+            if (active) {
+                const vol = Number(pb.volume !== undefined ? pb.volume : 100);
+                document.getElementById('vol-range').value = vol;
+                document.getElementById('vol-val').textContent = vol;
+                if (pb.speed !== undefined) document.getElementById('speed-select').value = String(pb.speed);
+            }
+        }
+        async function refreshStatus() {
+            try {
+                const res = await portalFetch('/api/status');
+                if (res.status === 401) return;
+                const st = await res.json();
+                const badge = document.getElementById('ip-badge');
+                if (badge && st.ip) badge.textContent = 'LAN ' + st.ip + ':' + st.port;
+                renderPlayback(st.playback);
+            } catch (e) {}
+        }
+        async function controlAction(action, extra) {
+            const body = Object.assign({ action }, extra || {});
+            try {
+                const res = await portalFetch('/api/playback/control', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const ret = await res.json();
+                if (ret.ok) {
+                    if (ret.playback) renderPlayback(ret.playback);
+                    showToast('✓ ' + action);
+                } else {
+                    showToast(T('netErr') + (ret.error || res.status));
+                }
+            } catch (e) { showToast(T('netErr') + e.message); }
+        }
+        function seekToInput() {
+            const v = Number(document.getElementById('seek-pos').value);
+            if (!Number.isFinite(v) || v < 0) return;
+            controlAction('seek', { position: v });
+        }
+        async function loadConfig() {
+            try {
+                const res = await portalFetch('/api/config');
+                if (res.status === 401) return;
+                const cfg = await res.json();
+                const themeSel = document.getElementById('theme-select');
+                const langSel = document.getElementById('lang-select');
+                themeSel.innerHTML = (cfg.themes || []).map(t =>
+                    `<option value="${esc(t.id)}">${esc(t.name || t.id)}</option>`).join('');
+                langSel.innerHTML = (cfg.languages || []).map(l =>
+                    `<option value="${esc(l.code)}">${esc(l.name || l.code)}</option>`).join('');
+                if (cfg.theme) themeSel.value = cfg.theme;
+                if (cfg.language) langSel.value = cfg.language;
+            } catch (e) {}
+        }
+        async function saveConfig() {
+            const theme = document.getElementById('theme-select').value;
+            const language = document.getElementById('lang-select').value;
+            try {
+                const res = await portalFetch('/api/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ theme, language })
+                });
+                const ret = await res.json();
+                if (ret.ok) { showToast(T('configSaved')); refreshStatus(); }
+                else showToast(T('netErr') + (ret.error || res.status));
+            } catch (e) { showToast(T('netErr') + e.message); }
         }
 
         // ── 访问令牌 ───────────────────────────────────────────
@@ -1022,24 +1993,24 @@ std::string WebPortal::buildIndexHtml() const {
                         const val = cfg[f.key] !== undefined ? cfg[f.key] : f.default_value;
                         return `
                             <div class="form-group">
-                                <label class="form-label">${f.label || f.key}</label>
-                                <input type="${f.type === 'password' ? 'password' : 'text'}" 
-                                       class="form-control" 
-                                       data-plugin="${p.id}" 
-                                       data-key="${f.key}" 
-                                       value="${val || ''}">
+                                <label class="form-label">${esc(f.label || f.key)}</label>
+                                <input type="${f.type === 'password' ? 'password' : 'text'}"
+                                       class="form-control"
+                                       data-plugin="${esc(p.id)}"
+                                       data-key="${esc(f.key)}"
+                                       value="${esc(val || '')}">
                             </div>
                         `;
                     }).join('');
                     return `
                         <div class="card">
                             <div class="card-header">
-                                <span class="card-title">${p.name || p.id}</span>
-                                <span style="font-size:0.8rem;color:var(--text-muted)">v${p.version || '1.0'}</span>
+                                <span class="card-title">${esc(p.name || p.id)}</span>
+                                <span style="font-size:0.8rem;color:var(--text-muted)">v${esc(p.version || '1.0')}</span>
                             </div>
-                            <div class="card-desc">${p.description || T('noDesc')}</div>
+                            <div class="card-desc">${esc(p.description || T('noDesc'))}</div>
                             ${inputs}
-                            <button class="btn" onclick="savePluginConfig('${p.id}')">${T('saveBtn')}</button>
+                            <button class="btn" data-plugin-save="${esc(p.id)}" onclick="savePluginConfig(this.getAttribute('data-plugin-save'))">${esc(T('saveBtn'))}</button>
                         </div>
                     `;
                 }).join('');
@@ -1048,10 +2019,11 @@ std::string WebPortal::buildIndexHtml() const {
             }
         }
         async function savePluginConfig(pluginId) {
-            const inputs = document.querySelectorAll(`input[data-plugin="${pluginId}"]`);
             const config = {};
-            inputs.forEach(inp => {
-                config[inp.dataset.key] = inp.value;
+            document.querySelectorAll('input[data-plugin]').forEach(inp => {
+                if (inp.dataset.plugin === pluginId) {
+                    config[inp.dataset.key] = inp.value;
+                }
             });
             try {
                 const res = await portalFetch('/api/plugins/save', {
@@ -1116,6 +2088,10 @@ std::string WebPortal::buildIndexHtml() const {
             }
         }
         loadPlugins();
+        loadLibrary();
+        loadConfig();
+        refreshStatus();
+        setInterval(refreshStatus, 2000);
     </script>
 </body>
 </html>

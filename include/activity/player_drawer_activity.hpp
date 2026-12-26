@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 // 播放器右侧抽屉（v4）：播放列表 / 更多设置共用的 View 组件。
 //
 // 旧版播放列表是一个居中 brls::Dialog：关闭按钮横跨全宽、白底高亮抢走所有
@@ -19,6 +21,19 @@
 #include "ui/scene_tile.hpp"
 
 namespace muvik {
+
+// 播放器右侧抽屉的逻辑宽度：与 PlayerDrawerActivity 的布局共用同一公式。
+// 桌面物理宽 >1280 时 576px；否则屏宽 42%（最小 360px），不超过内容区 88%。
+inline float drawerPanelWidthLogical(float content_w) {
+    const float win_w = brls::Application::windowWidth > 0
+        ? static_cast<float>(brls::Application::windowWidth) : content_w;
+    const float scale = brls::Application::windowScale > 0.0f
+        ? brls::Application::windowScale : 1.0f;
+    const float phys = win_w > 1280.0f
+        ? 576.0f
+        : std::max(360.0f, win_w * 0.42f);
+    return std::min(content_w * 0.88f, phys / scale);
+}
 
 struct PlayerDrawerRow {
     ui::Icon icon = ui::Icon::None;

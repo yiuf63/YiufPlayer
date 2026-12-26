@@ -28,6 +28,9 @@ public:
     brls::View* createContentView() override;
     void onContentAvailable() override;
 
+    // WebPortal / 自动化读取当前视频播放器状态（仅在主线程调用）。
+    MPVPlayerView* getPlayerView() const { return player_view_; }
+
 private:
     void playCurrentIndex();
     void showPlaylistDialog();

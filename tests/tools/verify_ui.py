@@ -5901,20 +5901,37 @@ def check_player_extras(tmpdir, media):
         ph = int(rows.max() - rows.min())
         record("增强", f"{label} 右侧抽屉面板出现", True, f"{pw}x{ph}")
         if label == "Deck 1280x800":
-            record("增强", "播放列表打开时 OSD 入口 active 状态",
+            record("增强", "播放列表打开时 OSD active_overlay 状态",
                    "[osd] active_overlay=playlist" in log,
                    "日志确认 active_overlay=playlist"
                    if "[osd] active_overlay=playlist" in log
                    else "缺少 [osd] active_overlay=playlist 日志")
-            # 播放列表按钮位于逻辑坐标 (1130, 674)，active 底色应为 #62C7F5。
+            # P1-4：抽屉展开时右侧工具入口隐藏、时间轴右端让出面板 32px。
+            record("增强", "抽屉打开时隐藏右侧工具入口",
+                   "[osd] 抽屉打开：右侧工具入口隐藏" in log,
+                   "日志确认右侧工具隐藏"
+                   if "[osd] 抽屉打开：右侧工具入口隐藏" in log
+                   else "缺少抽屉隐藏入口日志")
+            mm_osd = _re.search(
+                r"\[osd\] 抽屉打开：右侧工具入口隐藏，面板宽=(\d+)，时间轴右界=(\d+)",
+                log)
+            if mm_osd:
+                panel_w_log, right_log = map(int, mm_osd.groups())
+                expect_right = 1280 - panel_w_log - 32
+                record("增强", "托盘打开时间轴右界避开面板 32px",
+                       abs(right_log - expect_right) <= 3,
+                       f"面板 {panel_w_log} / 右界 {right_log}（期望 {expect_right}）")
+            else:
+                record("增强", "托盘打开时间轴右界避开面板 32px", False,
+                       "日志里没有面板宽/时间轴右界")
+            # 旧播放列表工具按钮位置（逻辑 1130,674）：隐藏后不应再有强调色按钮底。
             cx, cy = int(ww * 1130.0 / 1280.0), int(hh * 674.0 / 800.0)
-            reg = a[max(0, cy - 18):cy + 18, max(0, cx - 18):cx + 18]
             raw = load_ppm(fl[0])
-            rreg = raw[max(0, cy - 18):cy + 18, max(0, cx - 18):cx + 18]
+            rreg = raw[max(0, cy - 22):cy + 22, max(0, cx - 22):cx + 22]
             accent_px = int(((rreg[:, :, 2] > 180) & (rreg[:, :, 1] > 130) &
                              (rreg[:, :, 0] < 160)).sum())
-            record("增强", "播放列表打开时按钮 active 底色 #62C7F5",
-                   accent_px > 300, f"active 区域强调色像素 {accent_px}")
+            record("增强", "抽屉打开时原工具按钮位置已隐藏（无强调色底）",
+                   accent_px < 80, f"原按钮区域强调色像素 {accent_px}")
         record("增强", f"{label} 抽屉宽度比例正常（24~46%）",
                0.24 < pw / ww < 0.46,
                f"{pw / ww * 100:.0f}%（期望 24~46%）")
@@ -6659,6 +6676,389 @@ def check_pc_input(tmpdir, media):
            else "未到 500ms 就切换了")
 
 
+def check_polish(tmpdir, media):
+    """剩余 P1/P2 视觉收口项回归：筛选 chip、设置安全区、单库空态、音轨弹窗外壳。
+
+    这些项按 UI-DESIGN 既有规格收口，不依赖外部评分：
+      · P1-1 首页筛选 chip 选中底：深色 #1D4A65 / 浅色 #D7EEF9；
+      · P1-2 设置页右列表底部 112dp 安全区、左分类可滚动（1280×600 不裁切）；
+      · P1-3 单媒体库时右侧显示「暂无其他媒体库」占位卡；
+      · P2-1 音轨/字幕弹窗共用外壳（滚动高 >= 内容高、渲染正常）。
+    """
+    section("视觉收口")
+    import numpy as np
+    import re as _re
+    if not media:
+        record("收口", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+
+    def single_lib_cfg(name):
+        cfg = Path(tmpdir) / name
+        app = cfg / "yiufplayer"
+        app.mkdir(parents=True, exist_ok=True)
+        (app / "libraries.dat").write_text(
+            f"{media['series_dir']}|测试剧集|1|1700000000|\n",
+            encoding="utf-8")
+        return cfg
+
+    def color_count(img, rgb, tol=18, region=None):
+        if region is None:
+            arr = img
+        else:
+            y0, y1, x0, x1 = region
+            arr = img[y0:y1, x0:x1]
+        if arr.size == 0:
+            return 0
+        mask = np.ones(arr.shape[:2], dtype=bool)
+        for i, v in enumerate(rgb):
+            mask &= np.abs(arr[:, :, i].astype(int) - v) <= tol
+        return int(mask.sum())
+
+    # ── P1-3 单媒体库占位 + P1-1 深色选中 chip ──
+    cfg = single_lib_cfg("cfg_polish_dark")
+    rc, log, files = grab(tmpdir, "polish_dark", {
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_START_TAB": "0",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_THEME": "dark",
+        "MUVIK_FRAMEGRAB_AT_MS": "3500",
+    })
+    record("收口", "P1-3 单媒体库显示「暂无其他媒体库」占位",
+           "暂无其他媒体库" in log and "首页单媒体库" in log,
+           "日志确认空态占位已渲染"
+           if "首页单媒体库" in log else "日志里没有单媒体库空态记录")
+    if files:
+        img = load_ppm(files[0])
+        # 标题行/筛选 chip 在顶部 12%~32% 高度、右半屏
+        h, w = img.shape[:2]
+        reg = (int(h * 0.10), int(h * 0.32), int(w * 0.45), int(w * 0.98))
+        dark_chip = color_count(img, (0x1D, 0x4A, 0x65), region=reg)
+        record("收口", "P1-1 深色首页选中筛选 chip 底色 #1D4A65",
+               dark_chip > 200, f"命中像素 {dark_chip}")
+    else:
+        record("收口", "P1-3 单媒体库抓帧", False, f"rc={rc}")
+
+    # ── P1-1 浅色选中 chip ──
+    cfg = single_lib_cfg("cfg_polish_light")
+    rc, log, files = grab(tmpdir, "polish_light", {
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_START_TAB": "0",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_THEME": "light",
+        "MUVIK_FRAMEGRAB_AT_MS": "3500",
+    })
+    if files:
+        img = load_ppm(files[0])
+        h, w = img.shape[:2]
+        reg = (int(h * 0.10), int(h * 0.32), int(w * 0.45), int(w * 0.98))
+        light_chip = color_count(img, (0xD7, 0xEE, 0xF9), tol=8, region=reg)
+        record("收口", "P1-1 浅色首页选中筛选 chip 底色 #D7EEF9",
+               light_chip > 200, f"命中像素 {light_chip}")
+    else:
+        record("收口", "P1-1 浅色首页抓帧", False, f"rc={rc}")
+
+    # ── P1-2 设置页 1280×600 底部安全区 + 左分类滚动 ──
+    cfg = Path(tmpdir) / "cfg_polish_settings"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(tmpdir, "polish_settings", {
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_START_TAB": "3",
+        "MUVIK_SETTINGS_CATEGORY": "5",
+        "MUVIK_WINDOW": "1280x600",
+        "MUVIK_FRAMEGRAB_AT_MS": "3000",
+    })
+    record("收口", "P1-2 设置页底部 112px 安全区与左栏滚动日志",
+           "右侧列表底部安全区=112px" in log and "左侧分类栏支持滚动" in log,
+           "见设置页日志" if "右侧列表底部安全区=112px" in log
+           else "缺少设置页安全区日志")
+    if files:
+        img = load_ppm(files[0])
+        bright = float((img.mean(axis=2) > 100).mean() * 100)
+        record("收口", "P1-2 1280×600 设置页正常渲染（不裁切为空屏）",
+               bright > 0.5, f"亮像素 {bright:.2f}%")
+    else:
+        record("收口", "P1-2 设置页抓帧", False, f"rc={rc}")
+
+    # ── P2-1 音轨弹窗与字幕弹窗共用外壳 ──
+    cfg = Path(tmpdir) / "cfg_polish_audio"
+    cfg.mkdir(parents=True, exist_ok=True)
+    rc, log, files = grab(tmpdir, "polish_audio", {
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_OPEN_AUDIO_DLG": "1",
+        "MUVIK_WINDOW": "1280x800",
+        "MUVIK_FRAMEGRAB_AT_MS": "4000",
+    }, args=[str(media["multitrack"])])
+    m = _re.search(r"选择弹窗: 内容高=(\d+) 滚动高=(\d+) 视口高=(\d+)", log)
+    if m:
+        content_h, scroll_h, vp_h = map(int, m.groups())
+        record("收口", "P2-1 音轨弹窗共用外壳且内容不被裁切",
+               scroll_h >= content_h,
+               f"内容高 {content_h} / 滚动高 {scroll_h} / 视口高 {vp_h}")
+    else:
+        record("收口", "P2-1 音轨弹窗共用外壳且内容不被裁切", False,
+               "日志里没有「选择弹窗:」几何信息")
+    if files:
+        img = load_ppm(files[0])
+        bright = float((img.mean(axis=2) > 100).mean() * 100)
+        record("收口", "P2-1 音轨弹窗实际渲染", bright > 0.3,
+               f"亮像素 {bright:.2f}%")
+    else:
+        record("收口", "P2-1 音轨弹窗抓帧", False, f"rc={rc}")
+
+    # ── P2-1 Windows WebPortal 源码级跨平台检查（不重编 Windows）──
+    portal_src = (ROOT / "src" / "network" / "web_portal.cpp").read_text(
+        encoding="utf-8", errors="ignore")
+    cmake_txt = (ROOT / "CMakeLists.txt").read_text(
+        encoding="utf-8", errors="ignore")
+    record("收口", "Windows WebPortal 已接入 WinSock2（非空桩）",
+           "winsock2.h" in portal_src and "WSAStartup" in portal_src
+           and "Windows 版本暂未实现局域网配置门户" not in portal_src
+           and "ws2_32" in cmake_txt,
+           "源码含 winsock2/WSAStartup，CMake 链接 ws2_32"
+           if "winsock2.h" in portal_src else "仍为 Windows 空桩")
+
+
+def check_portal(tmpdir, media):
+    """WebPortal 浏览器控制面板：媒体库浏览/搜索/播放控制/状态/配置 + 鉴权。
+
+    代码跨平台（POSIX + WinSock2），在 macOS/Linux 上实测全部 API；
+    Windows 侧只做源码/构建脚本/文档，不在本轮重编二进制。
+    """
+    section("WebPortal 控制面板")
+    import re as _re
+    import json as _json
+    import time as _time
+    import urllib.request as _ur
+    import urllib.error as _ue
+    if not media:
+        record("门户", "有测试素材", SKIP, "缺少 ffmpeg")
+        return
+
+    lib = Path(tmpdir) / "portal_lib"
+    lib.mkdir(exist_ok=True)
+    vid_src = Path(media["color"])
+    aud_src = Path(media["audio"])
+    vid_dst = lib / "星河夜航.mp4"
+    aud_dst = lib / "雨夜电车.mp3"
+    if not vid_dst.exists():
+        try:
+            os.link(vid_src, vid_dst)
+        except OSError:
+            shutil.copyfile(vid_src, vid_dst)
+    if not aud_dst.exists():
+        try:
+            os.link(aud_src, aud_dst)
+        except OSError:
+            shutil.copyfile(aud_src, aud_dst)
+    cfg = Path(tmpdir) / "cfg_portal_ctl"
+    app_cfg = cfg / "yiufplayer"
+    app_cfg.mkdir(parents=True, exist_ok=True)
+    (app_cfg / "libraries.dat").write_text(
+        f"{lib}|门户测试|1|1700000000|\n", encoding="utf-8")
+
+    logf = Path(tmpdir) / "portal_ctl.log"
+    env = os.environ.copy()
+    env.update({
+        "XDG_CONFIG_HOME": str(cfg),
+        "MUVIK_PORTAL": "1",
+        "MUVIK_WINDOW": "1280x720",
+        "MUVIK_FRAMEGRAB_START": "1000000",
+    })
+    env.pop("MUVIK_FRAMEGRAB", None)
+    env.pop("MUVIK_FRAMEGRAB_AT_MS", None)
+    proc = subprocess.Popen([str(BIN)], cwd=str(BIN.parent), env=env,
+                            stdin=subprocess.DEVNULL, stdout=open(logf, "w"),
+                            stderr=subprocess.STDOUT)
+    try:
+        token = None
+        deadline = _time.time() + 12
+        while _time.time() < deadline:
+            _time.sleep(0.25)
+            txt = logf.read_text(encoding="utf-8", errors="replace")
+            tm = _re.search(r"访问令牌:\s*([0-9a-f]{32})", txt)
+            if tm and "WebPortal" in txt and "已启动" in txt:
+                token = tm.group(1)
+                break
+        record("门户", "WebPortal 启动并输出访问令牌", bool(token),
+               "见日志访问令牌" if token else "启动/令牌日志缺失")
+        if not token:
+            return
+
+        base = "http://127.0.0.1:8888"
+
+        def api(method, path, body=None, auth=True):
+            headers = {}
+            if auth:
+                headers["X-Auth-Token"] = token
+            data = None
+            if body is not None:
+                data = _json.dumps(body).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+            req = _ur.Request(base + path, data=data, headers=headers, method=method)
+            try:
+                with _ur.urlopen(req, timeout=6) as resp:
+                    return resp.status, resp.read().decode("utf-8", "replace")
+            except _ue.HTTPError as e:
+                return e.code, e.read().decode("utf-8", "replace")
+            except Exception as e:  # noqa: BLE001
+                return 0, str(e)
+
+        record("门户", "新 API 无令牌仍返回 401",
+               api("GET", "/api/library", auth=False)[0] == 401,
+               "GET /api/library 无令牌被拒")
+        # 门户比媒体库异步扫描先起来：轮询状态接口等扫描完成
+        st_code, st_body = 0, ""
+        st = {}
+        wait_scan = _time.time() + 8
+        while _time.time() < wait_scan:
+            st_code, st_body = api("GET", "/api/status")
+            try:
+                st = _json.loads(st_body)
+            except Exception:
+                st = {}
+            if st.get("library", {}).get("items", 0) >= 2:
+                break
+            _time.sleep(0.25)
+        libinfo = st.get("library", {})
+        record("门户", "状态接口包含媒体库统计与播放状态",
+               st_code == 200 and libinfo.get("videos", 0) >= 1
+               and libinfo.get("audios", 0) >= 1 and "playback" in st,
+               f"videos={libinfo.get('videos')} audios={libinfo.get('audios')}")
+
+        code, body = api("GET", "/api/library?q=xhyh")
+        try:
+            items = _json.loads(body).get("items", [])
+        except Exception:
+            items = []
+        record("门户", "媒体库拼音首字母搜索命中中文片名",
+               code == 200 and len(items) == 1 and items[0].get("title") == "星河夜航",
+               f"返回 {len(items)} 项" + (f"：{items[0].get('title')}" if items else ""))
+        code, body = api("GET", "/api/library?kind=audio")
+        try:
+            aud_items = _json.loads(body).get("items", [])
+        except Exception:
+            aud_items = []
+        record("门户", "媒体库按类型筛选（音乐）",
+               code == 200 and len(aud_items) == 1
+               and aud_items[0].get("title") == "雨夜电车",
+               f"返回 {len(aud_items)} 项")
+
+        code, body = api("GET", "/api/library")
+        all_items = _json.loads(body).get("items", []) if code == 200 else []
+        vid_item = next((x for x in all_items if x.get("kind") == "video"), None)
+        aud_item = next((x for x in all_items if x.get("kind") == "audio"), None)
+
+        # 页面 HTML 含新标签/控件（不带长期令牌）
+        try:
+            html = _ur.urlopen(base + "/", timeout=5).read().decode("utf-8", "replace")
+        except Exception:
+            html = ""
+        record("门户", "控制面板页面包含媒体库/播放控制/配置入口",
+               all(k in html for k in ("id=\"tab-library\"", "id=\"tab-control\"",
+                                       "id=\"lib-query\"", "id=\"theme-select\"",
+                                       "id=\"lang-select\"")),
+               "页面 HTML 含新标签与控件" if html else "首页抓取失败")
+
+        if vid_item:
+            code, body = api("POST", "/api/play", {"id": vid_item["id"]})
+            _time.sleep(1.5)
+            _, st_body = api("GET", "/api/status")
+            pb = _json.loads(st_body).get("playback", {})
+            record("门户", "媒体库视频可在掌机启动播放",
+                   code == 200 and pb.get("active") and pb.get("mode") == "video"
+                   and pb.get("title") == "星河夜航",
+                   f"mode={pb.get('mode')} title={pb.get('title')} dur={pb.get('duration')}")
+            code, body = api("POST", "/api/playback/control", {"action": "pause"})
+            pb = _json.loads(body).get("playback", {}) if code == 200 else {}
+            record("门户", "播放控制：暂停",
+                   code == 200 and pb.get("playing") is False,
+                   f"playing={pb.get('playing')}")
+            code, body = api("POST", "/api/playback/control",
+                             {"action": "seek", "position": 5})
+            code2, body2 = api("POST", "/api/playback/control",
+                               {"action": "volume", "value": 40})
+            _time.sleep(0.8)
+            _, st_body = api("GET", "/api/status")
+            pb = _json.loads(st_body).get("playback", {})
+            record("门户", "播放控制：跳转与音量",
+                   code == 200 and code2 == 200 and pb.get("volume") == 40
+                   and pb.get("position", 0) >= 4,
+                   f"position={pb.get('position')} volume={pb.get('volume')}")
+            code, body = api("POST", "/api/playback/control",
+                             {"action": "speed", "value": 1.5})
+            pb = _json.loads(body).get("playback", {}) if code == 200 else {}
+            record("门户", "播放控制：倍速",
+                   code == 200 and abs(float(pb.get("speed", 0)) - 1.5) < 0.05,
+                   f"speed={pb.get('speed')}")
+            code, body = api("POST", "/api/playback/control", {"action": "stop"})
+            _time.sleep(0.8)
+            _, st_body = api("GET", "/api/status")
+            pb = _json.loads(st_body).get("playback", {})
+            record("门户", "播放控制：停止并回到空闲",
+                   code == 200 and not pb.get("active"),
+                   f"active={pb.get('active')}")
+        else:
+            record("门户", "媒体库视频条目可用", False, "视频条目未返回")
+
+        if aud_item:
+            code, body = api("POST", "/api/play", {"id": aud_item["id"]})
+            _time.sleep(1.4)
+            _, st_body = api("GET", "/api/status")
+            pb = _json.loads(st_body).get("playback", {})
+            record("门户", "媒体库音乐可在后台播放并被状态接口识别",
+                   code == 200 and pb.get("active") and pb.get("mode") == "audio"
+                   and str(pb.get("title", "")).startswith("雨夜电车"),
+                   f"mode={pb.get('mode')} title={pb.get('title')}")
+            code, body = api("POST", "/api/playback/control", {"action": "pause"})
+            pb = _json.loads(body).get("playback", {}) if code == 200 else {}
+            record("门户", "音乐播放控制：暂停",
+                   code == 200 and pb.get("playing") is False,
+                   f"playing={pb.get('playing')}")
+        else:
+            record("门户", "媒体库音乐条目可用", False, "音乐条目未返回")
+
+        code, _ = api("POST", "/api/playback/control", {"action": "bogus"})
+        record("门户", "非法播放动作返回 400", code == 400, f"HTTP {code}")
+
+        code_cfg, body_cfg = api("GET", "/api/config")
+        try:
+            cfg_json = _json.loads(body_cfg)
+        except Exception:
+            cfg_json = {}
+        record("门户", "配置接口返回主题与语言列表",
+               code_cfg == 200 and "themes" in cfg_json
+               and "languages" in cfg_json,
+               f"themes={len(cfg_json.get('themes', []))} langs={len(cfg_json.get('languages', []))}")
+        code_t, body_t = api("POST", "/api/config", {"theme": "light"})
+        code_l, body_l = api("POST", "/api/config", {"language": "en-US"})
+        try:
+            rt = _json.loads(body_t)
+        except Exception:
+            rt = {}
+        try:
+            rl = _json.loads(body_l)
+        except Exception:
+            rl = {}
+        record("门户", "配置接口：切换主题与界面语言",
+               code_t == 200 and rt.get("theme") == "light"
+               and code_l == 200 and rl.get("language") == "en-US",
+               f"theme={rt.get('theme')} lang={rl.get('language')}")
+    finally:
+        try:
+            proc.terminate()
+            proc.wait(timeout=6)
+        except Exception:  # noqa: BLE001
+            proc.kill()
+        try:
+            txt = logf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            txt = ""
+        record("门户", "门户退出后无残留异常",
+               "AddressSanitizer" not in txt and "Segmentation" not in txt
+               and "WebPortal 局域网配置/控制服务已停止" in txt,
+               "退出日志正常" if "已停止" in txt else "未看到停止日志")
+
+
 CHECKS = {
     "font": check_font,
     "theme": check_theme,
@@ -6709,6 +7109,8 @@ CHECKS = {
     "softkeyboard": check_softkeyboard_focus,
     "scrape": check_scrape_display,
     "steam": check_steam_paths,
+    "polish": check_polish,
+    "portal": check_portal,
 }
 
 

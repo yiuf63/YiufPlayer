@@ -17,18 +17,6 @@ namespace muvik {
 
 namespace {
 
-// 面板宽度（P1-3）：桌面物理宽 ≥1280 时 576px；低于 1280 时屏宽 42%，最小 360px。
-inline float drawerWidthLogical(float content_w) {
-    const float win_w = brls::Application::windowWidth > 0
-        ? static_cast<float>(brls::Application::windowWidth) : content_w;
-    const float scale = brls::Application::windowScale > 0.0f
-        ? brls::Application::windowScale : 1.0f;
-    const float phys = win_w > 1280.0f
-        ? 576.0f
-        : std::max(360.0f, win_w * 0.42f);
-    return std::min(content_w * 0.88f, phys / scale);
-}
-
 class DrawerPanel : public brls::Box {
 public:
     DrawerPanel() {
@@ -144,7 +132,7 @@ brls::View* PlayerDrawerActivity::createContentView() {
     const float content_w = brls::Application::contentWidth > 0.0f
                                 ? static_cast<float>(brls::Application::contentWidth)
                                 : 1280.0f;
-    const float panel_w = drawerWidthLogical(content_w);
+    const float panel_w = drawerPanelWidthLogical(content_w);
 
     auto* panel = new DrawerPanel();
     panel->setWidth(panel_w);

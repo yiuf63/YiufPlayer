@@ -178,7 +178,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 ```
 
 ### Windows (x64，MSYS2 UCRT64)
-使用 MSYS2 UCRT64 工具链（GCC / MinGW-w64、CMake、Ninja、pkgconf、libmpv、FFmpeg、libcurl）构建。依赖包、配置/编译命令、运行时 DLL 布局与当前限制（Windows 首版暂不支持局域网手机配置门户）见 [`docs/WINDOWS.md`](docs/WINDOWS.md)。
+使用 MSYS2 UCRT64 工具链（GCC / MinGW-w64、CMake、Ninja、pkgconf、libmpv、FFmpeg、libcurl）构建；可直接运行 `./scripts/build-windows.sh`。依赖包、配置/编译命令、运行时 DLL 布局与当前限制见 [`docs/WINDOWS.md`](docs/WINDOWS.md)。局域网手机配置/控制门户已支持 Windows（WinSock2 / `ws2_32`）。
 
 ### Android (arm64-v8a)
 暂无预编译 APK，且 Android 版尚未在设备上验证。工具链要求见 `android/README.md`。

@@ -214,6 +214,44 @@ public:
     }
 };
 
+// 首页只有 1 个媒体库时，右半边放一张静态空态卡，避免双列布局右侧大片空白
+// 看起来像「少加载了一张卡」。
+class EmptyFolderSlotBox : public brls::Box {
+public:
+    explicit EmptyFolderSlotBox(std::string text) : text_(std::move(text)) {
+        this->setFocusable(false);
+        this->setHideHighlight(true);
+        this->setHeight(MediaFolderCard::HEIGHT);
+    }
+    void draw(NVGcontext* vg, float x, float y, float width, float height,
+              brls::Style style, brls::FrameContext* ctx) override {
+        (void)style;
+        (void)ctx;
+        if (width < 96.0f || height < 96.0f) return;
+        const auto& pal = ui::palette();
+        const bool light = pal.bg.r >= 0.5f;
+        const float x0 = x + 8.0f;
+        const float y0 = y + 2.0f;
+        const float w0 = width - 8.0f;
+        const float h0 = height - 10.0f;
+        const float r = ui::radius::md;
+        const NVGcolor fill = light ? ui::rgba(pal.surface, 0.55f)
+                                    : ui::hex(0x101923, 0.55f);
+        ui::fillRoundRect(vg, x0, y0, w0, h0, r, fill);
+        ui::strokeRoundRect(vg, x0, y0, w0, h0, r,
+                            ui::rgba(pal.outline, 0.55f), 1.0f);
+        const float cx = x0 + w0 * 0.5f;
+        const float cy = y0 + h0 * 0.5f;
+        ui::drawIcon(vg, ui::Icon::Folder, cx, cy - 16.0f, 26.0f,
+                     ui::rgba(pal.textMute, 0.8f), 1.6f);
+        ui::text(vg, cx, cy + 20.0f, ui::font::detail(),
+                 ui::rgba(pal.textDim, 0.85f),
+                 NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE, text_);
+    }
+private:
+    std::string text_;
+};
+
 // 设置页根容器：默认焦点落在当前选中的左侧分类，而不是永远第一项。
 class SettingsRootBox : public brls::Box {
 public:
@@ -2514,6 +2552,7 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         for (const auto& d : defs) {
             auto* b = new ToolButton(d.label, ui::Icon::None, 14.0f);
             b->setCompact(true);
+            b->setChipMode(true);
             b->setFontSize(14.0f);
             b->setHeight(36.0f);
             b->setActive(cur == d.value);
@@ -2623,6 +2662,14 @@ void FileBrowserActivity::renderLibraryOverview(const std::vector<MediaLibrary::
         card->registerAction(brls::BrlsKeyCombination{brls::BRLS_KBD_KEY_MENU}, options_action);
         row->addView(card);
         col = (col + 1) % 4;
+    }
+    // P1-3：单媒体库时双列布局右半边放空态占位卡（不抢焦点、不假装有内容）。
+    if (groups.size() == 1 && row != nullptr) {
+        auto* empty_slot = new EmptyFolderSlotBox(
+            i18n::tr("library.no_other_libraries", "暂无其他媒体库"));
+        empty_slot->setWidthPercentage(50.0f);
+        row->addView(empty_slot);
+        brls::Logger::info("首页单媒体库：已显示「暂无其他媒体库」空态占位");
     }
 
     // 最近添加：按文件修改时间倒序，跨文件夹取 8 条。
@@ -3112,7 +3159,16 @@ brls::View* FileBrowserActivity::createSettingsView() {
     settings_menu_ = new DynamicBox(settings_menu_slot_);
     *settings_menu_slot_ = settings_menu_;
     settings_menu_->setAxis(brls::Axis::COLUMN);
-    left->addView(settings_menu_);
+    // 左分类栏在矮屏（如 1280×600）上可能超出可用高度，包一层滚动容器，
+    // 不再把底部分类直接裁掉。
+    {
+        brls::ScrollingFrame* left_scroll = new brls::ScrollingFrame();
+        left_scroll->setGrow(1.0f);
+        left_scroll->setWidthPercentage(100.0f);
+        styleScrollingFrame(left_scroll);
+        left_scroll->setContentView(settings_menu_);
+        left->addView(left_scroll);
+    }
     root->addView(left);
 
     auto* right = new SettingsPanelBox();
@@ -3128,12 +3184,15 @@ brls::View* FileBrowserActivity::createSettingsView() {
     settings_list_->setAxis(brls::Axis::COLUMN);
     settings_list_->setPaddingLeft(8.0f);
     settings_list_->setPaddingRight(8.0f);
-    settings_list_->setPaddingBottom(24.0f);
+    // P1-2：底部固定操作栏上方留 112dp 安全区，最后一项获得焦点时
+    // 仍能滚到操作栏之上，不会被裁切/遮挡。
+    settings_list_->setPaddingBottom(112.0f);
     scroller->setContentView(settings_list_);
     right->addView(scroller);
     root->addView(right);
 
     renderSettingsContent();
+    brls::Logger::info("设置页：右侧列表底部安全区=112px，左侧分类栏支持滚动");
     settings_root->focus_provider_ = [this]() -> brls::View* {
         if (!settings_menu_) return nullptr;
         int i = 0;
@@ -3192,7 +3251,8 @@ void FileBrowserActivity::renderSettingsMenu() {
     int idx = 0;
     for (const auto& c : cats) {
         auto* cell = new MediaCell(c.icon, c.label, "");
-        cell->setHeight(56.0f);
+        cell->setHeight(64.0f);
+        cell->setMarginBottom(16.0f);
         cell->setQuietFocus(true);
         cell->setSelected(idx == settings_category_);
         const int target = idx;
@@ -3944,6 +4004,39 @@ void FileBrowserActivity::applyLanguageChange(const std::string& code) {
 
     brls::Application::notify(i18n::tr("dialog.language_changed", "已切换语言：") + code);
     brls::Logger::info("自检：切换界面语言为 {}（顶部标签栏已同步）", code);
+}
+
+void FileBrowserActivity::applyLanguageForPortal(const std::string& code) {
+    i18n::setLanguage(code);
+    if (tab_frame_) {
+        tab_frame_->setTabLabel(0, i18n::tr("tabs.library", "媒体库"));
+        tab_frame_->setTabLabel(1, i18n::tr("tabs.files", "文件"));
+        tab_frame_->setTabLabel(2, i18n::tr("tabs.history", "历史"));
+        tab_frame_->setTabLabel(3, i18n::tr("tabs.settings", "设置"));
+    }
+    if (top_tab_bar_) {
+        top_tab_bar_->setTabs({
+            {i18n::tr("tabs.library", "媒体库")},
+            {i18n::tr("tabs.files", "文件")},
+            {i18n::tr("tabs.history", "历史")},
+            {i18n::tr("tabs.settings", "设置")},
+        });
+        top_tab_bar_->setActive(active_tab_index_);
+    }
+    refresh();
+    if (frame_) {
+        frame_->updateActionHint(brls::ControllerButton::BUTTON_LB,
+                                 i18n::tr("nav.prev_tab", "上一页"));
+        frame_->updateActionHint(brls::ControllerButton::BUTTON_RB,
+                                 i18n::tr("nav.next_tab", "下一页"));
+        frame_->updateActionHint(brls::ControllerButton::BUTTON_START,
+                                 i18n::tr("common.settings", "设置"));
+        frame_->updateActionHint(brls::ControllerButton::BUTTON_B,
+                                 i18n::tr("common.exit", "退出"));
+    }
+    brls::Application::getGlobalHintsUpdateEvent()->fire();
+    brls::Application::notify(i18n::tr("dialog.language_changed", "已切换语言：") + code);
+    brls::Logger::info("WebPortal: 切换界面语言为 {}", code);
 }
 
 void FileBrowserActivity::showLanguageDialog([[maybe_unused]] MediaCell* lang_row) {

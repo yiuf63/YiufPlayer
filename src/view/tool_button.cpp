@@ -132,10 +132,12 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
     NVGcolor bg = active_ ? ui::rgba(pal.accent, 0.16f) : ui::rgba(pal.surfaceRaised, 0.9f);
     NVGcolor fg = active_ ? pal.accent : idle_fg;
     if (chip_mode_) {
-        // 选项 chip 统一规则：已选 = 实心蓝灰底 + 强调色字；未选 = 透明底 + 1px 描边。
-        bg = active_ ? (dark ? ui::hex(0x294A62) : ui::mix(pal.surfaceRaised, pal.accent, 0.22f))
+        // 选项 chip 统一规则（P1-1）：已选 = 实心选中底 + 强调色字；
+        // 深色/OLED #1D4A65 + #62C7F2，浅色 #D7EEF9 + #087EB5；
+        // 未选 = 透明底 + 1px 描边。
+        bg = active_ ? (dark ? ui::hex(0x1D4A65) : ui::hex(0xD7EEF9))
                      : ui::rgba(pal.surfaceRaised, 0.0f);
-        fg = active_ ? (dark ? pal.accent : pal.accent) : idle_fg;
+        fg = active_ ? (dark ? ui::hex(0x62C7F2) : ui::hex(0x087EB5)) : idle_fg;
     }
     if (!enabled_) {
         ui::strokeRoundRect(vg, x, y, width, height, r, ui::rgba(pal.outline, 0.45f), 1.0f);
@@ -158,7 +160,7 @@ void ToolButton::draw(NVGcontext* vg, float x, float y, float width, float heigh
     } else if (hovered) {
         if (chip_mode_) {
             if (!active_) bg = ui::rgba(pal.surfaceRaised, 0.35f);
-            fg = active_ ? pal.accent : hot_fg;
+            fg = active_ ? (dark ? ui::hex(0x62C7F2) : ui::hex(0x087EB5)) : hot_fg;
         } else {
             bg = ui::mix(active_ ? ui::rgba(pal.accent, 0.16f)
                                  : ui::rgba(pal.surfaceRaised, 0.9f),

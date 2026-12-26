@@ -183,16 +183,11 @@ void ResumeHero::draw(NVGcontext* vg, float x, float y, float width, float heigh
             nvgFillPaint(vg, g);
             nvgFill(vg);
         };
-        // 左侧固定宽 620dp（不足则铺满）从 92% 黑平滑过渡到透明，
-        // 保证亮/暗剧照下标题区对比度一致。
-        const float gf = std::min(1.0f, 620.0f / std::max(1.0f, width));
-        if (gf < 0.999f) {
-            seg(0.00f, gf * 0.55f, 0.92f, 0.62f, r, 0.0f, 0.0f, r);
-            seg(gf * 0.55f, gf, 0.62f, 0.02f, 0.0f, 0.0f, 0.0f, 0.0f);
-        } else {
-            seg(0.00f, 0.55f, 0.92f, 0.62f, r, 0.0f, 0.0f, r);
-            seg(0.55f, 1.00f, 0.62f, 0.02f, 0.0f, r, r, 0.0f);
-        }
+        // P2-2：左侧压暗按 0% → 48% → 78% 三段（#05080B 91% → 54% → 透明），
+        // 比原来 55% 就几乎透明更稳，亮剧照上标题/元信息仍可读。
+        const float gf = std::min(1.0f, 0.78f);
+        seg(0.00f, 0.48f, 0.91f, 0.54f, r, 0.0f, 0.0f, r);
+        seg(0.48f, gf, 0.54f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 
         // 纵向轻压暗：底边压到接近黑，让进度条/按钮在亮画面底部也有对比。
         {
