@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>Yiuf Player mark (V2, mark-dark-ink) — vector, non-AI</title>
+<defs><mask id="mask-V2" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect x="0" y="0" width="512" height="512" fill="#000000"/><rect x="74.00" y="164.00" width="364.00" height="194.00" rx="56.00" fill="#FFFFFF"/><rect x="64.00" y="266.00" width="116.00" height="126.00" rx="52.00" fill="#FFFFFF"/><rect x="332.00" y="266.00" width="116.00" height="126.00" rx="52.00" fill="#FFFFFF"/><rect x="122.00" y="112.00" width="156.00" height="82.00" rx="22.00" fill="#FFFFFF"/><polygon points="252.00,106.00 290.00,106.00 290.00,144.00" fill="#000000"/><rect x="142.00" y="212.00" width="228.00" height="96.00" rx="22.00" fill="#000000"/></mask></defs>
+<rect x="0" y="0" width="512" height="512" fill="#0F1722" mask="url(#mask-V2)"/>
+<polygon points="230.00,225.00 230.00,295.00 306.00,260.00" fill="#1886B4"/>
+</svg>

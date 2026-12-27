@@ -78,11 +78,18 @@ Valve 的 Content Survey 询问两类 AI 生成内容：
 - 开发过程中使用代码辅助工具属于开发效率工具，不是随产品分发的成品内容；
   若后台题目只问发布物内容，按上述 No 回答；若问题明确询问开发流程中的
   AI 使用，则按实际情况如实补充说明。
-- **Logo 评审候选（2026-12-27）**：`docs/store-assets/logo-proposals/` 下有 GPT 图像模型
-  （`gpt-image-2.5-flare`）生成的 4 个候选 logo mark 及合成预览，仅用于 owner 评审，
-  **当前未采用、未进入应用或正式商店素材**；因此当前发布物的 Pre-Generated AI Content
-  仍为 **No**。若 owner 选中并采用任一 AI 候选，**必须把 Pre-Generated AI Content
-  改为 Yes**，并在本文件与 Steamworks 调查中如实披露（详见 `docs/LOGO-REVIEW.md`）。
+- **Logo 评审候选（2026-12-27）与后续优化**：
+  - 历史 `docs/store-assets/logo-proposals/` 中的 A–D 是 GPT 图像模型
+    （`gpt-image-2.5-flare`）生成的探索候选；owner 已决定**不采用** A–D，它们仅作
+    历史评审材料保留，**未进入应用或正式商店素材**。
+  - owner 决定保留原 logo 理念后，`docs/store-assets/logo-optimized/` 下的 V1/V2/V3
+    为**矢量/程序化重绘**（确定性 Pillow 几何 + Noto Sans 字形轮廓，
+    `scripts/gen_logo_optimized.py`），**非 AI 生成**；目前也仅为候选，**尚未覆盖
+    生产素材**。若 owner 采用任一 V1–V3，发布物仍不含生成式 AI 成品，
+    **Pre-Generated AI Content 保持 No**。
+  - 若未来采用旧 A–D 的 AI mark 或任何其他生成式 AI 成品，**必须把 Pre-Generated
+    AI Content 改为 Yes**，并在本文件与 Steamworks 调查中如实披露（详见
+    `docs/LOGO-REVIEW.md`、`docs/LOGO-OPTIMIZED.md`）。
 - 若未来版本加入 AI 生成素材或 AI 功能，**必须更新本披露与内容调查**。
 
 ## 3. IARC 问卷草稿（地区年龄分级）

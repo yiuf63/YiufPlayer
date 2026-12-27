@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<title>Yiuf Player App Icon (V1) — vector, non-AI</title>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#090C11"/><stop offset="1" stop-color="#0C1925"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="0.5" cy="0.44" r="0.55">
+    <stop offset="0" stop-color="#16425A" stop-opacity="0.62"/>
+    <stop offset="0.55" stop-color="#16425A" stop-opacity="0.22"/>
+    <stop offset="1" stop-color="#16425A" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1024" height="1024" fill="url(#bg)"/>
+<rect width="1024" height="1024" fill="url(#glow)"/>
+<g transform="translate(61.44,239.79) scale(2.346667) translate(-64.00,-140.00)">
+<defs><mask id="mask-icon" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect x="0" y="0" width="512" height="512" fill="#000000"/><rect x="74.00" y="140.00" width="364.00" height="198.00" rx="56.00" fill="#FFFFFF"/><polygon points="354.00,140.00 450.00,140.00 450.00,236.00" fill="#000000"/><rect x="64.00" y="244.00" width="116.00" height="128.00" rx="52.00" fill="#FFFFFF"/><rect x="332.00" y="244.00" width="116.00" height="128.00" rx="52.00" fill="#FFFFFF"/><rect x="144.00" y="188.00" width="220.00" height="100.00" rx="20.00" fill="#000000"/><polygon points="324.00,188.00 380.00,188.00 380.00,244.00" fill="#000000"/></mask></defs>
+<rect x="0" y="0" width="512" height="512" fill="#F2F5F7" mask="url(#mask-icon)"/>
+<polygon points="228.00,200.00 228.00,276.00 304.00,238.00" fill="#62C7F5"/>
+</g>
+</svg>

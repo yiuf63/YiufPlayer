@@ -4,6 +4,11 @@
 > 现有 `docs/store-assets/capsules/`、`docs/store-assets/icons/`、`resources/icon/`
 > 全部保持原样，等 owner 选定方案后再决定是否替换。
 >
+> **后续（2026-12-27）**：owner 决定保留原 logo 理念，A–D 新方向不采用；
+> 已在 [`LOGO-OPTIMIZED.md`](LOGO-OPTIMIZED.md) 与 `store-assets/logo-optimized/`
+> 产出 V1/V2/V3 矢量/程序化优化变体（非 AI 生成），生产素材同样尚未覆盖。旧 A–D
+> AI 候选仅作历史记录保留，未被采用。
+>
 > 本文摘要 + 原始材料均在仓库：
 > - GPT 评价原文：[`store-assets/logo-proposals/gpt-review-existing-logo.md`](store-assets/logo-proposals/gpt-review-existing-logo.md)
 > - 给 GPT 的项目 brief：[`store-assets/logo-proposals/project-brief-for-gpt.md`](store-assets/logo-proposals/project-brief-for-gpt.md)
@@ -156,3 +161,18 @@ Header Capsule 预览与预览图；字标使用仓库自带 Noto Sans 字体（
 - 若 owner 不采用 AI 方案，而让设计师基于这些方向重绘为非 AI 版本，则是否构成
   AI 生成需按最终实际制作流程如实判断；不要隐瞒 AI 参与。
 - 原始 GPT 评审与候选提示词已保存；未记录/未使用任何个人身份信息或第三方版权素材。
+
+## 5. 后续：owner 决定保留原理念（2026-12-27）
+
+owner 认为原 logo 的掌机/屏幕 + 播放三角理念更好，因此：
+
+- **不采用**本页第 3 节的 A–D 新方向；`store-assets/logo-proposals/` 仅保留为
+  历史 GPT 评审/AI 探索记录，未进入应用或生产素材；
+- 不再使用 GPT 生图/评审，改为基于原理念做**矢量/程序化重绘**的 3 个优化变体
+  **V1 Play-Corner / V2 Media Card / V3 Shelf Dock**，含完整 Steam 素材与对比预览；
+- 详细差异、字标系统、各尺寸构图、推荐（**V2**，V1 次选）与 AI 披露结论见
+  [`LOGO-OPTIMIZED.md`](LOGO-OPTIMIZED.md)；
+- 生产 `docs/store-assets/{capsules,icons}/` 与 `resources/icon/` 仍未被覆盖，
+  等 owner 选定后再替换；
+- 新的 V1–V3 全部为矢量/程序化绘制，**非 AI 生成**，因此 Steam 内容调查草稿的
+  Pre-Generated AI Content 保持 **No**；旧 A–D 若未来被采用才需要改为 Yes。
