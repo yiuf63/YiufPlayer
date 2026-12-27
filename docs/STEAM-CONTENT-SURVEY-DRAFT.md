@@ -78,6 +78,11 @@ Valve 的 Content Survey 询问两类 AI 生成内容：
 - 开发过程中使用代码辅助工具属于开发效率工具，不是随产品分发的成品内容；
   若后台题目只问发布物内容，按上述 No 回答；若问题明确询问开发流程中的
   AI 使用，则按实际情况如实补充说明。
+- **Logo 评审候选（2026-12-27）**：`docs/store-assets/logo-proposals/` 下有 GPT 图像模型
+  （`gpt-image-2.5-flare`）生成的 4 个候选 logo mark 及合成预览，仅用于 owner 评审，
+  **当前未采用、未进入应用或正式商店素材**；因此当前发布物的 Pre-Generated AI Content
+  仍为 **No**。若 owner 选中并采用任一 AI 候选，**必须把 Pre-Generated AI Content
+  改为 Yes**，并在本文件与 Steamworks 调查中如实披露（详见 `docs/LOGO-REVIEW.md`）。
 - 若未来版本加入 AI 生成素材或 AI 功能，**必须更新本披露与内容调查**。
 
 ## 3. IARC 问卷草稿（地区年龄分级）

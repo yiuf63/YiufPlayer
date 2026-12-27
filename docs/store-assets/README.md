@@ -134,6 +134,11 @@ python3 scripts/record_store_trailer.py    # 重录真实 gameplay 预告片
 
 ## 宣传图（已完成，9 种规格）与图标（2 个文件）
 
+> **Logo 评审中（2026-12-27）**：GPT 对现有标识评分 5.5/10（IMPROVE），已给出
+> 4 个 AI 生成的候选方向与 App Icon/Header Capsule 预览，见
+> [`../LOGO-REVIEW.md`](../LOGO-REVIEW.md) 与 `logo-proposals/`。**当前生产
+> logo/icon/capsule 未被覆盖**，等 owner 选定后再替换生产素材。
+
 生成脚本：`scripts/gen_store_assets.py`（PIL 程序化绘制，字体用仓库自带
 `resources/font/font-bold.ttf`，跨平台一致；无版权/个人素材）。
 
