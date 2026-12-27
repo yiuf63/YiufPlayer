@@ -1,5 +1,13 @@
 # Steam 上架要求与本项目差距
 
+> **2026-12-27 复核**：完整材料清单、官方链接与逐项缺口见
+> [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md)。本文保留原有规则与
+> Deck 实机记录；以下旧口径已按 2026-12-27 官方页面更正：
+> 真实 AppID 尚未确认（仓库默认 `3290940` 不是本产品）、4 张商店 capsule 仍是旧尺寸、
+> 宣传片是截图合成片而非真实 gameplay 录屏、Steam Deck / Steam Machine 兼容性审查
+> 目前只面向 games、当前 Content Survey 三部分不含独立隐私问卷、Steamworks SDK
+> 仅上传内容必需、Overlay 对 Software 类型默认关闭但可在后台启用。
+
 调研时间：2026-12。依据 Valve 官方 Steamworks 文献与 2026-11 的审核流程公告。
 
 本文只写「会影响过审」的硬性要求，以及本项目的实际状态。不写营销建议。
@@ -74,6 +82,13 @@ Steam 统计的是「通过 Steam 客户端启动产生的时长」，本地跑�
 只有界面截图会被判为「菜单屏幕」，而审核要求菜单只有在其构成产品特色时才纳入——
 对播放器来说，UI 恰恰是产品本体，所以界面截图是合规的，但**必须包含实际播放视频画面的截图**。
 
+2026-11 更新后，截图还需要在后台选择分类：**至少 5 张必须归类为 Gameplay**，
+其余可标 UI / Menu 等；首批 5 张 gameplay 截图会用于商店其他位置。截图不得包含
+营销文案、奖项或重复画面；不含成熟内容的截图应至少标记 4 张为适合所有年龄段
+（本项目可全部标记）。来源：
+[Review Process](https://partner.steamgames.com/doc/store/review_process)、
+[2026-11 更新](https://store.steampowered.com/news/group/4145017/view/696528162820984745)。
+
 ### 宣传图
 
 > 宣传图需包含清楚易读的**产品名称或标志**
@@ -114,10 +129,11 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 视频里还带着 `/Users/yiuf` 路径）。
 实测全部 ✓。
 
-> ⚠️ **形态说明**：这是「界面演示片」，不是「操作录屏」。
-> Valve 没有要求必须录屏，但评审可能更希望看到真实操作。
-> 若有条件录屏，**应替换成录屏**。这一点如实记在这里，
-> 不把它说成已经是最佳形态。
+> ⚠️ **形态说明（2026-12-27 更正）**：这是「界面演示片」，不是「实际操作录屏」。
+> Valve 的 Review Process 明确要求**至少一支 trailer 标记为 Gameplay**，并写明
+> “at least one trailer should show real gameplay”；当前“截图 + 推近/淡入淡出”的形态
+> 存在被要求修改的风险。**上架前应重录真实使用/播放画面并标记 Gameplay**；
+> 在重录前不要把现有片子说成已满足 gameplay trailer 要求。
 
 ### 描述
 
@@ -208,13 +224,13 @@ Valve 的定义：
 | :--- | :--- | :--- |
 | 通过 Steam 启动跑满 5 分钟 | ❌ 未做 | 需要先上传 depot，再实测 |
 | 至少 5 张宽屏截图 | ✅ 已准备（12 张，均 1920×1080） | 其中 5 张已指定归类为 gameplay，见 [`store-assets/README.md`](store-assets/README.md)。**仍需在 Steamworks 后台逐张设置类别标签** —— 那是后台操作，图片本身已就绪 |
-| **宣传片（Trailer）** | ✅ 已生成（**发版必需项**） | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5941 Kbps** / H.264 + AAC / 16:9，全部符合 Valve 规格。**仍需在 Steamworks 后台「Trailers」页上传** |
-| 商店宣传图（含 logo） | ✅ 8 张 capsule + **12 张截图**（截图均 1920×1080，其中 5 张标注为 gameplay） | 见 `docs/store-assets/` |
+| **宣传片（Trailer）** | ⚠️ 技术规格达标，但形态需重做 | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5941 Kbps** / H.264 + AAC / 16:9；技术规格合格。但它是 12 张截图合成而非实际使用录屏，官方 Review Process 要求至少一支标为 Gameplay 并展示真实 gameplay —— 建议重录后再上传。**仍需在 Steamworks 后台「Trailers」页上传** |
+| 商店宣传图（含 logo） | ⚠️ 8 张 capsule（4 张商店 capsule 为旧尺寸，缺 Library Header 与 App Icon）+ **12 张截图**（均 1920×1080，其中 5 张规划为 gameplay） | 见 `docs/store-assets/`。旧尺寸与缺失项见 [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md) §2.2/§2.3；需重做并同步检查脚本 |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
 | 明确的「不需要可再发行文件」声明 | ❌ 未做 | Steamworks 后台勾选 |
-| 内容调查问卷（**三部分都要填完才能提交**） | ❌ 未做 | General Content（会生成地区年龄评级）/ Mature Content（无内置成人内容）/ Generative AI（不涉及）。见上「内容调查问卷的三部分」 |
-| Steamworks SDK 接入 | ❌ 未做 | 非阻塞，但影响体验（见下） |
+| 内容调查问卷（**三部分都要填完才能提交**） | ❌ 未做 | General Content（会生成地区年龄评级；如实说明可播放用户媒体）/ Mature Content（无内置成人内容）/ Generative AI（发布物无 Pre-Generated 或 Live-Generated AI 内容；开发效率不在申报范围）。见上「内容调查问卷的三部分」 |
+| Steamworks SDK 接入 | ❌ 未做 | **非必需**：官方文档明确 SDK 仅上传内容时必须，其余功能可选；上传构建使用 SDK 里的 steamcmd/ContentBuilder 即可。Overlay 对 Software app 类型默认关闭，可在后台勾选启用（见下与清单） |
 
 ### 影响体验（建议做）
 
@@ -246,9 +262,12 @@ Valve 的定义：
 也就是说：用户**订阅**了创意工坊物品，Steam 客户端会把它下载到上面那个目录，
 程序扫描该目录并加载其中的 `manifest.json` 插件。
 
-**结论**：不勾选「支持创意工坊」、不配置后台也能正常工作。
+**结论（2026-12-27 细化）**：只读取已经下载到本地的目录，**不依赖后台/ISteamUGC 也能运行**；
+但要想让玩家能真正在 Steam 创意工坊订阅/下载本产品的条目，仍需要在 Steamworks 后台启用
+Workshop、发布内容（可用 ISteamUGC 或单独上传工具）并准备 UGC 审核方案。因此——
+**取消声明 Workshop 不影响首发**；如果商店页声明支持 Workshop，则必须完成后台配置与审核检查。
 
-**但如果将来要加「在游戏内上传/浏览创意工坊」**，就必须：
+**如果要加「在游戏内上传/浏览创意工坊」或在商店页声明 Workshop**，就必须：
 1. 在 Steamworks 后台启用工作坊并设置配额
 2. 集成 `ISteamUGC`（或改用 SteamCMD 发布流程）
 3. 重新过一遍构建审核
@@ -258,10 +277,14 @@ Valve 的定义：
 
 ---
 
-## 隐私与数据收集（内容调查问卷必填项）
+## 隐私与数据收集
 
-Steamworks 的「内容调查问卷」会问是否收集用户数据。答案基于**实测的
-代码行为**，不是猜测。
+> **2026-12-27 更正**：官方当前的 Content Survey 页面只有 **General Content /
+> Mature Content / Generative AI** 三部分，并没有单独的「隐私/数据收集」章节；
+> 此前的标题把它写成「内容调查问卷必填项」不准确。Steam Distribution Agreement
+> 与 Steam Privacy Policy 仍适用；如产品收集数据/后台 checklist 出现隐私政策字段，
+> 应如实披露。以下内容基于**实测的代码行为**，可作为商店隐私说明与回答审核提问的依据，
+> 不是猜测。
 
 ### 结论：本产品不收集、不上报任何用户数据
 
@@ -307,7 +330,7 @@ JS 沙箱的三项防护也已确认仍在位（`AGENTS.md` 陷阱 32 记录过�
 - `host.http` 只接受 `http://` / `https://` 前缀
   （曾经可以用 `file:///etc/passwd` 读本地文件）
 
-### 问卷填写建议
+### 商店页/审核问答建议（如被问到）
 
 | 问题 | 如实填写 |
 | :--- | :--- |
@@ -316,8 +339,8 @@ JS 沙箱的三项防护也已确认仍在位（`AGENTS.md` 陷阱 32 记录过�
 | 是否需要联网 | 否（基本功能离线可用；网络存储与在线源需联网） |
 | 是否包含用户生成内容 | 是（第三方 JS 插件，由用户自行安装） |
 
-「用户生成内容」要如实勾选：插件系统允许用户安装任意 JS 插件，
-这属于 UGC 范畴。不勾会产生「问卷与实际不符」的风险。
+如果平台/审核问卷问到「用户生成内容」或在线功能，应如实说明：插件系统允许
+用户自行安装任意 JS 插件，这属于 UGC 范畴；不要隐瞒，否则会产生「回答与实际不符」的风险。
 
 ### 上线前确认结果
 
@@ -335,20 +358,28 @@ JS 沙箱的三项防护也已确认仍在位（`AGENTS.md` 陷阱 32 记录过�
 
 ## 七、接入 Steamworks SDK 的取舍
 
+**官方口径（2026-12-27 核对）**：
+- SDK **仅上传内容时必须**（使用 SDK 自带的 steamcmd/ContentBuilder 上传 depot/build），
+  其余 SDK 功能全部可选；不链接 `libsteam_api` 也能在 Steam 上发行和运行。
+- **Steam Overlay 会自动注入**通过 Steam 启动的程序，不需要为 Overlay 集成 API；
+  但 **Software app 类型默认禁用 Overlay**，需要到 App Admin → Installation →
+  General Installation 勾选 `Enable Steam Overlay for Application` 并发布。
+- 集成 SDK 的额外能力：ISteamUserStats 成就、Steam Cloud、Steam Input API、
+  ISteamUGC（Workshop 上传/浏览/订阅管理）、程序化激活 Overlay、读取用户语言/Steam ID 等。
+
 **好处**：
-- Steam Overlay 能正常显示
+- 可扩展成就/云存档/Steam Input API/Workshop 上传
 - 可以读用户语言、Steam ID
-- 未来可加成就/云存档
-- 审核时不会被问「为什么不接」
+- 可程序化调用 Overlay 入口
 
 **代价**：
 - 需要引入 `libsteam_api.so`（Steam 允许再分发）
 - 需要处理「Steam 未运行时优雅降级」
-- 增加一个平台的构建依赖
+- 增加构建依赖与测试面
 
-**建议**：**先不接**。当前目标是把产品本身做对、过审。
-SDK 接入是「锦上添花」，且如果处理不好（Steam 未运行时崩溃）反而是风险。
-等上架后再作为一次更新加入。
+**建议**：**首发先不接运行时 SDK**（只使用 steamcmd 上传工具）。
+当前目标是把产品本身做对、过审；Overlay 若需要，优先在后台勾选启用并实测，
+无需为 Overlay 先集成 SDK。等上架后再作为一次更新加入成就/云存档/Steam Input API 等。
 
 ---
 
@@ -362,6 +393,10 @@ SDK 接入是「锦上添花」，且如果处理不好（Steam 未运行时崩�
 6. **填商店页 + 内容调查**，提交商店页审核
 7. **上传 depot**，跑满 5 分钟，提交构建审核
 8. 两个审核都过 → 设定发行日期
+
+> 完整步骤、官方链接与逐项材料状态见 [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md)。
+> 特别提醒：先确认真实 AppID/DepotID（仓库默认 `3290940` 不是本产品），并重做旧尺寸
+> capsule、考虑重录真实 gameplay trailer。
 
 ---
 
@@ -442,11 +477,12 @@ Steam 商店对非 Steam 游戏有一项硬性要求：**必须能通过 Steam �
 
 > ⚠️ **这是「非 Steam 快捷方式」的启动证据，不等于「上传 depot 后的 Steam 启动」。**
 >
-> 证据里的 AppID 是 **`3314141806`**，而本产品的真实 AppID 是 **`3290940`**
-> （`src/plugin/plugin_manager.cpp:219`）。
-> `3314141806` 最高位为 1、是 10 位大数 —— 这是 `add_to_steam.py`
+> 证据里的 AppID 是 **`3314141806`**；它是 `add_to_steam.py`
 > 用 `crc32(exe 路径 + 应用名) | 0x80000000` **算出来的非 Steam 快捷方式 ID**，
-> 不是 Steamworks 分配的 AppID。
+> 不是 Steamworks 分配的 AppID。**仓库代码/文档里此前默认的 `3290940` 也不是本产品的
+> 有效 AppID**：2026-12-27 经公开 Steam 商店 API 查询，该 ID 已属于另一款产品的 DLC。
+> 真实 AppID 需 owner 在 Steamworks 创建/核实后分配并替换仓库中的默认值；
+> 在该 ID 确认前不要上传 depot 或沿用 `3290940`。
 >
 > 也就是说：这次验证证明的是「**通过 Steam 的快捷方式能启动、手柄能输入、
 > 能正常退出**」，**没有**证明「从 Steam 库点开始游戏、用真实 depot 安装的包能跑」。
@@ -546,7 +582,14 @@ Valve 对非游戏软件**只接受固定分类**，没有「Utilities」「桌�
 
 ## Steam Deck 兼容性评级
 
-Valve 会用四项标准逐项检查，全部通过才有 **Verified** 徽章。
+> **2026-12-27 重要更正**：官方 [Steam Deck and Steam Machine Compatibility Review](https://partner.steamgames.com/doc/steamhardware/compat)
+> 的 FAQ 明确写道：**目前此兼容性审查只适用于 games；其他 app 类型（Demos、DLC、tools、
+> soundtracks 等）没有常规审查流程（例外情况除外）**。Yiuf Player 是 Audio/Video Production
+> 非游戏软件，因此**不能假设会拿到 Deck Verified 徽章，也不能对外宣称已通过**。
+> 下表仍是很好的自查目标（也是 Valve 审查游戏时的标准），但实际结果以 Valve 判定为准；
+> 目前也没有 Steam Deck 真机，无法完成实机验证。
+
+Valve 会用四项标准逐项检查（Deck 与 Steam Machine 共用大部分标准），全部通过才有 **Verified** 徽章。
 来源：[Steam Deck 兼容性审核](https://partner.steamgames.com/doc/steamhardware/compat)
 
 | 维度 | 要求 | 本项目情况 |
@@ -612,8 +655,8 @@ SteamOS 是不可变系统，`/usr` 每次更新会重置。因此：
 
      MUVIK_TEST_SANITIZE=1 ./tests/run_tests.sh
 
-29 个测试套件在 ASan + UBSan 下编译运行。实测 macOS 与 Linux 双平台
-均 29/29 通过、零 sanitizer 报告。
+全部单元测试套件在 ASan + UBSan 下编译运行（套件数以 `./tests/run_tests.sh`
+输出为准；当前 35 套）。实测 macOS 与 Linux 双平台通过、零 sanitizer 报告。
 
 这一层不依赖 GUI，因此在 `build.yml` 与 `release.yml` 里都能跑：
 
@@ -627,25 +670,21 @@ SteamOS 是不可变系统，`/usr` 每次更新会重置。因此：
 `verify_ui --only asan` 里也加了这两项检查，放在主程序 ASan 段的
 **早退之前** —— 它不该因为 `build-asan/` 过期而被一起跳过。
 
-**第二层：主程序完整流程（仍未覆盖）**
+**第二层：主程序完整流程（本机 macOS 已覆盖）**
 
-`verify_ui --only asan` 原有的另外 10 项需要 `build-asan/` 下的
-**主程序**二进制，而它需要 GUI 构建：
+`verify_ui --only asan` 的主程序段需要 `build-asan/` 下的 GUI 二进制；
+若二进制比源码旧，整组会明确早退并报告「跳过」，不会伪造成通过。
+历史上 macOS 因 Xcode 许可/构建缺失导致该段长期跳过；2026-12-27 已重建
+`build-asan/` 并实测 **13 项全通过**（单元测试 ASan + 启动/四标签页/插件页/
+视频/字幕/音频/手势与退出清理均无 sanitizer 报告），与全量 `verify_ui`
+（487 项，1 项可选长时跳过）的当前验证基线一致。
 
-- **macOS 上构建不了** —— 需要同意 Xcode 许可
-- **Linux 容器里能构建但跑不起来** —— Xvfb 软件渲染下 ASan 版启动即
-  段错误（退出码 139），且**没有任何 ASan 报告**；同一容器同一素材，
-  非 ASan 版本运行正常。这是 ASan 与软件 OpenGL 的兼容问题
-
-这 10 项现在会明确报告为**跳过**（而不是伪造成通过）：
-若 `build-asan/` 的二进制比源码旧，整组早退并打印
-「ASan 二进制旧了 N 天，跳过整组（不构成对当前代码的验证）」。
-
-本机的 `build-asan/yiufplayer` 是 2026-11-18 构建的，比源码旧 26 天 ——
-曾经这 10 项照样显示「全部通过」，验证的却是一个月前的代码。
-
-**补上第二层需要**：`sudo xcodebuild -license` 后重建 `build-asan/`，
-或在带真实 GPU 的 Linux 机器上跑。
+**历史缺口与当前限制（保留说明）**：过去 macOS 因未同意 Xcode 许可
+（需要同意 Xcode 许可）无法构建 `build-asan/`；Linux 容器里则存在
+**ASan 与软件 OpenGL 的兼容问题**（Xvfb 下 ASan 主程序启动异常，且没有 ASan 报告）。
+2026-12-27 本机 macOS 已重建 `build-asan/` 并实测 13 项全通过；但 Linux 侧 GUI ASan
+仍需在带真实 GPU 的 Linux 主机/Deck 上补测。详细记录见
+[`HANDOVER.md`](HANDOVER.md) 与 [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md)。
 
 ### Overlay 兼容性：静态检查已做的部分
 

@@ -1,5 +1,12 @@
 # Yiuf Player Steam 控制器支持与过审指南
 
+> **2026-12-27 核对提示**：官方 Steam Deck / Steam Machine Compatibility Review 的 FAQ
+> 明确目前该审查**只适用于 games**，其他 app 类型（tools/software 等）没有常规流程
+> （例外情况除外）。因此本文的 Deck Verified 是历史目标/自查标准，**不应对外宣称
+> 已获得 Deck Verified**；Full Controller Support 也由 Valve 根据实际 build 判定，
+> 在没有实体 Deck/手柄验证前不要宣称已获评级。控制器后台填写、Steam Input 默认配置
+> 与真机测试缺口见 [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md)。
+
 本文档面向 Yiuf Player 上架 Steam 商店并获取官方 **「完全支持控制器」（Full Controller Support）** 标签与 **Steam Deck 绿标验证（Deck Verified）** 的完整技术方案与后台配置指南。
 
 ---

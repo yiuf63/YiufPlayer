@@ -30,6 +30,7 @@ MX Player 式媒体文件夹扫描；创意工坊式插件（视频源 + 刮削�
 | `RELEASE-BLOCKERS.md` | 「现在能不能发布？」——阻断项清单与守门检查 | 规划发布时 |
 | `docs/UI-DESIGN.md` | 唯一视觉标准：色板/间距/字号 token、三套主题（深/OLED/浅） | 做任何 UI 改动前 |
 | `docs/使用指南.md` | 面向用户的按键/手势/功能说明 | 改交互时核对口径 |
+| `docs/STEAM-STORE-CHECKLIST.md` | Steam 上架材料清单/官方链接/缺口与 owner 操作顺序（2026-12-27 调研） | 准备 Steam 商店发布时先读 |
 | `external/borealis/PATCHES.md` | 我们对 borealis 的 5 处修改及理由 | 升级 borealis 前 |
 | `web/ui-review/` | 浏览器里的可交互 UI 原型（1:1 逻辑像素），产品方向的来源 | 讨论新界面时 |
 | `docs/HANDOVER.md` | 本文档 | 你正在读 |

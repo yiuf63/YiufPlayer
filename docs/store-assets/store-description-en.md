@@ -74,8 +74,8 @@ Extend video sources and scraping with JavaScript plugins. Plugins run in
 an isolated QuickJS sandbox with execution timeouts and a protocol
 allowlist.
 
-Plugins subscribed from the Steam Workshop are also supported (they load
-automatically once placed in the corresponding folder).
+Community plugins placed in the plugin folder are also loaded automatically.
+(Steam Workshop distribution requires separate backend configuration.)
 
 ### Privacy
 
@@ -89,7 +89,7 @@ scraping does not touch the network).
 
 ## System Requirements (Minimum)
 
-- OS: SteamOS 3.6+ / Ubuntu 24.04+ (or any 64-bit Linux with glibc >= 2.36); Windows 10/11 x64 (source build, see `docs/WINDOWS.md`)
+- OS: SteamOS 3.6+ / Ubuntu 24.04+ (or any 64-bit Linux with glibc >= 2.36)
 - Processor: x86-64, dual-core
 - Memory: 2 GB
 - Graphics: OpenGL 3.2 capable

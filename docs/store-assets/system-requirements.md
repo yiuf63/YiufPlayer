@@ -1,10 +1,12 @@
 # 系统需求（Steam 商店页必填）
 
-> **2026-12 起 Valve 把「最低配置」改为送审必填项**，此前除操作系统外
-> 都可以留空。来源：[Steam 调整商店页审核要求](https://www.9game.cn/news/12259508.html)
-> （原文引用 Steamworks 2026-11 审核流程更新）。
+> **Valve 的 Review Process 要求每个支持的平台都提供最低系统需求**
+> （推荐配置可选；商店页声明的平台必须与实际 depot/build 匹配）。
+> 来源：[Steamworks Review Process](https://partner.steamgames.com/doc/store/review_process)、
+> [Platforms](https://partner.steamgames.com/doc/store/application/platforms)。
 
-照抄下面的值即可。每一项都标了来源。
+当前 Steam 只上 **Linux / SteamOS** depot；下面的 Linux 最低/推荐值可直接填后台，
+**不要把 Windows 段填进当前 Steam 商店字段**。每一项都标了来源。
 
 **区分两种来源**：标「实测」的是从产物或运行日志直接取的；
 标「建议」的是按经验给的合理下限（没有在每种硬件上跑过）。
@@ -21,11 +23,17 @@ Valve 只要求填得准确、不自相矛盾，不要求是精确的基准测�
 | 存储空间 | 400 MB | 压缩包 103 MB + 解包后 238 MB（`du -sm` 实测，2026-12-16 打包） |
 | 附加说明 | 不需要安装 mpv 或 FFmpeg | 依赖已随包分发（`lib/` 下 213 MB） |
 
-### Windows x64（额外支持的平台，当前 Steam depot 仍为 Linux）
+### Windows x64（仅内部参考，**不要填进当前 Steam 商店字段**）
 
-Windows x64 版本使用 MSYS2 UCRT64 工具链构建，已验证媒体库扫描、FFmpeg 缩略图、
+> **2026-12-27**：Steam 审核会测试商店页声明的每个平台，并要求商店页平台与
+> Steamworks Supported Operating Systems/depot 一致。当前 Steam 只上 Linux/SteamOS
+> depot；Windows 旧包（构建于 `a1ec122`，之后未重编）不在 depot 内，因此
+> **商店后台的系统需求只填上面 Linux 最低配置**。以下 Windows 配置仅供未来若加
+> Windows depot 时参考，不要复制到 Steam 页面。
+
+Windows x64 版本使用 MSYS2 UCRT64 工具链构建；历史验证可扫描媒体库、FFmpeg 缩略图、
 libmpv 播放以及键盘/鼠标/手柄界面操作（详见 [`../WINDOWS.md`](../WINDOWS.md)）。
-当前 Steam 发行包仍只包含 Linux depot；若将来补充 Windows depot，最低配置填写：
+若将来补充 Windows depot，最低配置填写：
 
 | 字段 | 填写内容 | 依据 |
 | :--- | :--- | :--- |

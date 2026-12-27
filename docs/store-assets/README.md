@@ -2,6 +2,14 @@
 
 按 [商店图像资产规范](https://partner.steamgames.com/doc/store/assets/standard) 准备。
 
+> **2026-12-27 核对提示**：Steam 自 2024-08 起使用更大 capsule 尺寸，旧尺寸不再接受。
+> 目前 `capsules/` 里 4 张商店 capsule（header/small/main/vertical）仍是旧尺寸，
+> 且缺少 Library Header 920×430 与 App Icon 184×184 JPG；现有 `check_store_assets.py`
+> 也仍在按旧尺寸检查。完整差距、官方新尺寸与修正步骤见
+> [`../STEAM-STORE-CHECKLIST.md`](../STEAM-STORE-CHECKLIST.md) §1.2 / §2.2 / §2.3。
+> 不要把当前 8 张 capsule 直接当最终素材上传。Library Logo 目前只有 “Yiuf” 字标，
+> 也建议改为完整 “Yiuf Player” 以符合名称一致性要求。
+
 ## 宣传片（Valve 发版必需）
 
 Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）：
@@ -22,8 +30,11 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 
 规格校验已并入 `scripts/check_store_assets.py`（9 项：规格 7 + 转场无重影 + 不旧于截图）。
 
-> ⚠️ 这是「界面演示片」而非「操作录屏」。Valve 未强制要求录屏，
-> 但评审可能更希望看到真实操作 —— 有条件时应替换。
+> ⚠️ 这是「界面演示片」而非「实际操作录屏」（2026-12-27 更正）。
+> 官方 Review Process 要求至少一支 trailer 标记为 Gameplay，并写明至少一支应展示
+> 真实 gameplay；当前截图推近/淡入的形态有被要求修改的风险。建议上架前重录真实
+> 使用/播放画面并标记 Gameplay；重录后同步本文件与 `STEAM-RELEASE-REQUIREMENTS.md`
+> 的码率。
 
 ---
 
@@ -102,7 +113,12 @@ python3 scripts/gen_store_screenshots.py
 > 「蓝色回声」），避免截图里出现 sample1 / ShowBreaker 这类开发文件名。
 
 
-## 宣传图（已完成，8 种规格）
+## 宣传图（8 个文件；尺寸与缺失项待按 2026 官方规范修正）
+
+> **旧尺寸警示**：下表“现有尺寸”是 2024-08 前的旧规范；官方 2026 要求为
+> Header 920×430、Small 462×174、Main 1232×706、Vertical 748×896，
+> 另需 Library Header 920×430、App Icon 184×184 JPG、Shortcut Icon 256/512。
+> 生成脚本与 `check_store_assets.py` 尚未更新（本次只做调研文档，未改代码）。
 
 生成脚本：`scripts/gen_store_assets.py`
 
@@ -110,16 +126,20 @@ python3 scripts/gen_store_screenshots.py
 python3 scripts/gen_store_assets.py    # 输出到 docs/store-assets/capsules/
 ```
 
-| 文件 | 规格 | 用途 |
-| :--- | :--- | :--- |
-| `capsules/main-capsule.png` | 616×353 | 商店主图 |
-| `capsules/header-capsule.png` | 460×215 | 商店页头图 |
-| `capsules/small-capsule.png` | 231×87 | 搜索结果 / 列表 |
-| `capsules/vertical-capsule.png` | 374×448 | 竖版胶囊 |
-| `capsules/page-background.png` | 1438×810 | 商店页背景 |
-| `capsules/library-capsule.png` | 600×900 | 库视图竖图 |
-| `capsules/library-hero.png` | 3840×1240 | 库视图横幅 |
-| `capsules/library-logo.png` | 1280×720 | 库视图标志。**必须是透明背景的 RGBA**（Valve 规范原文：「PNG 图片应具有透明背景」）—— 它会被叠加在库主页图片上，不透明会产生明显色块 |
+| 文件 | 现有尺寸（2026-12-27 实测） | 2026 官方要求 | 状态/用途 |
+| :--- | :--- | :--- | :--- |
+| `capsules/header-capsule.png` | 460×215 RGB | **920×430** | ❌ 旧尺寸，需重做（商店页头图） |
+| `capsules/small-capsule.png` | 231×87 RGB | **462×174** | ❌ 旧尺寸，需重做（搜索/列表，自动生成 120×45/184×69） |
+| `capsules/main-capsule.png` | 616×353 RGB | **1232×706** | ❌ 旧尺寸，需重做（商店主图轮播） |
+| `capsules/vertical-capsule.png` | 374×448 RGB | **748×896** | ❌ 旧尺寸，需重做（竖版胶囊） |
+| （缺）`library-header.png` | — | **920×430** | ❌ 需新增（不传会回退商店 Header Capsule，但官方列为 Required） |
+| （缺）App Icon | — | **184×184 JPG** | ❌ 需新增（可用 `resources/icon/icon.png` 合成为不透明 JPG） |
+| Shortcut Icon | `resources/icon/icon.png` 256×256 RGBA | 256×256 或 512×512 ICO/PNG | ✅ 已具备，上传到后台对应字段 |
+| `capsules/page-background.png` | 1438×810 RGB | 1438×810（可选） | ✅ 可选 |
+| `capsules/library-capsule.png` | 600×900 RGB | 600×900 | ✅ 库视图竖图 |
+| `capsules/library-hero.png` | 3840×1240 RGB | 3840×1240 PNG，**不得有文字**，中心 860×380 安全区 | ✅ 尺寸/内容合规（当前中央为无文字图标） |
+| `capsules/library-logo.png` | 1280×720 RGBA，透明背景 | 宽 1280 和/或高 720 PNG，透明背景，仅 logotype（可选 logomark） | ⚠️ 透明/尺寸合规，但当前仅 “Yiuf” 字标；建议改为完整 “Yiuf Player” 与商店名一致，并用预览工具调位置 |
+| （可选）Bundle Header | — | 707×232 | ➖ 仅创建 bundle 时需要 |
 
 Valve 要求：「宣传图需包含清楚易读的产品名称或标志」。全部包含。
 
@@ -170,3 +190,9 @@ logo 的几何定义在 `resources/icon/logo.svg` 里只有 6 个图元，用 PI
 两份都包含：短描述、关于此软件、系统需求、需要避免的写法。
 **改一份时另一份要同步改**（`check_docs.py` 会核对英文字符数与
 「支持 English 就必须有英文文案」）。
+
+> **2026-12-27 调整**：两份系统需求已去掉 Windows 源码构建一行（当前 Steam depot 只有
+> Linux/SteamOS，商店页平台必须与 depot 匹配）；Workshop 文案改为“社区插件放入插件目录”，
+> 因为当前未接入 ISteamUGC/未启用 Workshop 后台。若后续决定增加 Windows depot 或开通
+> Workshop，需同步改回并完成对应验证/后台配置。完整清单见
+> [`../STEAM-STORE-CHECKLIST.md`](../STEAM-STORE-CHECKLIST.md)。
