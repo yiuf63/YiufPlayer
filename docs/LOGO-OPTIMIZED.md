@@ -1,12 +1,15 @@
 # Logo 优化方案：保留原理念的 V1 / V2 / V3（矢量/程序化重绘）
 
-> 日期：2026-12-27（后续）。owner 决定：**原来的 logo 理念更好，在它的基础上优化**。
-> 因此本轮**不再采用** `docs/store-assets/logo-proposals/` 的 A–D 新方向，也没有再用
-> GPT 生图/评审；以下全部是在原“掌机/屏幕轮廓 + 播放三角 + 单一冰蓝 + 深海军蓝底白字”
-> 理念上的**矢量/程序化重绘候选**（非 AI 生成）。
+> **最终状态（owner，2026-12-27）：均不采用，保持最开始的原 logo。**
+> owner 最终决定 V1 / V2 / V3 只作为历史参考保留，**不替换生产素材、不用于发布**。
+> 现有 `docs/store-assets/capsules/`、`docs/store-assets/icons/`、`resources/icon/`
+> 与上次发布素材（commit `f8cbac8`）一致、未被覆盖；Steam 内容调查草稿的
+> Pre-Generated / Live-Generated AI Content 均保持 **No**。详见
+> [`LOGO-REVIEW.md`](LOGO-REVIEW.md) 顶部最终决定。
 >
-> **生产素材未被覆盖**：`docs/store-assets/capsules/`、`docs/store-assets/icons/`、
-> `resources/icon/` 仍保持原样，等 owner 选定变体后再替换。
+> 过程记录：owner 曾决定保留原 logo 理念、在它基础上优化，于是产出了这些
+> **矢量/程序化重绘候选**（非 AI 生成；未用 GPT 生图/评审）；随后 owner 最终
+> 决定连优化稿也不采用、保持最开始的原 logo。以下方案与推荐仅作历史设计记录。
 >
 > 候选目录：[`store-assets/logo-optimized/`](store-assets/logo-optimized/)  
 > 生成脚本：[`../scripts/gen_logo_optimized.py`](../scripts/gen_logo_optimized.py)  
@@ -122,11 +125,11 @@ python3 scripts/gen_logo_optimized.py
 - 仅当未来实际采用旧 A–D 的 AI mark 或其他生成式 AI 成品时，才需要把
   Pre-Generated AI Content 改为 Yes 并更新调查（见 `LOGO-REVIEW.md` 第 4 节）。
 
-## 7. 待 owner 决定
+## 7. 状态（已由 owner 最终决定）
 
-1. 选定 **V1 / V2 / V3**（或要求在这三版上继续微调，例如调整媒体卡角度/切角大小/
-   字标粗细）；
-2. 选定后再把生产素材（`docs/store-assets/capsules/`、`docs/store-assets/icons/`、
-   `resources/icon/`）替换，并运行 `python3 scripts/check_store_assets.py` 复核；
-3. 若计划用于正式发行，建议做一次第三方商标近似检索（本轮只做原创几何重绘并尽量
-   避免与现有品牌相似，但人工/程序化绘制不保证可注册性）。
+- **2026-12-27 owner 最终决定：保持最开始的原 logo，V1 / V2 / V3 均不采用。**
+  生产素材（`docs/store-assets/capsules/`、`docs/store-assets/icons/`、
+  `resources/icon/`）原样保留，与上次发布素材（commit `f8cbac8`）一致；
+  `logo-optimized/` 只作为历史参考，不是生产素材、不用于发布。
+- 本轮未替换、也不会基于这些候选更改生产素材；如未来 owner 重新考虑，
+  仍需单独做生产替换、重新跑 `check_store_assets.py` 与第三方商标近似检索。

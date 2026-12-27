@@ -1,13 +1,21 @@
 # Logo 评审：GPT 对现有 Yiuf Player 标识的评价与候选方案
 
-> 日期：2026-12-27。范围：仅做 logo 调研/评审与方案，**不改应用界面或现有生产素材**。
-> 现有 `docs/store-assets/capsules/`、`docs/store-assets/icons/`、`resources/icon/`
-> 全部保持原样，等 owner 选定方案后再决定是否替换。
+> **最终决定（owner，2026-12-27）：保持最开始的原 logo。**
+> 现有生产 logo / App Icon / Steam capsule / Shortcut Icon 原样保留，
+> **不采用** GPT 生成的 A–D 候选，也**不采用** V1–V3 优化稿。
+> `store-assets/logo-proposals/`（GPT A–D）与 `store-assets/logo-optimized/`
+> （V1–V3）仅作为历史参考保留，**均不是生产素材、不用于发布**；旧 A–D 的
+> AI 生图候选不用于发布。生产素材（`docs/store-assets/capsules/`、`icons/`、
+> `resources/icon/`）与上次发布素材（commit `f8cbac8`）一致、未被覆盖；
+> Steam 内容调查草稿的 Pre-Generated AI Content 与 Live-Generated AI Content
+> 均保持 **No**（详见 [`STEAM-CONTENT-SURVEY-DRAFT.md`](STEAM-CONTENT-SURVEY-DRAFT.md)）。
 >
-> **后续（2026-12-27）**：owner 决定保留原 logo 理念，A–D 新方向不采用；
-> 已在 [`LOGO-OPTIMIZED.md`](LOGO-OPTIMIZED.md) 与 `store-assets/logo-optimized/`
-> 产出 V1/V2/V3 矢量/程序化优化变体（非 AI 生成），生产素材同样尚未覆盖。旧 A–D
-> AI 候选仅作历史记录保留，未被采用。
+> 日期：2026-12-27。范围：仅做 logo 调研/评审与方案，**不改应用界面或现有生产素材**。
+>
+> 过程记录（已被顶部最终决定取代）：owner 先决定保留原 logo 理念、不采用 A–D，
+> 于是有 [`LOGO-OPTIMIZED.md`](LOGO-OPTIMIZED.md) 与 `store-assets/logo-optimized/`
+> 的 V1/V2/V3 矢量/程序化优化变体（非 AI 生成）；随后 owner 最终决定 V1–V3 也
+> 不采用、保持最开始的原 logo。两份候选目录都仅作历史参考保留。
 >
 > 本文摘要 + 原始材料均在仓库：
 > - GPT 评价原文：[`store-assets/logo-proposals/gpt-review-existing-logo.md`](store-assets/logo-proposals/gpt-review-existing-logo.md)

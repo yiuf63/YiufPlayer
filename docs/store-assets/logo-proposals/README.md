@@ -1,9 +1,16 @@
-# Logo proposals (GPT-generated concepts, owner decision pending)
+# Logo proposals (GPT-generated concepts, NOT adopted — historical only)
+
+**FINAL STATUS (owner, 2026-12-27): NOT ADOPTED.** The owner decided to keep
+the original Yiuf Player logo and existing production assets unchanged. The
+A–D AI-generated directions in this directory, as well as the later V1–V3
+optimized candidates in `../logo-optimized/`, are historical reference only:
+**none are production assets, none are released, and the A–D AI marks are not
+to be used in the shipped product or store assets.** The Steam content survey
+draft keeps Pre-Generated AI Content = **No**.
 
 This directory contains exploratory logo proposals produced after GPT reviewed
-the current production identity. **None of these files are production assets
-and none are shipped in the app or used by `docs/store-assets/{capsules,icons}`.**
-The existing production logo/icon/capsules are intentionally left untouched.
+the current production identity. The existing production logo/icon/capsules
+are intentionally left untouched.
 
 - Full review + recommendation: [`../../LOGO-REVIEW.md`](../../LOGO-REVIEW.md)
 - Raw GPT evaluation of the existing identity:

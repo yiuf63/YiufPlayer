@@ -134,11 +134,12 @@ python3 scripts/record_store_trailer.py    # 重录真实 gameplay 预告片
 
 ## 宣传图（已完成，9 种规格）与图标（2 个文件）
 
-> **Logo 优化中（2026-12-27 后续）**：owner 决定保留原 logo 理念，已在
-> `logo-optimized/` 产出 V1/V2/V3 矢量/程序化重绘（**非 AI 生成**）的完整素材与
-> 对比预览，见 [`../LOGO-OPTIMIZED.md`](../LOGO-OPTIMIZED.md)。历史 GPT 评价与
-> A–D AI 候选仅保留在 [`../LOGO-REVIEW.md`](../LOGO-REVIEW.md) 与 `logo-proposals/`，
-> 未被采用；**当前生产 logo/icon/capsule 未被覆盖**，等 owner 选定后再替换。
+> **Logo 最终决定（owner，2026-12-27）**：**保持最开始的原 logo**。当前生产
+> logo / App Icon / Steam capsule / Shortcut Icon 原样保留，与上次发布素材
+> （commit `f8cbac8`）一致、未被覆盖；**不采用** GPT A–D 候选，也**不采用**
+> V1–V3 优化稿。`logo-proposals/` 与 `logo-optimized/` 仅作为历史参考保留，
+> **不是生产素材、不用于发布**（A–D 的 AI 生图候选不用于发布）；内容调查草稿的
+> AI 披露保持 **No**。详见 [`../LOGO-REVIEW.md`](../LOGO-REVIEW.md)。
 
 生成脚本：`scripts/gen_store_assets.py`（PIL 程序化绘制，字体用仓库自带
 `resources/font/font-bold.ttf`，跨平台一致；无版权/个人素材）。

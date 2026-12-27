@@ -1,12 +1,18 @@
 # Logo optimized proposals (V1 / V2 / V3, vector redraw, non-AI)
 
-Owner decided to keep the original Yiuf Player logo concept (handheld/screen
-outline + play triangle + single ice-blue accent + deep navy/white wordmark)
-and optimize it, rather than adopt the exploratory A–D AI directions.
+**FINAL STATUS (owner, 2026-12-27): NOT ADOPTED.**
+The owner ultimately decided to keep the original Yiuf Player logo exactly as
+it is in the existing production assets. Neither the GPT A–D directions
+(`../logo-proposals/`) nor these V1–V3 optimized proposals are used for
+release; both directories are kept only as historical reference. Production
+assets in `docs/store-assets/{capsules,icons}/` and `resources/icon/` are
+unchanged from the last released asset commit (`f8cbac8`). The Steam content
+survey draft keeps Pre-Generated AI Content = **No** and Live-Generated AI
+Content = **No**.
 
-**These are candidate proposals only. Production assets in
-`docs/store-assets/{capsules,icons}/` and `resources/icon/` are intentionally
-untouched until the owner selects a variant.**
+Earlier design record (superseded by the final decision above): the owner had
+asked to keep the original logo concept and optimize it, without adopting the
+exploratory A–D AI directions; these V1–V3 candidates were produced that way.
 
 - Full rationale, variant comparison + recommendation:
   [`../../LOGO-OPTIMIZED.md`](../../LOGO-OPTIMIZED.md)
