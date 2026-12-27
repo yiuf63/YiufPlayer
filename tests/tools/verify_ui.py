@@ -6473,7 +6473,7 @@ def check_steam_paths(tmpdir, media):
     # 这个来源标记是这轮新加的：原来 JS 插件加载日志在
     # `JSPlugin::loadFromDirectory` 里打，那里**不知道来源**，
     # 所以「创意工坊订阅的插件有没有被加载」从外部完全不可见。
-    ws_root = Path(tmpdir) / "wsroot" / "3290940"
+    ws_root = Path(tmpdir) / "wsroot" / "123456"
     item_dir = ws_root / "123456789"
     item_dir.mkdir(parents=True, exist_ok=True)
     demo = ROOT / "examples" / "demo_js_plugin"

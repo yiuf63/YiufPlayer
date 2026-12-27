@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <string>
@@ -24,6 +25,11 @@ namespace {
 constexpr int kGrabAfterFrames = 45;
 
 std::string g_path;
+// 连续录制模式：把 PPM 帧直接写到命名管道（Script 端用 ffmpeg image2pipe 读），
+// 避免 1920×1080@30fps 的中间 PPM 占掉数 GB 磁盘。
+std::string g_pipe_path;
+std::FILE* g_pipe = nullptr;
+bool g_pipe_failed = false;
 int  g_count      = 1;      // 要抓几帧
 int  g_interval   = 30;     // 帧间隔
 bool g_exit_after = true;   // 抓完是否退出
@@ -49,9 +55,11 @@ int envInt(const char* name, int fallback) {
 
 bool isEnabled() {
     static const bool enabled = []() {
+        const char* pipe_env = std::getenv("MUVIK_FRAMEGRAB_PIPE");
+        if (pipe_env && *pipe_env) g_pipe_path = pipe_env;
         const char* env = std::getenv("MUVIK_FRAMEGRAB");
-        if (!env || !*env) return false;
-        g_path = env;
+        if ((!env || !*env) && g_pipe_path.empty()) return false;
+        if (env && *env) g_path = env;
         g_count = envInt("MUVIK_FRAMEGRAB_COUNT", 1);
         if (g_count < 1) g_count = 1;
         g_interval = envInt("MUVIK_FRAMEGRAB_INTERVAL", 30);
@@ -88,8 +96,35 @@ std::string FrameGrabber::outputPath() {
     return g_path;
 }
 
+bool writePipeFrame(const std::string& path, int width, int height,
+                    const unsigned char* rgb_flipped) {
+    if (!g_pipe && !g_pipe_failed) {
+        g_pipe = std::fopen(path.c_str(), "wb");
+        if (!g_pipe) {
+            g_pipe_failed = true;
+            brls::Logger::error("FrameGrabber: 无法打开录制管道 {}", path);
+            return false;
+        }
+    }
+    if (!g_pipe) return false;
+    const std::string header = "P6\n" + std::to_string(width) + " " +
+                               std::to_string(height) + "\n255\n";
+    const size_t bytes = static_cast<size_t>(width) * height * 3;
+    if (std::fwrite(header.data(), 1, header.size(), g_pipe) != header.size() ||
+        std::fwrite(rgb_flipped, 1, bytes, g_pipe) != bytes) {
+        g_pipe_failed = true;
+        brls::Logger::error("FrameGrabber: 录制管道写入失败（ffmpeg 是否已退出？）");
+        return false;
+    }
+    std::fflush(g_pipe);
+    return true;
+}
+
 bool FrameGrabber::writePPM(const std::string& path, int width, int height,
                             const unsigned char* rgb_flipped) {
+    if (!g_pipe_path.empty()) {
+        return writePipeFrame(g_pipe_path, width, height, rgb_flipped);
+    }
     std::ofstream out(path, std::ios::binary);
     if (!out.is_open()) {
         brls::Logger::error("FrameGrabber: 无法写入 {}", path);
@@ -153,9 +188,19 @@ bool FrameGrabber::tick(int frame_index) {
         }
     }
 
-    std::string out_path = numberedPath(g_path, g_grabbed);
+    std::string out_path = g_pipe_path.empty() ? numberedPath(g_path, g_grabbed)
+                                               : g_pipe_path;
     bool ok = writePPM(out_path, w, h, rgb.data());
-    if (ok) ++g_grabbed;
+    if (ok) {
+        ++g_grabbed;
+        if (!g_pipe_path.empty() && (g_grabbed == 1 || g_grabbed % 60 == 0 ||
+                                     g_grabbed >= g_count)) {
+            brls::Logger::info("FrameGrabber: 已录制 {} 帧到管道", g_grabbed);
+        }
+    } else if (!g_pipe_path.empty()) {
+        // 管道断了（ffmpeg 退出等）：尽快退出，避免脚本一直等进程。
+        return g_exit_after;
+    }
 
     if (g_grabbed >= g_count) {
         // 抓够了。单帧模式或多帧模式都可选择退出

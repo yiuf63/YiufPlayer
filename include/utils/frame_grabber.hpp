@@ -21,6 +21,9 @@ namespace muvik {
 //   MUVIK_FRAMEGRAB_START=180         延迟到第 180 帧才开始抓（约 3 秒）
 //                                          验证视频播放时必须设大一些，
 //                                          否则 mpv 还没解码出首帧
+//   MUVIK_FRAMEGRAB_PIPE=/tmp/x.fifo  连续录制：把 PPM 帧写到先进先出管道，
+//                                          供 ffmpeg image2pipe 编码；不落盘
+//                                          （配合 MUVIK_DEMO_TOUR 录真实操作）
 //
 // 输出 PPM（P6）格式：结构简单、无需第三方库即可生成与分析。
 class FrameGrabber {

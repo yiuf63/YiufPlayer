@@ -16,8 +16,13 @@
     # 只组装内容、检查完整性（不连 Steam，可离线跑）
     python3 scripts/prepare-steampipe.py --package dist/yiufplayer-steamos-x86_64-20261216
 
-    # 填真实 ID 并生成可上传的配置
-    python3 scripts/prepare-steampipe.py --package <目录> --appid 123456 --depotid 123457
+    # 填真实 ID 并生成可上传的配置（123456 / 123457 只是占位示例，
+    # 本脚本会拒绝把明显的占位 ID 当作真实 ID 生成上传配置）
+    python3 scripts/prepare-steampipe.py --package <目录> --appid <真实AppID> --depotid <真实DepotID>
+
+GPL-3.0 源码声明：
+    depot 内容必须包含 THIRD-PARTY-NOTICES.md 中的项目源码地址
+    https://github.com/yiuf63/YiufPlayer ；本脚本在组装后会检查这一项。
 
 生成的目录结构：
     content/                      ← depot 内容（直接铺到游戏根目录）
@@ -135,6 +140,19 @@ def check_required(content: str) -> list[str]:
         if not ttfs:
             problems.append("resources/font/ 里没有 .ttf 字体，界面会没有文字")
 
+    # GPL-3.0 §6：Steam depot 没有 README.txt，源码获取方式必须随包可见。
+    notices = os.path.join(content, "THIRD-PARTY-NOTICES.md")
+    if not os.path.isfile(notices):
+        problems.append("缺少 THIRD-PARTY-NOTICES.md（GPL-3.0 源码声明）")
+    else:
+        with open(notices, "r", encoding="utf-8", errors="ignore") as f:
+            nbody = f.read()
+        if "https://github.com/yiuf63/YiufPlayer" not in nbody:
+            problems.append("THIRD-PARTY-NOTICES.md 缺少 Yiuf Player 源码地址 "
+                            "https://github.com/yiuf63/YiufPlayer")
+    if not os.path.isfile(os.path.join(content, "LICENSE")):
+        problems.append("缺少 LICENSE（GPL-3.0 全文）")
+
     return problems
 
 
@@ -157,6 +175,20 @@ def main() -> int:
     if not os.path.isdir(pkg):
         print(f"错误：找不到发行包目录 {pkg}", file=sys.stderr)
         return 1
+
+    # **占位 ID 醒目提示**：仓库里的模板用 123456/123457 作为占位；
+    # 真实 AppID/DepotID 只有 owner 在 Steamworks 创建后才会存在。
+    placeholder_ids = {"", "0", "123456", "123457"}
+    if args.appid or args.depotid:
+        if (args.appid in placeholder_ids or args.depotid in placeholder_ids):
+            print("错误：AppID/DepotID 仍是占位符（123456/123457/空），"
+                  "不能生成上传配置。", file=sys.stderr)
+            print("      请 owner 在 Steamworks 创建应用/depot 后提供真实 ID。",
+                  file=sys.stderr)
+            return 1
+        if not (args.appid.isdigit() and args.depotid.isdigit()):
+            print("错误：AppID/DepotID 必须是数字。", file=sys.stderr)
+            return 1
 
     content = os.path.join(args.out, "content")
     scripts = os.path.join(args.out, "scripts")
@@ -219,6 +251,9 @@ def main() -> int:
     else:
         print("=== 未提供 --appid/--depotid ===")
         print("  内容已组装完毕，但没有生成上传配置。")
+        print("  ⚠️ AppID / DepotID 仍待 owner 在 Steamworks 创建应用与 depot 后替换。")
+        print("     默认代码 AppID = 123456（占位）；SteamPipe 模板中的 "
+              "123456/123457 均不可用于上传。")
         print("  拿到真实 ID 后重跑本脚本并带上这两个参数。")
 
     # 汇报体积

@@ -68,11 +68,11 @@ int main() {
     {
         unsetenv("STEAM_APP_ID");
         unsetenv("MUVIK_STEAM_APP_ID");
-        CHECK_EQ(AppPaths::steamAppId(), std::string("3290940"),
-                 "默认 AppID 是真实值 3290940");
-
-        setenv("STEAM_APP_ID", "123456", 1);
         CHECK_EQ(AppPaths::steamAppId(), std::string("123456"),
+                 "默认 AppID 是占位符 123456（待 owner 替换）");
+
+        setenv("STEAM_APP_ID", "654321", 1);
+        CHECK_EQ(AppPaths::steamAppId(), std::string("654321"),
                  "STEAM_APP_ID 覆盖生效");
         unsetenv("STEAM_APP_ID");
 
@@ -82,7 +82,7 @@ int main() {
         unsetenv("MUVIK_STEAM_APP_ID");
 
         // **关键**：不传 app_id 的 workshopSearchPaths() 必须跟着环境变量走
-        //（旧实现用默认参数 "3290940" 硬编码 → 扫错目录）。
+        //（旧实现用默认参数硬编码旧 AppID → 扫错目录）。
         const std::string fake_home = "/tmp/test_muvik_appid_home";
         fs::create_directories(fake_home + "/.local/share/Steam/steamapps/"
                                "workshop/content/777777");

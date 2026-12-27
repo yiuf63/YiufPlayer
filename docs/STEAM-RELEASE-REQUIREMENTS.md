@@ -1,12 +1,18 @@
 # Steam 上架要求与本项目差距
 
-> **2026-12-27 复核**：完整材料清单、官方链接与逐项缺口见
-> [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md)。本文保留原有规则与
-> Deck 实机记录；以下旧口径已按 2026-12-27 官方页面更正：
-> 真实 AppID 尚未确认（仓库默认 `3290940` 不是本产品）、4 张商店 capsule 仍是旧尺寸、
-> 宣传片是截图合成片而非真实 gameplay 录屏、Steam Deck / Steam Machine 兼容性审查
-> 目前只面向 games、当前 Content Survey 三部分不含独立隐私问卷、Steamworks SDK
-> 仅上传内容必需、Overlay 对 Software 类型默认关闭但可在后台启用。
+> **2026-12-27 复核与后续更新**：完整材料清单、官方链接与逐项缺口见
+> [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md)，owner 待填模板见
+> [`STEAM-STORE-OWNER-TEMPLATE.md`](STEAM-STORE-OWNER-TEMPLATE.md)，内容调查/IARC
+> 草稿见 [`STEAM-CONTENT-SURVEY-DRAFT.md`](STEAM-CONTENT-SURVEY-DRAFT.md)。
+> 本轮已补齐/重做全部商店素材（9 张 capsule/背景资产 + 2 个图标 + 12 张截图 +
+> 真实 gameplay 宣传片）并更新生成/校验脚本；真实 AppID / DepotID 仍为占位
+> （代码默认 `123456`、SteamPipe 模板 `123456`/`123457`，待 owner 在 Steamworks
+> 创建后替换；旧默认 `3290940` 属于另一款产品的 DLC，禁止再用）；GPL 源码声明
+> 已补入 `THIRD-PARTY-NOTICES.md` 与 Steam depot；其余必须由 owner 完成的事项见
+> 第 6 节及 owner 模板。旧口径已按 2026-12-27 官方页面更正：Steam Deck / Steam
+> Machine 兼容性审查目前只面向 games、当前 Content Survey 三部分不含独立隐私
+> 问卷、Steamworks SDK 仅上传内容必需、Overlay 对 Software 类型默认关闭但可在
+> 后台启用。
 
 调研时间：2026-12。依据 Valve 官方 Steamworks 文献与 2026-11 的审核流程公告。
 
@@ -112,28 +118,31 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 | 容器 | `.mov` / `.wmv` / `.mp4` |
 | 编码 | **H.264 视频 + AAC 音频**（首选；其它格式可转码） |
 
-**本项目状态：✅ 已生成** —— `docs/store-assets/trailer/yiufplayer-trailer.mp4`
+**本项目状态：✅ 已录制真实 gameplay** —— `docs/store-assets/trailer/yiufplayer-trailer.mp4`
 
     分辨率  1920×1080      帧率  30 fps
-    码率    5941 Kbps      编码  H.264 + AAC
-    时长    31.6 秒        容器  .mp4（16:9）
+    码率    6676 Kbps      编码  H.264 + AAC（48 kHz 立体声）
+    时长    50.5 秒        容器  .mp4（16:9）
 
-由 `scripts/gen_store_trailer.py` **程序化生成**：把 12 张 1920×1080
-界面截图各停留 3 秒、加缓慢推近（zoompan）与淡入淡出（xfade），
-最后补一条静音 AAC 音轨。产物可复现、不含任何外部素材。
+由 `scripts/record_store_trailer.py` **运行真实程序录制**：在临时假 HOME 生成
+程序化合成演示媒体（含虚构字幕与双音轨剧集），启动真实 `build/yiufplayer`，
+用 `MUVIK_DEMO_TOUR=1` 注入真实手柄/键盘输入，展示媒体库浏览 → 剧集详情 →
+真实视频播放（字幕/进度）→ 暂停/恢复 OSD → 快进 → 播放列表抽屉 → 音轨选择 →
+字幕设置 → 返回 → 搜索软键盘输入/结果 → 设置页；`MUVIK_FRAMEGRAB_PIPE` 把
+真实 GL 帧缓冲的 1920×1080 帧逐帧流入 ffmpeg（H.264 ~6.5 Mbps CBR / 30fps），
+再叠加程序化合成的柔和环境音（AAC 48 kHz 立体声）。**不是截图推近/幻灯片**；
+不含真实个人媒体/路径或第三方版权素材。（`scripts/gen_store_trailer.py` 现为
+兼容入口，转调 `record_store_trailer.py`。）
 
 `scripts/check_store_assets.py` 会逐项校验 9 项：上述 7 项规格 +
-「转场无重影」（`fadeblack` 转场的中点帧必须为纯黑 —— 用交叉溶解时
-两张文字密集的界面会叠成重影，实测 176158 个亮像素）+
-「宣传片不旧于截图」（第 195 轮新增：12 张截图重拍后宣传片仍是旧的，
-视频里还带着 `/Users/yiuf` 路径）。
-实测全部 ✓。
+「真实操作画面（抽帧变化）」（按 2fps 抽帧比较连续变化与黑场，防止退回
+截图幻灯片）+「宣传片不旧于截图」（第 195 轮新增，避免界面/截图更新后
+宣传片仍是旧界面）。实测全部 ✓。
 
-> ⚠️ **形态说明（2026-12-27 更正）**：这是「界面演示片」，不是「实际操作录屏」。
-> Valve 的 Review Process 明确要求**至少一支 trailer 标记为 Gameplay**，并写明
-> “at least one trailer should show real gameplay”；当前“截图 + 推近/淡入淡出”的形态
-> 存在被要求修改的风险。**上架前应重录真实使用/播放画面并标记 Gameplay**；
-> 在重录前不要把现有片子说成已满足 gameplay trailer 要求。
+> **上传提醒**：Valve 的 Review Process 要求至少一支 trailer 标记为 **Gameplay**
+> 且至少一支展示真实 gameplay；本片已满足画面形态，**仍需 owner 在 Steamworks
+> Trailers 页上传并选择 Gameplay 分类**。第一支可见 trailer 会自动生成 6 秒
+> microtrailer；前两支有效 trailer 排在截图前；上传时不要提前设置 release。
 
 ### 描述
 
@@ -224,12 +233,14 @@ Valve 的定义：
 | :--- | :--- | :--- |
 | 通过 Steam 启动跑满 5 分钟 | ❌ 未做 | 需要先上传 depot，再实测 |
 | 至少 5 张宽屏截图 | ✅ 已准备（12 张，均 1920×1080） | 其中 5 张已指定归类为 gameplay，见 [`store-assets/README.md`](store-assets/README.md)。**仍需在 Steamworks 后台逐张设置类别标签** —— 那是后台操作，图片本身已就绪 |
-| **宣传片（Trailer）** | ⚠️ 技术规格达标，但形态需重做 | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，31.6 秒，实测 1920×1080 / 30fps / **5941 Kbps** / H.264 + AAC / 16:9；技术规格合格。但它是 12 张截图合成而非实际使用录屏，官方 Review Process 要求至少一支标为 Gameplay 并展示真实 gameplay —— 建议重录后再上传。**仍需在 Steamworks 后台「Trailers」页上传** |
-| 商店宣传图（含 logo） | ⚠️ 8 张 capsule（4 张商店 capsule 为旧尺寸，缺 Library Header 与 App Icon）+ **12 张截图**（均 1920×1080，其中 5 张规划为 gameplay） | 见 `docs/store-assets/`。旧尺寸与缺失项见 [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md) §2.2/§2.3；需重做并同步检查脚本 |
+| **宣传片（Trailer）** | ✅ 已录制真实 gameplay，待 owner 后台上传 | `docs/store-assets/trailer/yiufplayer-trailer.mp4`，50.5 秒，实测 1920×1080 / 30fps / **6676 Kbps** / H.264 + AAC 48kHz 立体声 / 16:9；真实运行程序录制（操作/播放/OSD/抽屉/音轨/字幕/搜索/设置），非截图合成。**仍需 owner 在 Steamworks 后台「Trailers」页上传并标记 Gameplay** |
+| 商店宣传图与图标（含 logo） | ✅ 仓库素材已按 2026 规格补齐/重做 | **9 张 capsule/背景资产**（Header 920×430、Small 462×174、Main 1232×706、Vertical 748×896、Library Capsule 600×900、Library Header 920×430、Library Hero 3840×1240 无文字安全区、Library Logo 1280×720 RGBA 完整 `Yiuf Player`、Page Background 1438×810）+ **App Icon 184×184 JPG / Shortcut Icon 256×256 PNG** + **12 张截图**（1920×1080，其中 5 张 gameplay）。`check_store_assets.py` 全部通过；上传与标注待 owner |
+| GPL 源码获取声明 | ✅ 已补齐 | `THIRD-PARTY-NOTICES.md` 第 0 节含 `https://github.com/yiuf63/YiufPlayer`，随发布包与 Steam depot 分发；`prepare-steampipe.py` 会检查；`README.txt` 不再作为唯一来源 |
+| 真实 AppID / DepotID | ❌ 占位，待 owner 创建 | 代码默认 AppID = `123456`（占位符）；SteamPipe 模板 AppID `123456` / DepotID `123457`（占位符）；**不可上传/发布**。旧默认 `3290940` 属于另一款产品 DLC，已替换并禁止再用；真实 ID 由 owner 在 Steamworks 创建/确认后替换 |
 | **系统需求（最低配置）** | ✅ 已准备 | 见 [`store-assets/system-requirements.md`](store-assets/system-requirements.md)。2026-12 起 Valve 把最低配置改为送审必填 |
 | **商店分类** | ✅ `Audio/Video Production` | Steam 对非游戏软件只接受固定分类，见下 |
 | 明确的「不需要可再发行文件」声明 | ❌ 未做 | Steamworks 后台勾选 |
-| 内容调查问卷（**三部分都要填完才能提交**） | ❌ 未做 | General Content（会生成地区年龄评级；如实说明可播放用户媒体）/ Mature Content（无内置成人内容）/ Generative AI（发布物无 Pre-Generated 或 Live-Generated AI 内容；开发效率不在申报范围）。见上「内容调查问卷的三部分」 |
+| 内容调查问卷（**三部分都要填完才能提交**） | ❌ 待 owner 提交（草稿已备） | 草稿见 [`STEAM-CONTENT-SURVEY-DRAFT.md`](STEAM-CONTENT-SURVEY-DRAFT.md)：General Content（如实说明可播放用户自备媒体/UGC 插件）/ Mature Content（无内置成人内容）/ Generative AI（发布物无 Pre-Generated 或 Live-Generated AI 内容；开发效率不在申报范围）。三部分都填完才能提交审核；owner 亲自填写提交 |
 | Steamworks SDK 接入 | ❌ 未做 | **非必需**：官方文档明确 SDK 仅上传内容时必须，其余功能可选；上传构建使用 SDK 里的 steamcmd/ContentBuilder 即可。Overlay 对 Software app 类型默认关闭，可在后台勾选启用（见下与清单） |
 
 ### 影响体验（建议做）
@@ -395,8 +406,10 @@ JS 沙箱的三项防护也已确认仍在位（`AGENTS.md` 陷阱 32 记录过�
 8. 两个审核都过 → 设定发行日期
 
 > 完整步骤、官方链接与逐项材料状态见 [`STEAM-STORE-CHECKLIST.md`](STEAM-STORE-CHECKLIST.md)。
-> 特别提醒：先确认真实 AppID/DepotID（仓库默认 `3290940` 不是本产品），并重做旧尺寸
-> capsule、考虑重录真实 gameplay trailer。
+> 特别提醒：真实 AppID/DepotID 仍为占位（代码默认 `123456`，SteamPipe 模板
+> `123456`/`123457`，待 owner 创建后替换；不要沿用旧默认 `3290940`）。新尺寸
+> capsule/图标/截图与真实 gameplay trailer 已就绪，下一步是 owner 上传素材、
+> 填写商店页/内容调查、创建 depot 并完成审核。
 
 ---
 
@@ -480,7 +493,8 @@ Steam 商店对非 Steam 游戏有一项硬性要求：**必须能通过 Steam �
 > 证据里的 AppID 是 **`3314141806`**；它是 `add_to_steam.py`
 > 用 `crc32(exe 路径 + 应用名) | 0x80000000` **算出来的非 Steam 快捷方式 ID**，
 > 不是 Steamworks 分配的 AppID。**仓库代码/文档里此前默认的 `3290940` 也不是本产品的
-> 有效 AppID**：2026-12-27 经公开 Steam 商店 API 查询，该 ID 已属于另一款产品的 DLC。
+> 有效 AppID**：2026-12-27 经公开 Steam 商店 API 查询，该 ID 已属于另一款产品的 DLC；
+> 现已替换为醒目占位符 `123456`（SteamPipe 模板 `123456`/`123457`）。
 > 真实 AppID 需 owner 在 Steamworks 创建/核实后分配并替换仓库中的默认值；
 > 在该 ID 确认前不要上传 depot 或沿用 `3290940`。
 >

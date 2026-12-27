@@ -2,7 +2,7 @@
 //
 // 设计说明：
 //   1. 内置提供「深色」「OLED 真黑」「浅色」三种官方基准主题；
-//   2. 支持加载本地自定义主题 (~/.config/muvik/themes) 与 Steam 创意工坊已订阅主题 (workshop/content/3290940)；
+//   2. 支持加载本地自定义主题 (~/.config/muvik/themes) 与 Steam 创意工坊已订阅主题 (workshop/content/<AppID>)；
 //   3. 主题包采用声明式的 theme.json 格式定义 Palette 色板，全面赋能创作者社区；
 //   4. 切换主题时，同时更新 ui::palette() 与 borealis 内部 Theme，界面即时平滑重绘无需重启。
 

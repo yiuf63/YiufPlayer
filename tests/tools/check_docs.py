@@ -1375,10 +1375,12 @@ def check_store_check_count():
     # 于是 `if "转场无重影" in seg` 恒 False —— 实际 8 项只数出 7 项，
     # 再新增一项后数出 8 项。加到 7000 才覆盖到转场检查。
     seg = stxt[idx:idx + 7000] if idx > 0 else stxt
-    n_checks = len(re.findall(r'\("(?:分辨率|16:9|帧率|码率|H\.264|含 AAC|时长|转场)[^"]*",',
+    n_checks = len(re.findall(r'\("(?:分辨率|16:9|帧率|码率|H\.264|含 AAC|时长|转场|真实操作)[^"]*",',
                               seg))
-    # 转场检查是单独一段（不在 checks 列表里），算 1
-    if "转场无重影" in seg:
+    # 真实操作画面检查是单独一段（不在 checks 列表里），算 1
+    if "真实操作画面" in seg and "真实操作画面（抽帧变化）" not in seg:
+        n_checks += 1
+    elif "真实操作画面（抽帧变化）" in seg:
         n_checks += 1
     # **宣传片新鲜度**（不旧于截图）同样是单独一段（第 195 轮新增）。
     # 它在 trailer.exists() 里提前判断、单独 print，不在 checks 列表里 ——
@@ -3148,7 +3150,7 @@ def main():
     #
     # 实测（第 232 轮）：`PluginManager::getSteamAppId()` 读
     # `STEAM_APP_ID` / `MUVIK_STEAM_APP_ID` 环境变量，而
-    # `AppPaths::workshopSearchPaths()` 的**默认参数**硬编码 "3290940"。
+    # `AppPaths::workshopSearchPaths()` 的**默认参数**曾硬编码旧 AppID。
     # `muvik_theme.cpp` 的创意工坊主题扫描调的正是这个默认参数 ——
     # 环境变量覆盖 AppID 时，工坊主题路径会扫错。
     print("\n── Steam AppID ──")
@@ -3162,10 +3164,10 @@ def main():
           "steamAppId()" in ap_h and "steamAppId()" in ap_c, "")
     # workshopSearchPaths 的默认参数不得硬编码 AppID
     check("workshopSearchPaths 默认参数不再硬编码 AppID",
-          'workshopSearchPaths(const std::string& app_id = "3290940")'
-          not in ap_h,
-          "" if 'workshopSearchPaths(const std::string& app_id = "3290940")'
-                not in ap_h else "默认参数仍是 3290940")
+          not re.search(r'workshopSearchPaths\(const std::string& app_id = "\d+"\)',
+                        ap_h),
+          "" if not re.search(r'workshopSearchPaths\(const std::string& app_id = "\d+"\)',
+                              ap_h) else "默认参数仍硬编码数字 AppID")
     # PluginManager 必须转调 AppPaths，不再自己读一遍环境变量
     check("PluginManager 的 AppID 走 AppPaths::steamAppId()",
           "AppPaths::steamAppId()" in pm_c,

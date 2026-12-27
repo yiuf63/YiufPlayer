@@ -1,11 +1,23 @@
 # 第三方组件声明 / Third-Party Notices
 
-**Muvik 自身以 GNU GPL-3.0 分发**（全文见根目录 `LICENSE`；
+**Yiuf Player（前身 Muvik）自身以 GNU GPL-3.0 分发**（全文见根目录 `LICENSE`；
 2026-10 之前是闭源专有，本文件的对应表述已随之更新）。
 
 本文件列出随本产品一同分发的开源组件及其许可证，并说明合规义务的履行方式。
 
 **最后更新：随每次发布构建更新。**
+
+---
+
+## 0. Yiuf Player 自身（GPL-3.0-or-later）
+
+- **项目**：Yiuf Player（面向 Steam Deck / 掌机的本地音视频播放器）。
+- **许可证**：GNU General Public License, version 3.0 or later；全文见随包的 `LICENSE`。
+- **对应源码获取方式**（GPL-3.0 §6）：
+  **https://github.com/yiuf63/YiufPlayer**
+- 发布包与 Steam depot 均随附本文件、`LICENSE` 与 `licenses/` 下的第三方许可证；
+  如需与某个二进制对应的确切源码版本，请在该公开仓库中按发布版本/提交获取。
+- 本项目对第三方组件的修改声明见 `external/borealis/PATCHES.md` 等文档。
 
 ---
 
@@ -128,7 +140,7 @@ cmake --build build
 
 发布前逐项确认：
 
-- [ ] **Muvik 自身源码可获取**（GPL-3.0 §6）：公开仓库，或随二进制附完整源码
+- [ ] **Yiuf Player 自身源码可获取**（GPL-3.0 §6）：公开仓库 https://github.com/yiuf63/YiufPlayer ，或随二进制附完整源码
 - [ ] 已用 `python3 tests/tools/license_audit.py` 记录产物实际链接的 FFmpeg 构建，
       并在本文件第 2 节如实声明（GPL 或 LGPL）
 - [ ] libmpv 以动态库形式随包分发，未被静态链接进主程序

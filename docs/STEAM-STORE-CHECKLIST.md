@@ -2,41 +2,72 @@
 
 > 调研日期：**2026-12-27**（所有“官方原文”均在北京时间 2026-12-27 从
 > partner.steamgames.com / store.steampowered.com 官方页面核对；链接见文末）。
-> 仓库基线：`main` @ `4f5e1ed`，工作区干净；本次只做调研与文档，不改代码、
-> 不登录 Steamworks、不购买/提交任何资料、不上传素材，也不跑 GPT UI 评审。
+> 仓库基线：`a0efd25` 时本次只做调研与文档；同日后继续完成了仓库内**不需要 owner
+> 本人操作**的上架准备（素材补齐/重做、真实 gameplay trailer、GPL 源码声明、
+> owner 占位模板与内容调查草稿）；仍未登录 Steamworks、不购买/提交任何资料、
+> 不上传素材、不跑 GPT UI 评审；Windows 未重编，旧 git 历史不清理。
 > 官方页面会更新；执行时以 Steamworks 后台 checklist 与最新官方文档为准。
 > 本文不是法律/税务意见，身份、税务、银行与定价决策请 owner 咨询专业人士。
 
 ---
 
-## 0. 先看结论：当前最关键的 8 个缺口
+## 0. 先看结论：仓库已备好什么、还缺什么
 
-| # | 缺口 | 影响 | 谁负责 | 优先级 |
+> **2026-12-27 后续更新**：仓库内不需要 owner 本人操作的事项已完成，详见 §0.1。
+> 下面只保留真正的阻塞项；已修复项标注 ✅ 以便核对。
+
+| # | 事项 | 影响 | 谁负责 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | **没有可用的真实 AppID / DepotID**：仓库默认硬编码的 `3290940` 经公开 Steam 商店 API（`https://store.steampowered.com/api/appdetails?appids=3290940`）查询，2026-12-27 属于**另一款产品的 DLC**，不是 Yiuf Player；Steamworks 后台是否已创建本产品也待 owner 确认 | 无法创建构建、上传 depot、配置商店页；Workshop 路径也会指向错误 AppID | owner（创建/确认）+ 后续代码/文档替换 | **P0** |
+| 1 | **没有可用的真实 AppID / DepotID**：代码默认值已改为醒目占位符 `123456`（SteamPipe 模板 `123456`/`123457`）；旧默认 `3290940` 经公开 Steam 商店 API 查询属于另一款产品的 DLC，已替换并禁止再用 | 无法创建构建、上传 depot、配置商店页；Workshop 路径在替换前使用占位值 | owner（创建/确认真实 ID）+ 后续 agent 替换占位符 | **P0（owner）** |
 | 2 | **Steam Direct 费用、身份/税务/银行与 21 天等待期尚未开始** | 未完成 onboarding 不能发布；付费后还要等 21 天才能 release | owner | **P0** |
-| 3 | **4 张商店 capsule 仍是旧尺寸**（Header 460×215、Small 231×87、Main 616×353、Vertical 374×448），低于 2024-08 后官方要求的 920×430 / 462×174 / 1232×706 / 748×896；缺 **Library Header (920×430)** 与 **App Icon (184×184 JPG)** | 商店页面审核/后台必填项无法通过；现有 `check_store_assets.py` 也仍在校验旧尺寸，绿灯不可信 | 制作：owner/设计或后续 agent；需改生成脚本+检查脚本（本次未改代码） | **P0** |
-| 4 | **宣传片是“12 张截图 + 推近/淡入淡出”的界面演示片，不是实际操作录屏**；官方 Review Process 要求至少一支 trailer 标记为 **Gameplay**，并写明“至少一支应展示真实 gameplay” | 商店页/构建审核可能被要求重录；首次印象与 microtrailer 也较弱 | owner 决定 + 录制（可在 Linux/SteamOS 实机或 Xvfb 上录真实操作与播放） | **P0（高风险）** |
-| 5 | **商店文案把 Windows 写进系统需求**（中英文均写“Windows 10/11 x64，源码构建见 docs/WINDOWS.md”）；当前 Steam depot 只计划 Linux，Windows 旧包没有重编且不在 depot | 商店页声明支持的平台必须与实际 depot/构建匹配；审核可能打回或误导用户 | 文档修正（本次已改商店文案为 Linux only）+ owner 确认不再加 Windows depot | **P0** |
-| 6 | **内容调查问卷、IARC/地区分级、定价、商店页审核、Coming Soon、构建审核与“Steam 启动 ≥5 分钟”均未做** | 这些都是硬性流程项，未完成不能发布 | owner（Steamworks 后台操作） | **P0** |
-| 7 | **无 Steam Deck 真机**；且官方 FAQ 明确：Steam Deck / Steam Machine 兼容性审查目前**只面向 games**，其他 app 类型无常规流程（例外情况除外） | 不能声称/期待 Deck Verified 徽章；需要真机或等效 SteamOS 环境验证手柄、Steam 启动、休眠等 | owner 提供设备或接受无徽章 | 重要限制 |
-| 8 | **Steam depot 里缺项目源码链接**：`scripts/prepare-steampipe.py` 排除了 `README.txt`（源码链接在 README），而 depot 内 `THIRD-PARTY-NOTICES.md` 没有 Yiuf Player 自身仓库 URL；GPL-3.0 §6 要求随二进制提供对应源码获取方式 | GPL 合规风险；Steam 审核未必查，但这是分发义务 | 后续代码/脚本改动（本次未改） | 合规阻断 |
+| 3 | 商店 capsule 旧尺寸、缺 Library Header / App Icon / Library Logo 短名 | ~~后台必填项无法通过~~ | ~~制作~~ | ✅ **已解决（仓库）**：9 张 capsule/背景资产 + 2 图标 + 12 张截图已重做/补齐，`check_store_assets.py` 通过；后台上传待 owner |
+| 4 | 宣传片是截图推近幻灯片，不是真实 gameplay | ~~review 可能要求重录~~ | ~~制作~~ | ✅ **已解决（仓库）**：真实运行程序录制 50.5s / 1920×1080 / 30fps / 6676 Kbps / H.264 + AAC 48kHz stereo；后台上传并标 Gameplay 待 owner |
+| 5 | 商店文案曾把 Windows 写进系统需求 | 商店平台须与实际 depot 匹配 | 文档已修正；owner 确认不发布 Windows depot | ✅ **已修正**：中英文商店描述与系统需求仅 Linux/SteamOS；Windows 段标为内部参考、不入 Steam 字段；Windows 未重编 |
+| 6 | 内容调查问卷 / IARC、定价、商店页审核、Coming Soon、构建审核与“Steam 启动 ≥5 分钟”未做 | 硬性流程项，未完成不能发布 | owner（Steamworks 后台操作） | **P0（owner）**；内容调查/IARC 草稿见 [`STEAM-CONTENT-SURVEY-DRAFT.md`](STEAM-CONTENT-SURVEY-DRAFT.md) |
+| 7 | **无 Steam Deck 真机**；官方 FAQ：Steam Deck / Steam Machine 兼容性审查目前只面向 games | 不能声称/期待 Deck Verified 徽章；需真机或等效环境验证 | owner 提供设备或接受无徽章 | 重要限制 |
+| 8 | Steam depot 里缺项目源码链接（README.txt 被排除） | ~~GPL 合规风险~~ | ~~脚本/公告改动~~ | ✅ **已解决（仓库）**：`THIRD-PARTY-NOTICES.md` 第 0 节含公开 repo URL，随包/depot 分发；`prepare-steampipe.py` 强制检查；owner 只需保持仓库公开 |
 
-其他已确认的重要事实：
+---
 
-- **现有自动化验证全绿**（2026-12-27）：`verify_ui` 487 项通过（1 项可选长时跳过）；
-  ASan 13 项；单测 35 套；`check_docs` 443；`release_check` 31；
-  `package_check` 48；`check_package_runs`；Linux/SteamOS 与 TrimUI 容器重建打包。
-  但这些**都不等于 Steamworks 审核通过**。
-- **Linux/SteamOS 包可交付**：`dist/yiufplayer-steamos-x86_64-20261227.tar.gz`
-  （103 MB，解包约 238 MB，glibc 2.36，内置 libmpv/FFmpeg）已能在 Xvfb 容器启动并抓帧；
-  当前 Steam 只应声明 Linux/SteamOS，不应声明 Windows/macOS。
-- **Windows 状态**：`main` 在 `a1ec122`（2026-12-24）完成过 MSYS2 UCRT64 Windows 移植；
-  后续 `4f5e1ed` 只加了 WebPortal 的 WinSock2 源码/构建脚本/文档，**没有重编 Windows 二进制**，
-  也未做 Windows 实机验证。按 owner 决定：Windows 不重编，旧包仅保留，不上 Steam depot。
-- **商店素材为程序演示合成素材**：截图由 `scripts/gen_store_screenshots.py` 抓帧生成，
-  媒体库用合成测试素材（如“星河夜航”等占位内容），不含真实用户媒体或个人路径；
-  trailer 由截图程序化合成。旧 git 历史不清理（owner 决定）。
+## 0.1 后续更新：仓库侧已完成事项与剩余 owner 事项（2026-12-27）
+
+### 已完成（不需要 owner 本人操作）
+
+- **商店素材补齐/重做**：`scripts/gen_store_assets.py` 按 2024-08 后官方规格重写并生成
+  `docs/store-assets/capsules/` 9 个 PNG（Header 920×430、Small 462×174、Main 1232×706、
+  Vertical 748×896、Library Capsule 600×900、Library Header 920×430、Library Hero 3840×1240
+  无文字+中心安全区、Library Logo 1280×720 RGBA 完整 “Yiuf Player”、Page Background 1438×810）
+  与 `docs/store-assets/icons/` 2 个图标（App Icon 184×184 JPG、Shortcut Icon 256×256 PNG）。
+- **截图**：`scripts/gen_store_screenshots.py` 继续生成 12 张 1920×1080 截图（合成演示素材，
+  无真实个人路径与版权素材）；06/09/10/11/12 为 Gameplay 候选；工坊演示 AppID 改为占位 `123456`。
+- **真实 gameplay 预告片**：新增 `scripts/record_store_trailer.py`（`gen_store_trailer.py` 成为兼容
+  入口），启动真实 `build/yiufplayer`，通过 `MUVIK_DEMO_TOUR=1` 注入真实手柄/键盘输入，走完
+  浏览库→剧集详情→真实播放/字幕→暂停/恢复 OSD→快进→播放列表→音轨/字幕设置→搜索软键盘→设置；
+  GL 帧缓冲经 `MUVIK_FRAMEGRAB_PIPE` 流入 ffmpeg 编码，叠加程序化环境音，输出
+  `docs/store-assets/trailer/yiufplayer-trailer.mp4`（50.5s、1920×1080、30fps、6676 Kbps、
+  H.264 + AAC 48kHz stereo）。`check_store_assets.py` 更新为新尺寸/图标/透明/安全区与真实画面抽帧检查。
+- **GPL 源码声明**：`THIRD-PARTY-NOTICES.md` 第 0 节写明 Yiuf Player 自身 GPL-3.0 与公开源码地址
+  `https://github.com/yiuf63/YiufPlayer`，并同步到 `steampipe/content/`；`prepare-steampipe.py`
+  组装时强制检查源码地址与 `LICENSE`，同时拒绝明显占位 AppID/DepotID 生成上传配置。
+- **AppID/DepotID 占位化**：`src/utils/app_paths.cpp` 默认 AppID 改为 `123456`（占位）；
+  SteamPipe 模板保留 `123456`/`123457` 并有醒目注释；`docs/使用指南.md` 与测试已同步。
+- **owner 材料/文档**：新增 [`STEAM-STORE-OWNER-TEMPLATE.md`](STEAM-STORE-OWNER-TEMPLATE.md)
+  （support/developer/publisher/系统需求/素材上传/占位提示）与
+  [`STEAM-CONTENT-SURVEY-DRAFT.md`](STEAM-CONTENT-SURVEY-DRAFT.md)（Content Survey 三段 + IARC 草稿）；
+  更新 `docs/store-assets/README.md`、`docs/STEAM-RELEASE-REQUIREMENTS.md` 与本文。
+
+### 仍需 owner 本人完成（agent 不能代办/未提交）
+
+- Steamworks 账号、NDA/Distribution Agreement、身份验证、Steam Direct $100 与 21 天等待期；
+- 税务问卷（W-8BEN/TIN 等）、同名 USD SWIFT 银行账户（真实个人/主体资料不入库）；
+- 创建/确认 app 与 depot，取得真实 AppID/DepotID 并替换仓库占位符；
+- 后台填写 developer/publisher/support/EULA/隐私 URL、标签、系统需求（Linux）、定价与发售日；
+- 上传新素材并设置截图分类（≥5 Gameplay，全部 All Ages）、trailer 分类（Gameplay）；
+- 亲自完成并提交 Content Survey 三部分与 IARC 问卷；
+- 上传 Linux build 到默认分支，通过 Steam 客户端安装并运行 ≥5 分钟，提交商店页/构建审核；
+- 真机 Steam Deck/Steam Input 验证（无实机则不宣称 Deck Verified）；发布操作与后续运营。
+
+---
 
 ---
 
@@ -204,17 +235,23 @@
 | :--- | :--- | :--- | :--- |
 | Linux/SteamOS 发布包 | x86-64 原生 ELF；`dist/yiufplayer-steamos-x86_64-20261227.tar.gz` 103 MB，解包约 238 MB；内置 libmpv/FFmpeg（`lib/` 约 213 MB）；glibc 最高需求 2.36（主程序 2.35/库 2.36） | `scripts/package-steamos.sh`、`docs/store-assets/system-requirements.md`、`package_check.py` 48 项、`check_package_runs.sh` 已在 Xvfb 容器启动抓帧 | 当前仅这个平台可上 Steam depot；Debian 12 glibc 2.36 实测可启动；SteamOS 3.6+ 满足 |
 | 构建/启动脚本与 SteamPipe 骨架 | `run.sh` 设 `LD_LIBRARY_PATH` 与资源路径并 `exec ./yiufplayer`；模板和 `prepare-steampipe.py` 能离线组装/检查 depot 内容（排除 config/log/dat/thumbnails 等） | `scripts/app_build_template.vdf`、`scripts/depot_build_linux_template.vdf`、`scripts/prepare-steampipe.py`、`steampipe/`（内容 238 MB，脚本 ID 仍是占位） | 上传前需真实 ID 并重新生成脚本；见 ⚠️ 项 |
-| GPL-3.0 源码公开与许可证 | 仓库公开（`github.com/yiuf63/YiufPlayer`）；`LICENSE`、`THIRD-PARTY-NOTICES.md`、`licenses/` 随 Linux 发布包分发；依赖链 GPL 合规 | `RELEASE-BLOCKERS.md`、`THIRD-PARTY-NOTICES.md`、`release_check.py` 31 项全绿，`license_audit.py` 可复核 | **Steam depot 内缺项目自身源码 URL**（见 §2.3）；发布包 README 有但被 SteamPipe 排除 |
-| 12 张商店截图（技术规格） | 全部 **1920×1080 / 16:9 PNG**；UI 渲染 + 实际播放画面；演示素材为合成内容（“星河夜航”等），无真实个人路径/版权媒体；5 张已规划为 Gameplay（06/09/10/11/12） | `docs/store-assets/screenshots/`、`scripts/gen_store_screenshots.py`、`scripts/check_store_assets.py`、`docs/store-assets/README.md` | 后台还需逐张设分类、标记 all-ages；截图内容/是否用英文版可选优化；见清单 §2.2/§2.3 |
+| GPL-3.0 源码公开与许可证 | 仓库公开（`github.com/yiuf63/YiufPlayer`）；`LICENSE`、`THIRD-PARTY-NOTICES.md`（第 0 节含项目源码 URL）、`licenses/` 随 Linux 发布包与 Steam depot 分发；依赖链 GPL 合规 | `RELEASE-BLOCKERS.md`、`THIRD-PARTY-NOTICES.md`、`release_check.py`、`license_audit.py` 可复核 | ✅ 2026-12-27 已补源码 URL 到 notices/depot，`prepare-steampipe.py` 会检查 |
+| 12 张商店截图（技术规格） | 全部 **1920×1080 / 16:9 PNG**；UI 渲染 + 实际播放画面；演示素材为合成内容（“星河夜航”等），无真实个人路径/版权媒体；5 张已规划为 Gameplay（06/09/10/11/12） | `docs/store-assets/screenshots/`、`scripts/gen_store_screenshots.py`、`scripts/check_store_assets.py`、`docs/store-assets/README.md` | 已重生成（07 的工坊 AppID 使用占位 123456）；后台还需逐张设分类、标记 all-ages |
 | 商店页中英文案（初稿） | 短描述中文 93 / 英文 256 字符；About 详述功能；无外部链接、无奖项/营销堆砌；`check_docs.py` 对格式列表、字幕、倍速、续播阈值、存储空间、英文字符数等做了核对 | `docs/store-assets/store-description.md`、`docs/store-assets/store-description-en.md` | 已修正 Windows 系统需求与 Workshop 措辞（见下）；文案可直接作为 Steamworks 输入底稿 |
 | 系统需求文档（Linux 部分） | Linux 最低/推荐配置、glibc 2.36 推导、支持语言（简体中文/English）、无需 DirectX/第三方账号/联网激活/云/成就/单人 | `docs/store-assets/system-requirements.md`、`docs/store-assets/README.md` | **Steam 系统需求栏只填 Linux 部分**；Windows 段是内部构建说明（已标注不入 Steam 字段）；发布包实测解包 238 MB 与 400 MB 声明一致 |
 | 商店分类 | 选择非游戏允许分类中的 **Audio/Video Production**；理由与错误分类已记录 | `docs/STEAM-RELEASE-REQUIREMENTS.md` §商店分类 | 后台按固定下拉选项选择；不要写自创分类；developer/publisher 名称待 owner 填 |
 | 内容合规基础（无内置侵权/DRM/广告） | 不内置内容源；无 DRM 破解；本地 NFO 刮削不联网；在线源/插件由用户自行安装配置；无付费广告模式 | 代码/文档与 `check_docs.py`；`docs/STEAM-RELEASE-REQUIREMENTS.md` | 内容调查仍要如实回答“播放器可播放用户自备媒体/UGC 插件” |
 | 隐私行为（无遥测/无出站） | 无分析/崩溃上报/账号体系；程序本体无硬编码出站；出站仅用户配置的 WebDAV/网络源/插件；WebPortal 仅监听局域网且 `/api/*` 有随机 128 位令牌校验；日志脱敏 | `verify_ui --only network/portal`、`docs/使用指南.md`、`docs/STEAM-RELEASE-REQUIREMENTS.md` | 当前 Content Survey 无独立隐私章节（见 §1.3）；商店描述隐私段可作为基础；支持邮箱/隐私 URL 用 owner 公开联系方式 |
-| 商店素材技术检查与生成脚本 | `scripts/gen_store_assets.py` 生成 8 张 capsule；`gen_store_screenshots.py` 生成 12 张；`gen_store_trailer.py` 合成 trailer；`check_store_assets.py` 检查尺寸/透明度/文案/截图不重复/gameplay 5 张/trailer 9 项与新鲜度 | `scripts/`、`docs/store-assets/README.md` | **但生成器/检查器仍按 2024 前旧尺寸**；见 §2.2；本次不改代码，需后续更新 |
-| 自动化验证基线 | 全量 `verify_ui` 487 项通过（1 项可选长时跳过）；ASan 13 项；单测 35 套；`check_docs` 443；`release_check` 31；`package_check` 48；`check_package_runs`；WS/TrimUI 打包通过 | 最近提交 `4f5e1ed`；`docs/HANDOVER.md`、`RELEASE-BLOCKERS.md` | 证明本地质量基线；**Steamworks 后台审核、真实 Steam 启动、Deck 实机仍未做** |
+| 商店素材技术检查与生成脚本 | `scripts/gen_store_assets.py` 生成 9 个 capsule/背景 PNG + 2 图标（2026 官方尺寸）；`gen_store_screenshots.py` 生成 12 张截图；`record_store_trailer.py` 真实运行录制 trailer（`gen_store_trailer.py` 兼容转调）；`check_store_assets.py` 检查新尺寸/图标/透明/安全区/截图不重复/gameplay 5 张/真实操作抽帧/trailer 9 项与新鲜度 | `scripts/`、`docs/store-assets/README.md` | ✅ 2026-12-27 已更新并通过本地校验；上传/分类待 owner |
+| 自动化验证基线 | **提交 `4f5e1ed` 时**：全量 `verify_ui` 487 项通过（1 项可选长时跳过）、ASan 13 项、单测 35 套、`check_docs` 443、`release_check` 31、`package_check` 48、`check_package_runs`、WS/TrimUI 打包通过。**2026-12-27 后续更新后**：单测 35 套、`verify_ui` 子集（basic 9 / video 3 / steam 6 / functional 31）、`check_docs` 448、`check_store_assets`、`check_includes`（155 文件）、`check_python_syntax`（23 文件）、重建 SteamOS/TrimUI 包后 `package_check` 48 与 `check_package_runs` 均通过 | `docs/HANDOVER.md`、`RELEASE-BLOCKERS.md`、本次提交 | 证明本地质量基线；**Steamworks 后台审核、真实 Steam 启动、Deck 实机仍未做** |
 | 控制器/键盘/触控功能（代码与自动检查） | 手柄全流程功能、内置手柄软键盘、按键 glyph 自适应、触控手势、PC 键鼠；模拟 5 种分辨率布局；83 个冒烟断言（见 `STEAM-CONTROLLER.md`） | `docs/STEAM-CONTROLLER.md`、`verify_ui.py`、functional smoke | **不能替代 Deck 实机/Steam Input 默认配置实机测试**；不要声称已获 Full Controller Support 或 Deck Verified |
 | WebPortal（局域网控制面板） | 新增媒体库搜索/播放控制/状态/主题语言配置；每进程随机 128 位令牌，所有 `/api/*` 鉴权；无 CORS 通配；无出站 | `src/network/web_portal.cpp`、`docs/使用指南.md`、`verify_ui --only portal`、`docs/STEAM-RELEASE-REQUIREMENTS.md` | 与 Steam 商店上架不冲突；可写入商店页功能/隐私说明（如“局域网手机控制面板”）；但不要在描述里放外部 URL |
+
+> **历史差距对照说明（2026-12-27 后续更新）**：以下 §2.2 / §2.3 是调研时点
+> （`a0efd25`）记录的缺口与制作建议，保留用于对照官方规则；其中旧尺寸 capsule、
+> Library Header/App Icon/Shortcut Icon、Library Logo 短名、真实 gameplay trailer、
+> GPL 源码声明、AppID 占位化等**已在后续更新中完成**（见 §0.1 / §2.1 / §4）。
+> 不要按旧差距重复制作；剩余以后台 owner 操作为主。
 
 ### 2.2 有但需调整（按当前官方规则的具体差距）
 
@@ -252,7 +289,7 @@
 | 真实 gameplay 预告片 | 至少一支标记 Gameplay；建议 30–90 秒、1920×1080、30/60fps、5,000+ Kbps、H.264 + AAC stereo 48kHz；展示实际操作与播放（非仅截图）；首 10 秒有信息量、可静音理解；不要营销/奖项/外部链接；重录后同步码率文档 | `docs/store-assets/trailer/yiufplayer-trailer.mp4`（替换/新增；保留旧版本备份策略由 owner 定） | owner/后续 agent（需在能运行程序的 Linux/SteamOS/桌面环境录屏） | 隐藏 cursor 可后续做；录屏可用 OBS/ffmpeg x11grab/gamescope；不要录到个人媒体/桌面通知/用户名 |
 | 内容调查问卷填写稿 | General Content（播放器可播放用户媒体、无内置成人/暴力内容、UGC 插件如实说明）；Mature Content（无内置成人内容）；Generative AI（无 Pre-Generated/无 Live-Generated，说明设计参考未随包分发；开发效率不纳入）；如后台问到 UGC/在线功能，如实回答 | 不写入仓库个人内容；可放 owner 本地 checklist（本文 §3 有要点） | owner（后台填写/提交） | 三部分都填完才能提交审核；德国评级依赖此问卷 |
 | Support Info / developer / publisher / EULA / 隐私页面（如后台要求） | 客服邮箱或网站；developer/publisher 显示名；如需 EULA 写独立 EULA；隐私 URL（如出现字段）用公开页面/仓库 README 隐私段；**不要填个人住址/私人邮箱**（用公开支持邮箱/占位） | owner 本地准备；仓库内不写真实邮箱（可用 `support@example.com` 占位说明） | owner | 商店审核 checklist 必填 support info；EULA 可选 |
-| 真实 AppID / DepotID 与配置替换 | 由 Steamworks 创建 app/depot 后取得；替换仓库默认可配置 `AppID`（当前 `src/utils/app_paths.cpp` 等处的 `3290940` 不是本产品）及测试/文档/截图脚本/checker 引用；生成真实 SteamPipe vdf | 代码/测试/文档更新（不属本次只读调研） | owner 提供 ID + 后续 agent 改代码 | **不要在未拿到真实 ID 时沿用 3290940 上传或发布**；公开查询已证实它属于另一产品 |
+| 真实 AppID / DepotID 与配置替换 | 由 Steamworks 创建 app/depot 后取得；替换仓库占位值（`src/utils/app_paths.cpp` 默认 `123456`、SteamPipe 模板 `123456`/`123457`）及测试/文档/截图脚本/checker 引用；生成真实 SteamPipe vdf | 代码/测试/文档已先占位化（2026-12-27 后续更新） | owner 提供真实 ID + 后续 agent 替换 | **不要在未拿到真实 ID 时上传或发布**；旧默认 `3290940` 已弃用（属于其他产品 DLC） |
 | Steam depot 源码获取声明 | 在 depot 内（如 `THIRD-PARTY-NOTICES.md` 或单独 `SOURCE-CODE.txt`）明确写 Yiuf Player 源码地址 `https://github.com/yiuf63/YiufPlayer`（公开），并确保随包带 GPL-3.0 全文与第三方许可证 | 改 `scripts/prepare-steampipe.py`/打包脚本或 notices；当前 depot 已含 LICENSE/THIRD-PARTY/licenses，但缺项目源码 URL | 后续 agent（代码/脚本改动；本次仅记录） | GPL-3.0 §6；`README.txt` 被 SteamPipe 排除是根因之一 |
 | Steam 构建验收证据 | 真实 Steam 客户端安装 → 启动成功 → 播放/操作 ≥5 分钟 → 干净退出 → Steam 日志/截图记录；新账号/干净机器测试；如可能，SteamOS/Deck 实机测试 | 记录到 `docs/HANDOVER.md` 或发布检查记录（不含个人账号信息） | owner（需要有 Steam 与 Linux/Steam Deck 的环境） | **当前没有 Steam depot，无法完成**；替代 Xvfb/本地包启动不能替代“通过 Steam 启动 5 分钟” |
 
@@ -261,7 +298,7 @@
 | 事项 | 具体要求/建议顺序 | 备注 |
 | :--- | :--- | :--- |
 | Steamworks 账号与主体 | 注册/登录 Steamworks；签署 NDA 与 Steam Distribution Agreement；确定个人/独资或公司主体与法定名称；准备身份证明与手持自拍 | 需要手机令牌/邮箱验证；不要在仓库保留证件/个人资料 |
-| 创建/确认 App 与 AppID/DepotID | 在 Steamworks 创建 Yiuf Player app（或确认已创建）；核实真实 AppID/DepotID；创建至少一个 Linux depot；配置 launch option（`run.sh`） | **当前代码默认 `3290940` 经公开查询属于其它产品 DLC；不要使用它**；真实 ID 只有登录后台才能确认 |
+| 创建/确认 App 与 AppID/DepotID | 在 Steamworks 创建 Yiuf Player app（或确认已创建）；核实真实 AppID/DepotID；创建至少一个 Linux depot；配置 launch option（`run.sh`） | **代码默认 `123456` / 模板 `123456`/`123457` 只是占位；旧 `3290940` 属于其它产品 DLC；真实 ID 只有登录后台才能确认** |
 | 支付 Steam Direct Fee | 每个新 app **$100 USD**；不能用 Steam 钱包；付款人账号 Admin 权限；保留发票/付款记录；启动 21 天等待期 | 可按当地要求加 VAT/税；发票开给付款个人账号 |
 | 身份/税务/银行 | 提交身份验证；完成税务问卷（W-8BEN/W-8 信息、foreign TIN 等）；开设/确认同名 USD SWIFT 收款账户；设置 holding payment threshold（如需）；核对收款信息 | 建议提前 2–4 周；税务/公司法问题咨询专业人士；不要在此文档/仓库填写真实值 |
 | 商店页文字/信息 | 提供公开支持邮箱/网站、developer/publisher 名称；确认产品名（Yiuf Player）与中英文短/长描述、系统需求（仅 Linux）、标签（≥5）、分类 Audio/Video Production、EULA（如需） | 商店描述文本已可参考 `docs/store-assets/store-description*.md`；修改后仍要保持 en/zh 同步 |
@@ -301,21 +338,25 @@
    确认是否已有 app credit / 是否已付 $100；如未付，按后台流程支付（不能 Steam 钱包）。
 2. 同期启动身份验证（证件+自拍）、税务问卷（W-8BEN/TIN，预留补件时间）、
    同名 USD SWIFT 银行账户/收款阈值；注意 21 天等待期从付费起算。
-3. 把真实 AppID/DepotID 交给后续 agent，替换仓库所有默认引用、更新测试/文档/截图脚本；
-   同时修 Steam depot 的 GPL 源码声明（`README.txt` 被排除问题）。
+3. 把真实 AppID/DepotID 交给后续 agent，替换仓库所有占位引用（代码默认 `123456` /
+   SteamPipe 模板 `123456`/`123457`）、更新测试/文档/截图脚本；GPL 源码声明已在仓库与
+   Steam depot 补齐（`THIRD-PARTY-NOTICES.md` 第 0 节 + `prepare-steampipe.py` 检查）。
 
 ### 第 1 阶段（与第 0 阶段并行，制作/文档，约 2–5 天）：补齐素材与商店页
 
-1. 制作新尺寸 capsule（Header 920×430 / Small 462×174 / Main 1232×706 / Vertical 748×896）、
-   Library Header 920×430、App Icon 184×184 JPG；上传/复制 Shortcut Icon；Library Logo 改为完整
-   “Yiuf Player”（或确认品牌口径）；更新生成脚本与检查脚本，重跑 `check_store_assets.py`。
-2. 重录真实 gameplay trailer（Linux/SteamOS 或桌面实际运行录屏，1920×1080/30–60fps/5M+，
-   H.264+AAC），第一支标 Gameplay；同步码率文档；若暂时无法录，旧片只能做占位，不要把
-   “界面幻灯片”当最终 gameplay。
-3. 定稿中英文商店文案（本次已去掉 Windows、将 Workshop 改为社区插件目录；owner 复核），
-   准备 support info/developer/publisher 名称、5+ 标签、EULA/隐私说明（如需）。
+1. ✅ **已完成（仓库）**：新尺寸 capsule（Header 920×430 / Small 462×174 / Main 1232×706 /
+   Vertical 748×896）、Library Header 920×430、Library Capsule 600×900、Library Hero
+   3840×1240（无文字安全区）、Library Logo 完整 “Yiuf Player”、Page Background、App Icon
+   184×184 JPG、Shortcut Icon 256×256 PNG 已生成；生成器/检查器已更新并通过。
+2. ✅ **已完成（仓库）**：真实 gameplay trailer 已录制（50.5s、1920×1080、30fps、
+   6676 Kbps、H.264 + AAC 48kHz stereo，含浏览/播放/OSD/选集/音轨/字幕/搜索/设置）；
+   owner 只需后台上传并标 **Gameplay**，码率文档已同步。
+3. ✅ 中英文商店文案已去掉 Windows、Workshop 改为社区插件目录；support/developer/
+   publisher/标签/EULA/隐私占位模板见 [`STEAM-STORE-OWNER-TEMPLATE.md`](STEAM-STORE-OWNER-TEMPLATE.md)，
+   owner 填真实公开信息并复核。
 4. 用真实 AppID/DepotID 重新运行 `scripts/prepare-steampipe.py` 生成 depot 内容与 vdf；
-   确认 LICENSE/THIRD-PARTY/licenses/源码 URL 都在 depot，且无个人配置/日志/媒体。
+   确认 LICENSE/THIRD-PARTY/licenses/源码 URL 都在 depot，且无个人配置/日志/媒体
+   （源码 URL 已补齐，脚本会检查；占位 ID 会被拒绝）。
 
 ### 第 2 阶段（素材/文案就绪后，owner + 后台，约 1–2 周+审核）：商店页与内容调查
 
@@ -353,7 +394,7 @@
 
 | Steamworks 字段/区域 | 填什么（基于当前项目） | 来源/文件 | 状态 |
 | :--- | :--- | :--- | :--- |
-| 产品名（英文 fallback） | `Yiuf Player` | 代码/文档/素材 | ✅ 一致（Library Logo 需补全为 Yiuf Player） |
+| 产品名（英文 fallback） | `Yiuf Player` | 代码/文档/素材 | ✅ 一致（Library Logo 已补全为 Yiuf Player） |
 | 产品类型/分类 | 非游戏软件 → **Audio/Video Production** | 官方允许列表 | ✅ 选定（后台确认） |
 | 支持平台 | **Linux + SteamOS**（不填 Windows/macOS） | 当前 depot | ✅/需后台只勾 Linux |
 | 支持语言（界面） | 简体中文、English；完全音频/字幕：不适用 | `resources/i18n/`、system-requirements | ✅ |
@@ -362,18 +403,19 @@
 | 系统需求最低/推荐（Linux） | OS: SteamOS 3.6+ / Ubuntu 24.04+ / Debian 13+；CPU: x86-64 双核；RAM: 2 GB；GPU: OpenGL 3.2；Storage: 400 MB；推荐：四核/4GB/OpenGL 4.6+VA-API/400MB | `docs/store-assets/system-requirements.md` | ✅ Linux 部分；不要填 Windows |
 | 标签 | 至少 5 个，建议 10–20 个，用 Tag Wizard（如适合的软件/媒体/播放器相关标签由后台列表选择） | Steam Tag Wizard | ❌ 待 owner 选 |
 | 分类/类型/控制器 | 类别 Audio/Video Production；Controller Support Wizard 待填（未实机前保守，不宣称 Full/Verified） | 官方文档/STEAM-CONTROLLER | ❌ 待 owner |
-| Support Info | 公开客服邮箱/网站（占位即可先规划，提交前换真实公开联系方式；不要私人住址） | owner 提供 | ❌ 待 owner |
-| Developer / Publisher | 法定主体/品牌显示名（owner 提供） | owner 提供 | ❌ 待 owner |
+| Support Info | 公开客服邮箱/网站 | `STEAM-STORE-OWNER-TEMPLATE.md`（占位 `support@example.com`） | ❌ 待 owner 填真实公开信息 |
+| Developer / Publisher | 法定主体/品牌显示名 | `STEAM-STORE-OWNER-TEMPLATE.md`（占位 example） | ❌ 待 owner 填 |
 | EULA / 隐私 | EULA 可选；隐私如字段要求需公开 URL | owner 提供 | ➖/视后台要求 |
-| 截图 | 12 张 1920×1080；5 张 gameplay；全标 all ages（后台分类） | `docs/store-assets/screenshots/` | ⚠️ 文件就绪；后台分类待做 |
-| Trailer | 现有 31.6s/5941 Kbps 技术合规但为截图合成；建议重录真实 gameplay 并标 Gameplay | `docs/store-assets/trailer/` | ⚠️ 建议重做/重录 |
-| Capsules | 8 张；4 张旧尺寸 + 缺 Library Header/App Icon；Library Logo 短名 | `docs/store-assets/capsules/` | ❌ 需重做/补充 |
-| 商店背景 | 1438×810 可选资产已存在 | `page-background.png` | ✅ 可选 |
-| 内容调查 | 三部分待填（无内置成人内容；无 AI 生成内容；如实说明播放器/UGC 插件） | 官方问卷 | ❌ 待 owner |
+| 截图 | 12 张 1920×1080；5 张 gameplay；全标 all ages（后台分类） | `docs/store-assets/screenshots/` | ✅ 文件就绪；后台分类待 owner |
+| Trailer | 真实 gameplay 录制，50.5s / 1920×1080 / 30fps / 6676 Kbps / H.264 + AAC 48kHz stereo；上传时标 Gameplay | `docs/store-assets/trailer/yiufplayer-trailer.mp4` | ✅ 文件就绪；上传/分类待 owner |
+| Capsules / 图标 | 9 张 capsule/背景（2026 新尺寸，Library Header 新增，Library Logo 完整品牌名）+ App Icon 184×184 JPG + Shortcut Icon 256×256 PNG | `docs/store-assets/capsules/`、`docs/store-assets/icons/` | ✅ 仓库已就绪；上传待 owner |
+| Page Background | 1438×810 低对比无文字可选资产已重生成 | `capsules/page-background.png` | ✅ 可选 |
+| 内容调查 / IARC | 草稿已备：无内置成人内容；无 Pre-Generated/Live-Generated AI 成品；如实说明可播放用户自备媒体/本地插件 | `STEAM-CONTENT-SURVEY-DRAFT.md` | ❌ 待 owner 亲自填写提交 |
 | 定价/区域定价/折扣 | 未定；后台需填 USD 与 37 币种；首发折扣可选 | owner 决策 | ❌ 待 owner |
-| AppID/DepotID/build | 仓库默认 `3290940` 不是本产品；无真实 ID/上传/depot | Steamworks/仓库 | ❌ 需 owner 创建/确认并替换 |
+| AppID/DepotID/build | 代码默认 AppID = `123456`（占位）；SteamPipe 模板 `123456`/`123457`（占位）；旧 `3290940` 已弃用；无真实 ID/上传/depot | `STEAM-STORE-OWNER-TEMPLATE.md`、`prepare-steampipe.py` | ❌ 需 owner 创建/确认后替换 |
 | 构建/Steam 启动证据 | Linux 包已通过本地/Xvfb；未从 Steam depot 安装启动 | `dist/`、验证记录 | ❌ 待上传后实机 |
 | Deck/Steam Machine 徽章 | 非游戏软件无常规审查流程；无实机 | 官方 FAQ + 仓库现状 | ➖ 不宣称/待设备 |
+| GPL 源码声明 | `THIRD-PARTY-NOTICES.md` 第 0 节含公开 repo URL，随包/depot 分发并通过脚本检查 | `THIRD-PARTY-NOTICES.md`、`scripts/prepare-steampipe.py` | ✅ 已补齐；owner 保持 repo 公开 |
 
 ---
 
@@ -435,18 +477,32 @@
 
 ---
 
-## 6. 本次调研对应的仓库文档改动（均为文档，不改代码/图片/构建）
+## 6. 本次调研与后续仓库改动
 
+### 2026-12-27 调研阶段（a0efd25，只读/文档）
 - 新增本文 `docs/STEAM-STORE-CHECKLIST.md`。
 - `docs/STEAM-RELEASE-REQUIREMENTS.md`：加 2026-12-27 复核链接与关键更正
   （AppID、capsule 旧尺寸、gameplay trailer、Deck 兼容审查仅 games、隐私问卷、
   SDK/Overlay 口径、当前 ASan/验证状态）；保留原有审核/Deck 实机记录并标注待重测。
-- `docs/store-assets/README.md`：标注现有 capsule 旧尺寸/缺失项、Library Logo 口径、
-  trailer 形态风险、文案 Windows/Workshop 修正。
 - `docs/store-assets/store-description.md` / `store-description-en.md`：Steam 系统需求去掉
   Windows 源码构建；Workshop 文案改为社区插件目录（避免未启用后台时的过度承诺）。
 - `docs/store-assets/system-requirements.md`：明确 Windows 段仅内部参考、当前 Steam 字段只填 Linux。
-- `docs/STEAM-CONTROLLER.md`：加“非游戏软件兼容性审查限制/无真机不宣称 Deck Verified”的顶部说明，
-  保留原控制器自评与待实机清单。
-- **未做**：没有修改任何 `src/`、`include/`、`tests/`、`scripts/` 代码或图片/视频/构建产物；
-  没有运行/购买/提交 Steamworks 资料；没有提交素材；没有跑 GPT UI 评审；没有清理旧 git 历史。
+- `docs/STEAM-CONTROLLER.md`：加“非游戏软件兼容性审查限制/无真机不宣称 Deck Verified”的顶部说明。
+
+### 2026-12-27 后续实现阶段（仓库可代办事项）
+- `scripts/gen_store_assets.py`：按 2026 官方尺寸重写，输出 9 个 capsule/背景 PNG +
+  `icons/app-icon.jpg` 184×184 + `icons/shortcut-icon.png` 256×256；Library Logo 完整 `Yiuf Player`。
+- `docs/store-assets/capsules/`、`docs/store-assets/icons/`：重做/补齐素材；`docs/store-assets/README.md` 更新。
+- `scripts/record_store_trailer.py`（新增）+ `scripts/gen_store_trailer.py`（兼容入口）：
+  真实运行程序录制 gameplay trailer；`src/selftest/store_demo.cpp` + `include/selftest/store_demo.hpp`
+  提供 `MUVIK_DEMO_TOUR` 真实输入导览；`src/utils/frame_grabber.cpp` 增加 `MUVIK_FRAMEGRAB_PIPE`
+  连续帧到 FIFO；`src/main.cpp` 接入。
+- `scripts/gen_store_screenshots.py`：工坊演示 AppID 改为占位 `123456` 并重新生成 12 张截图。
+- `scripts/check_store_assets.py`：新尺寸/图标/透明/安全区/真实画面抽帧检查；`tests/tools/check_docs.py`
+  对应更新宣传片校验项计数与 source/AppID 检查。
+- `THIRD-PARTY-NOTICES.md`（及 `steampipe/content/` 同步）：第 0 节补 Yiuf Player GPL-3.0 源码地址；
+  `scripts/prepare-steampipe.py` 增加源码链接/LICENSE 检查与占位 ID 拒绝。
+- `src/utils/app_paths.cpp` 等：默认 AppID 改为占位 `123456`；测试/`docs/使用指南.md` 同步。
+- 新增 `docs/STEAM-STORE-OWNER-TEMPLATE.md`、`docs/STEAM-CONTENT-SURVEY-DRAFT.md`。
+- **未做**：未登录/购买/提交 Steamworks、未上传素材、未跑 GPT UI 评审、Windows 未重编、
+  旧 git 历史未清理。

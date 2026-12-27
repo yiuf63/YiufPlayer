@@ -87,7 +87,11 @@ std::string AppPaths::steamAppId() {
     const char* env_id = std::getenv("STEAM_APP_ID");
     if (!env_id || !*env_id) env_id = std::getenv("MUVIK_STEAM_APP_ID");
     if (env_id && *env_id) return env_id;
-    return "3290940";
+    // **占位符，待 owner 在 Steamworks 创建应用后替换为真实 AppID。**
+    // 旧默认值 3290940 经公开 Steam API 查询属于另一款产品的 DLC，
+    // 不能再作为默认值（SteamPipe 模板同样保留 123456/123457 占位）。
+    // 在 owner 提供真实 ID 前，不要上传 depot / 发布。
+    return "123456";
 }
 
 std::vector<std::string> AppPaths::workshopSearchPaths(const std::string& app_id_arg) {

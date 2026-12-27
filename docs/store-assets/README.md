@@ -1,14 +1,13 @@
 # Steam 商店素材
 
-按 [商店图像资产规范](https://partner.steamgames.com/doc/store/assets/standard) 准备。
+按 [商店图像资产规范](https://partner.steamgames.com/doc/store/assets/standard)（2026-12-27 核对，2024-08 后的新尺寸）准备。
 
-> **2026-12-27 核对提示**：Steam 自 2024-08 起使用更大 capsule 尺寸，旧尺寸不再接受。
-> 目前 `capsules/` 里 4 张商店 capsule（header/small/main/vertical）仍是旧尺寸，
-> 且缺少 Library Header 920×430 与 App Icon 184×184 JPG；现有 `check_store_assets.py`
-> 也仍在按旧尺寸检查。完整差距、官方新尺寸与修正步骤见
-> [`../STEAM-STORE-CHECKLIST.md`](../STEAM-STORE-CHECKLIST.md) §1.2 / §2.2 / §2.3。
-> 不要把当前 8 张 capsule 直接当最终素材上传。Library Logo 目前只有 “Yiuf” 字标，
-> 也建议改为完整 “Yiuf Player” 以符合名称一致性要求。
+> **当前状态（2026-12-27 后续更新）**：商店素材已全部按 2026 官方规格补齐/重做，
+> 生成脚本与校验脚本已同步更新，`python3 scripts/check_store_assets.py` 全部通过。
+> 剩余 owner 动作：在 Steamworks 上传素材、设置截图分类/适龄标记、上传 trailer 并标
+> Gameplay、填写后台的 developer/publisher/support 信息；见
+> [`../STEAM-STORE-OWNER-TEMPLATE.md`](../STEAM-STORE-OWNER-TEMPLATE.md) 与
+> [`../STEAM-CONTENT-SURVEY-DRAFT.md`](../STEAM-CONTENT-SURVEY-DRAFT.md)。
 
 ## 宣传片（Valve 发版必需）
 
@@ -19,22 +18,35 @@ Valve 原文（[Trailers](https://partner.steamgames.com/doc/store/trailer)）�
 | 项 | 实测值 | Valve 要求 |
 | :--- | :--- | :--- |
 | 文件 | `trailer/yiufplayer-trailer.mp4` | `.mp4`/`.mov`/`.wmv` |
-| 分辨率 | 1920×1080 | 最高 1920×1080 |
+| 分辨率 | 1920×1080（16:9） | 最高 1920×1080 |
 | 帧率 | 30 fps | 30/29.97 或 60/59.94 |
-| 码率 | 5941 Kbps | 5,000+ Kbps |
-| 编码 | H.264 + AAC | 首选 |
-| 时长 | 31.6 秒 | — |
+| 码率 | 6676 Kbps | 5,000+ Kbps |
+| 编码 | H.264 + AAC（48 kHz / 立体声） | 首选 |
+| 时长 | 50.5 秒 | —（项目目标 30–60 秒） |
 
-生成方式：`python3 scripts/gen_store_trailer.py`（用 12 张截图各 3 秒 +
-缓慢推近 + 淡入淡出，补静音音轨）。**程序化产出、可复现**。
+**这是真实 gameplay 录屏**，不是截图幻灯片：`python3 scripts/record_store_trailer.py`
+启动真实 `build/yiufplayer`，在临时假 HOME 中生成程序化合成媒体（含虚构字幕与
+双音轨剧集），通过 `MUVIK_DEMO_TOUR=1` 注入真实手柄/键盘输入，完整走一遍：
 
-规格校验已并入 `scripts/check_store_assets.py`（9 项：规格 7 + 转场无重影 + 不旧于截图）。
+- 媒体库浏览（继续观看 → 目录卡焦点移动 → 进入文件夹）
+- 剧集详情页 → 播放第 1 集（真实解码视频 + 外挂字幕 + 实时进度）
+- 暂停/恢复（OSD 显示暂停状态与进度）→ B 收起 OSD → 快进 +10 秒
+- 播放列表抽屉（3 集队列）→ 音轨选择（中文/English 双音轨）→ 字幕设置（延时条）
+- 返回媒体库 → 搜索软键盘输入 `xhyh` 提交 → 搜索结果
+- 设置页（分类导航、媒体库设置）→ 返回媒体库
 
-> ⚠️ 这是「界面演示片」而非「实际操作录屏」（2026-12-27 更正）。
-> 官方 Review Process 要求至少一支 trailer 标记为 Gameplay，并写明至少一支应展示
-> 真实 gameplay；当前截图推近/淡入的形态有被要求修改的风险。建议上架前重录真实
-> 使用/播放画面并标记 Gameplay；重录后同步本文件与 `STEAM-RELEASE-REQUIREMENTS.md`
-> 的码率。
+录制方式：`MUVIK_FRAMEGRAB_PIPE` 把真实 GL 帧缓冲的 1920×1080 PPM 帧逐帧写入
+FIFO，由 ffmpeg `image2pipe` 直接编码为 H.264（约 6.5 Mbps CBR，30fps）；
+另叠加程序化合成的柔和环境音（AAC 48 kHz 立体声，无第三方素材），最终 MP4
+约 42 MB。全部画面来自实际运行中的程序，**无截图推近/淡入/ppt 式拼接**；
+演示媒体/字幕均为虚构合成内容，无真实个人媒体或路径。
+
+兼容入口：`scripts/gen_store_trailer.py` 现在只是转调 `record_store_trailer.py`。
+规格校验已并入 `scripts/check_store_assets.py`（9 项：规格 7 + 真实操作画面抽帧检查 + 宣传片不旧于截图）。
+
+> 上传时请把 Trailer 分类标为 **Gameplay**（第一支可见 trailer 会自动生成 6 秒
+> microtrailer；前两支 trailer 会排在截图前）；自定义 poster 若需要应从本片
+> 1920×1080 画面中选一帧上传。**上传时请勿提前设置 release。**
 
 ---
 
@@ -56,6 +68,10 @@ Valve 要求：
 | `screenshots/06-video-playback.png` | **播放页（含 OSD + 字幕）** | 1920×1080 |
 | `screenshots/07-plugins.png` | 插件管理（JS 沙箱 / 视频源 / 刮削） | 1920×1080 |
 | `screenshots/08-series.png` | 剧集详情（真实集号 / 时长 / 观看状态） | 1920×1080 |
+| `screenshots/09-playback-progress.png` | **播放中的进度与时间轴** | 1920×1080 |
+| `screenshots/10-audio-tracks.png` | **音轨选择（双音轨）** | 1920×1080 |
+| `screenshots/11-subtitle-settings.png` | **字幕延时与外挂字幕入口** | 1920×1080 |
+| `screenshots/12-playlist.png` | **右侧选集抽屉（3 集队列）** | 1920×1080 |
 
 ### 「玩法展示」类截图（Valve 2026-11 新规要求 ≥5 张）
 
@@ -74,7 +90,7 @@ Valve 要求：
 | `11-subtitle-settings.png` | 字幕延时与外挂字幕入口 |
 | `12-playlist.png` | 右侧选集抽屉（当前集自动定位，B 关闭） |
 
-其余 7 张按 `Menu` / `UI` 归类即可。
+其余 7 张按 `Menu` / `UI` 归类即可；全部 12 张不含成熟内容，建议后台都标 All Ages。
 
 ### 生成多轨素材时踩的两个坑
 
@@ -94,13 +110,15 @@ Valve 要求：
 ### 重新生成
 
 ```bash
-python3 scripts/gen_store_screenshots.py
+python3 scripts/gen_store_screenshots.py   # 重建全部 12 张截图
+python3 scripts/record_store_trailer.py    # 重录真实 gameplay 预告片
 ```
 
 一条命令重建全部 12 张。脚本内部会：
 - 生成测试素材（渐变画面 + 同名 .srt，让播放页显示字幕）
 - 预装 examples/ 下的示例插件（插件页不至于空列表）
 - 按各页面的正确时机抓帧（OSD 4.5 秒后自动隐藏，抓晚了只剩纯视频画面）
+- 演示环境里的工坊 AppID 使用占位 `123456`（不出现旧错误 ID）
 
 **不要手工截**：之前 6 张是手工截的，UI 改版后就与程序不一致了，
 而且混批次（有的含侧栏、有的不含；旧侧栏现已隐藏）。
@@ -112,36 +130,35 @@ python3 scripts/gen_store_screenshots.py
 > 重新生成时脚本会给演示素材写入 `metadata.dat`（「星河夜航」「雨夜电车」
 > 「蓝色回声」），避免截图里出现 sample1 / ShowBreaker 这类开发文件名。
 
+---
 
-## 宣传图（8 个文件；尺寸与缺失项待按 2026 官方规范修正）
+## 宣传图（已完成，9 种规格）与图标（2 个文件）
 
-> **旧尺寸警示**：下表“现有尺寸”是 2024-08 前的旧规范；官方 2026 要求为
-> Header 920×430、Small 462×174、Main 1232×706、Vertical 748×896，
-> 另需 Library Header 920×430、App Icon 184×184 JPG、Shortcut Icon 256/512。
-> 生成脚本与 `check_store_assets.py` 尚未更新（本次只做调研文档，未改代码）。
-
-生成脚本：`scripts/gen_store_assets.py`
+生成脚本：`scripts/gen_store_assets.py`（PIL 程序化绘制，字体用仓库自带
+`resources/font/font-bold.ttf`，跨平台一致；无版权/个人素材）。
 
 ```bash
-python3 scripts/gen_store_assets.py    # 输出到 docs/store-assets/capsules/
+python3 scripts/gen_store_assets.py
+# 输出 docs/store-assets/capsules/（9 个 PNG）与 docs/store-assets/icons/（2 个图标）
 ```
 
-| 文件 | 现有尺寸（2026-12-27 实测） | 2026 官方要求 | 状态/用途 |
+| 文件 | 尺寸/格式（2026-12-27 实测） | 2026 官方要求/用途 | 状态 |
 | :--- | :--- | :--- | :--- |
-| `capsules/header-capsule.png` | 460×215 RGB | **920×430** | ❌ 旧尺寸，需重做（商店页头图） |
-| `capsules/small-capsule.png` | 231×87 RGB | **462×174** | ❌ 旧尺寸，需重做（搜索/列表，自动生成 120×45/184×69） |
-| `capsules/main-capsule.png` | 616×353 RGB | **1232×706** | ❌ 旧尺寸，需重做（商店主图轮播） |
-| `capsules/vertical-capsule.png` | 374×448 RGB | **748×896** | ❌ 旧尺寸，需重做（竖版胶囊） |
-| （缺）`library-header.png` | — | **920×430** | ❌ 需新增（不传会回退商店 Header Capsule，但官方列为 Required） |
-| （缺）App Icon | — | **184×184 JPG** | ❌ 需新增（可用 `resources/icon/icon.png` 合成为不透明 JPG） |
-| Shortcut Icon | `resources/icon/icon.png` 256×256 RGBA | 256×256 或 512×512 ICO/PNG | ✅ 已具备，上传到后台对应字段 |
-| `capsules/page-background.png` | 1438×810 RGB | 1438×810（可选） | ✅ 可选 |
-| `capsules/library-capsule.png` | 600×900 RGB | 600×900 | ✅ 库视图竖图 |
-| `capsules/library-hero.png` | 3840×1240 RGB | 3840×1240 PNG，**不得有文字**，中心 860×380 安全区 | ✅ 尺寸/内容合规（当前中央为无文字图标） |
-| `capsules/library-logo.png` | 1280×720 RGBA，透明背景 | 宽 1280 和/或高 720 PNG，透明背景，仅 logotype（可选 logomark） | ⚠️ 透明/尺寸合规，但当前仅 “Yiuf” 字标；建议改为完整 “Yiuf Player” 与商店名一致，并用预览工具调位置 |
+| `capsules/header-capsule.png` | 920×430 RGB PNG | Header Capsule 920×430 | ✅ 已重做（商店页头图） |
+| `capsules/small-capsule.png` | 462×174 RGB PNG | Small Capsule 462×174（自动生成 120×45 / 184×69） | ✅ 已重做（搜索/列表，含产品名） |
+| `capsules/main-capsule.png` | 1232×706 RGB PNG | Main Capsule 1232×706 | ✅ 已重做（商店主页轮播） |
+| `capsules/vertical-capsule.png` | 748×896 RGB PNG | Vertical Capsule 748×896 | ✅ 已重做（竖版胶囊） |
+| `capsules/library-capsule.png` | 600×900 RGB PNG | Library Capsule 600×900 | ✅ 已重做 |
+| `capsules/library-header.png` | 920×430 RGB PNG | Library Header 920×430 | ✅ 新增（原缺失） |
+| `capsules/library-hero.png` | 3840×1240 RGB PNG | Library Hero 3840×1240，**不得有文字**，中心 860×380 安全区 | ✅ 已重做（纯程序化氛围+图标，无文字，安全区内容已校验） |
+| `capsules/library-logo.png` | 1280×720 RGBA PNG，透明 | 宽 1280 和/或高 720 PNG，透明背景，仅 logotype（可选 logomark） | ✅ 已重做（完整 **Yiuf Player** 字标 + logomark，四角透明） |
+| `capsules/page-background.png` | 1438×810 RGB PNG | Page Background 1438×810（可选） | ✅ 低对比无文字氛围图 |
+| `icons/app-icon.jpg` | 184×184 RGB JPEG | App Icon 184×184 JPG（不透明） | ✅ 新增（深色底 + 居中 logomark） |
+| `icons/shortcut-icon.png` | 256×256 RGBA PNG | Shortcut Icon 256×256 或 512×512 PNG/ICO | ✅ 新增（品牌图标源 `resources/icon/icon.png`） |
 | （可选）Bundle Header | — | 707×232 | ➖ 仅创建 bundle 时需要 |
 
-Valve 要求：「宣传图需包含清楚易读的产品名称或标志」。全部包含。
+Valve 要求：「宣传图需包含清楚易读的产品名称或标志」。胶囊图全部含产品名
+“Yiuf Player”，未加营销副标题；Library Hero 不含文字；Library Logo 与商店名一致。
 
 ### 为什么用脚本生成而不是图像模型
 
@@ -162,17 +179,18 @@ logo 的几何定义在 `resources/icon/logo.svg` 里只有 6 个图元，用 PI
 
 ### 可改进的地方
 
-这些是程序化生成的基础版本，构图朴素（渐变底 + 居中 logo + 文字）。
-商业化上架前建议请设计师在此基础上润色，比如：
-- 加入实际界面截图作为背景元素
-- 更丰富的背景层次（当前是单色渐变）
-- 各语言版本的本地化宣传图
+这些是程序化生成的基础版本（深色渐变 + 气氛光晕/细线 + logo + 产品名）。
+商业化上架前 owner 可请设计师在此基础上润色，例如加入更丰富的背景层次、
+各语言版本或实际界面元素；但需保持产品名一致、无额外营销文字、
+Library Hero 无文字、Library Logo 透明且完整品牌名。
 
 ## 审核相关的注意事项
 
 1. **至少标记 4 张为「适合所有年龄段」** —— 我们的截图不含暴力/色情内容，全部可标记
 2. **不要在这些截图里加营销文案或奖项** —— Valve 明确禁止，文案放商店页描述区
 3. 若要本地化截图，文件名加语言后缀（如 `01-media-library_zh.jpg`），上传时拖到对应缩略图上
+4. owner 上传/提交前核对系统需求与支持信息：见
+   [`../STEAM-STORE-OWNER-TEMPLATE.md`](../STEAM-STORE-OWNER-TEMPLATE.md)
 
 ---
 

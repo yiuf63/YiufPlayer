@@ -15,10 +15,10 @@ int main() {
     TEST_BEGIN("Steam / App ID 解析");
     unsetenv("STEAM_APP_ID");
     unsetenv("MUVIK_STEAM_APP_ID");
-    CHECK_EQ(pm.getSteamAppId(), "3290940", "默认 Steam App ID 为 3290940");
+    CHECK_EQ(pm.getSteamAppId(), "123456", "默认 Steam App ID 为占位 123456（待 owner 替换）");
 
-    setenv("STEAM_APP_ID", "123456", 1);
-    CHECK_EQ(pm.getSteamAppId(), "123456", "STEAM_APP_ID 环境变量覆盖");
+    setenv("STEAM_APP_ID", "654321", 1);
+    CHECK_EQ(pm.getSteamAppId(), "654321", "STEAM_APP_ID 环境变量覆盖");
     unsetenv("STEAM_APP_ID");
 
     setenv("MUVIK_STEAM_APP_ID", "987654", 1);

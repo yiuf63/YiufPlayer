@@ -14,6 +14,7 @@
 #include "utils/keymap.hpp"
 #include "theme/muvik_theme.hpp"
 #include "selftest/functional_smoke.hpp"
+#include "selftest/store_demo.hpp"
 #include "utils/frame_grabber.hpp"
 #include "activity/series_activity.hpp"
 #include "model/series_detector.hpp"
@@ -563,6 +564,8 @@ int main(int argc, char* argv[]) {
     muvik::runFunctionalSmoke();
     // 桌面键鼠冒烟测试（仅 MUVIK_PC_SMOKE 时运行）
     muvik::runPcInputSmoke();
+    // 商店预告片导览（仅 MUVIK_DEMO_TOUR 时启用）：真实注入操作。
+    muvik::startStoreDemo();
 
     while (brls::Application::mainLoop()) {
         // SIGTERM / SIGINT（Steam 退出游戏的信号）→ 正常退出流程。
@@ -597,6 +600,10 @@ int main(int argc, char* argv[]) {
                 brls::Logger::info("FrameGrabber: 抓帧完成，退出");
                 break;
             }
+        }
+        if (muvik::tickStoreDemo()) {
+            brls::Logger::info("StoreDemo: 导览完成，退出");
+            break;
         }
         ++frame_index;
 

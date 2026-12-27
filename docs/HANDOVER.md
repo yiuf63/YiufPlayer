@@ -165,7 +165,11 @@ ffmpeg -y -i /tmp/x.ppm /tmp/x.png
 `MUVIK_MOUSE_POS_DELAY=<毫秒>`（默认 700）、
 `MUVIK_SETTINGS_CATEGORY=0..5`（打开设置页后直接定位到指定分类，4 = 网络与插件）、
 `MUVIK_KEYBOARD_MODE=0..2`（打开软键盘时切换布局：0 字母 / 1 大写 / 2 符号）、
-`MUVIK_KEYBOARD_DEBUG=1`（在日志里打印当前焦点按键的屏幕矩形，供对比度检查用）。
+`MUVIK_KEYBOARD_DEBUG=1`（在日志里打印当前焦点按键的屏幕矩形，供对比度检查用）、
+`MUVIK_FRAMEGRAB_PIPE=<fifo>`（连续录制：把 PPM 帧写入 FIFO，供 ffmpeg image2pipe 编码，不落盘）、
+`MUVIK_DEMO_TOUR=1`（商店预告片用真实交互导览：浏览库→播放→OSD/暂停/快进→选集/音轨/字幕→搜索→设置）、
+`MUVIK_DEMO_TOUR_END_MS=<毫秒>`（导览结束并退出主循环的时刻，默认 58000）。
+真实 gameplay 预告片录制：`python3 scripts/record_store_trailer.py`（合成演示媒体 + 1920×1080@30fps）。
 
 **验证纪律**（AGENTS.md 陷阱 10 的展开）：「功能正常」不能只看退出码和像素统计，
 要抓帧目检 + 走真实输入路径（手柄按键/触摸手势），构造出来的捷径测不到真问题。

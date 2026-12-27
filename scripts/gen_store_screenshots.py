@@ -196,14 +196,16 @@ def main():
                 shutil.copy2(f, dst / f.name)
 
     # **造一个「创意工坊订阅」目录**，让插件页显示「已检测到创意工坊」，
-    # 而不是「未检测到创意工坊目录（Steam AppID: 3290940）」。
+    # 而不是「未检测到创意工坊目录（Steam AppID: 123456 占位）」。
     #
     # 之前截图 07 里那一行是错误/空状态：看起来像功能坏了，还把内部
     # AppID 摆在了商店截图上（第 194 轮核对）。
     # 真实用户装了工坊插件就会看到「已检测到创意工坊：~/...」，
     # 这里造出同样的结构（Steam 客户端下载订阅后就是这个布局）。
+    # AppID 使用占位符 123456（真实 AppID 由 owner 创建后替换；商店截图里
+    # 不应出现另一款产品的旧默认 ID 3290940）。
     ws_item = (fake_home / ".local" / "share" / "Steam" / "steamapps"
-               / "workshop" / "content" / "3290940" / "1234567890")
+               / "workshop" / "content" / "123456" / "1234567890")
     ws_item.mkdir(parents=True, exist_ok=True)
     demo_src = ROOT / "examples" / "demo_js_plugin"
     if demo_src.is_dir():

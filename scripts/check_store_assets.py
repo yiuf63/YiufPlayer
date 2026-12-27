@@ -12,8 +12,11 @@
 
 ## 判据来源
 
-- 尺寸：Steamworks「Store Graphical Assets」文档
+- 尺寸：Steamworks「Store Graphical Assets」（2024-08 后的新尺寸）
+- 图标：App Icon 184×184 JPG、Shortcut Icon 256/512 PNG
+- 库资产：Library Hero 无文字+中心安全区、Library Logo RGBA 透明
 - 截图：必须 exclusively show the gameplay，不得有营销文字/奖项
+- 宣传片：真实 gameplay 录制（时间变化检查）、规格/码率/不旧于截图
 """
 import shutil
 import sys
@@ -21,15 +24,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CAPS = ROOT / "docs/store-assets/capsules"
+ICONS = ROOT / "docs/store-assets/icons"
 SHOTS = ROOT / "docs/store-assets/screenshots"
 
-# Valve 规定的宣传图尺寸
+# Valve 官方 2026 规格（2024-08 起旧尺寸不再接受）
 CAPSULE_SPEC = {
-    "header-capsule.png":   (460, 215),
-    "small-capsule.png":    (231, 87),
-    "main-capsule.png":     (616, 353),
-    "vertical-capsule.png": (374, 448),
+    "header-capsule.png":   (920, 430),
+    "small-capsule.png":    (462, 174),
+    "main-capsule.png":     (1232, 706),
+    "vertical-capsule.png": (748, 896),
     "library-capsule.png":  (600, 900),
+    "library-header.png":   (920, 430),
     "library-hero.png":     (3840, 1240),
     "library-logo.png":     (1280, 720),
     "page-background.png":  (1438, 810),
@@ -44,11 +49,12 @@ CAPSULE_SPEC = {
 # 它原来被错误地列进 NEEDS_NAME，于是「hero 上有产品名」这个
 # **违规**状态被检查当成了合格。
 NEEDS_NAME = {"header-capsule.png", "small-capsule.png", "main-capsule.png",
-              "vertical-capsule.png", "library-capsule.png"}
+              "vertical-capsule.png", "library-capsule.png",
+              "library-header.png"}
 
 # 反过来：**不得含文字**的图。
 # 判据与 NEEDS_NAME 相反 —— 亮像素横向跨度必须很小（只有图形，无文字行）。
-NO_TEXT = {"library-hero.png"}
+NO_TEXT = {"library-hero.png", "page-background.png"}
 # 库标志按规范只放标志
 LOGO_ONLY = {"library-logo.png"}
 
@@ -234,6 +240,83 @@ def main():
         print(f" ✓ {name:24s} {w}x{h}")
         n_caps += 1
         del im, a
+
+    # ── Community / Client Icons（App Icon 与 Shortcut Icon）──
+    print("\n── App Icon / Shortcut Icon ──")
+    app_icon = ICONS / "app-icon.jpg"
+    if not app_icon.exists():
+        print(" ✗ 缺少 icons/app-icon.jpg（Valve 要求 184×184 JPG）")
+        ok = False
+    else:
+        im = Image.open(app_icon)
+        if im.size != (184, 184):
+            print(f" ✗ app-icon.jpg {im.size} → 应为 184x184")
+            ok = False
+        elif im.format != "JPEG" or im.mode not in ("RGB", "L"):
+            print(f" ✗ app-icon.jpg 格式 {im.format}/{im.mode} → 应为不透明 JPEG（alpha 会被填黑）")
+            ok = False
+        else:
+            a = np.asarray(im.convert("RGB"))
+            if a.std() < 5.0:
+                print(" ✗ app-icon.jpg 几乎是单色图")
+                ok = False
+            else:
+                print(f" ✓ app-icon.jpg             {im.size} {im.mode} JPEG std={a.std():.0f}")
+    shortcut = ICONS / "shortcut-icon.png"
+    if not shortcut.exists():
+        print(" ✗ 缺少 icons/shortcut-icon.png（Valve 要求 256/512 PNG 或 ICO）")
+        ok = False
+    else:
+        im = Image.open(shortcut)
+        if im.size not in ((256, 256), (512, 512)):
+            print(f" ✗ shortcut-icon.png {im.size} → 应为 256x256 或 512x512")
+            ok = False
+        elif im.format != "PNG" or im.mode not in ("RGBA", "LA"):
+            print(f" ✗ shortcut-icon.png 格式 {im.format}/{im.mode} → 应为带透明通道 PNG")
+            ok = False
+        else:
+            a = np.asarray(im.convert("RGBA"))
+            if a[:, :, :3].std() < 5.0:
+                print(" ✗ shortcut-icon.png 几乎是单色图")
+                ok = False
+            else:
+                print(f" ✓ shortcut-icon.png       {im.size} {im.mode} PNG std={a[:, :, :3].std():.0f}")
+
+    # 库徽标（完整品牌名 / 透明背景 / 内容占有足够面积）
+    logo_path = CAPS / "library-logo.png"
+    if logo_path.exists():
+        im = Image.open(logo_path)
+        if im.mode in ("RGBA", "LA"):
+            rgba = np.asarray(im.convert("RGBA"))
+            al = rgba[:, :, 3]
+            corners_zero = all(int(al[y, x]) == 0
+                               for y, x in ((0, 0), (0, -1), (-1, 0), (-1, -1)))
+            ys, xs = np.where(al > 8)
+            bw = int(xs.max() - xs.min() + 1) if xs.size else 0
+            bh = int(ys.max() - ys.min() + 1) if ys.size else 0
+            if not corners_zero or bw < im.width * 0.35 or bh < im.height * 0.05:
+                print(f" ✗ library-logo 透明/内容异常：四角透明={corners_zero} "
+                      f"内容 {bw}x{bh}")
+                ok = False
+            else:
+                print(f" ✓ library-logo            RGBA 四角透明，内容 {bw}x{bh}")
+
+    # 库主视觉中心安全区（860×380）必须包含核心图形
+    hero_path = CAPS / "library-hero.png"
+    if hero_path.exists():
+        im = Image.open(hero_path)
+        a = np.asarray(im.convert("L"), dtype=float)
+        h_, w_ = a.shape
+        cx0, cy0 = (w_ - 860) // 2, (h_ - 380) // 2
+        safe = a[cy0:cy0 + 380, cx0:cx0 + 860]
+        bright_in_safe = int((safe > 140).sum())
+        if safe.std() < 2.0 or bright_in_safe < 200:
+            print(f" ✗ library-hero 中心安全区内容不足（std={safe.std():.1f}，"
+                  f"亮像素={bright_in_safe}）")
+            ok = False
+        else:
+            print(f" ✓ library-hero 中心 860×380 安全区有内容"
+                  f"（亮像素 {bright_in_safe}）")
 
     print("\n── 截图 ──")
     shots = sorted(SHOTS.glob("*.png"))
@@ -461,12 +544,10 @@ def main():
     print()
     print("── 宣传片（Valve 发版必需）──")
     trailer = ROOT / "docs/store-assets/trailer/yiufplayer-trailer.mp4"
-    # **宣传片必须比截图新** —— 它是由 12 张截图合成的。
+    # **宣传片必须比截图新**：截图/界面更新后，演示片也应重录。
     #
-    # 实测（第 195 轮）：12 张截图在 11:30 全部重拍（修掉 `/Users/yiuf`
-    # 与「未检测到创意工坊」），但宣传片还是 05:21 用旧截图生成的 ——
-    # 视频里仍带着 `/Users/yiuf/Movies`。截图检查只看截图，
-    # 宣传片检查只看规格，**没人看两者谁新**。
+    # 现在宣传片是真实 gameplay 录制（scripts/record_store_trailer.py），
+    # 仍保留新鲜度要求，避免出现「界面改了/截图重拍了但片子还是旧界面」。
     if trailer.exists():
         newest_shot = max((f.stat().st_mtime for f in SHOTS.glob("*.png")),
                           default=0.0)
@@ -474,7 +555,7 @@ def main():
             lag_h = (newest_shot - trailer.stat().st_mtime) / 3600.0
             ok = False
             print(f" ✗ 宣传片比截图旧 {lag_h:.1f} 小时 —— "
-                  f"它由截图合成，请重跑 gen_store_trailer.py")
+                  f"请重跑 scripts/record_store_trailer.py 重录真实操作")
         elif newest_shot > 0:
             print(f" ✓ 宣传片不旧于截图（旧 {max(0.0, (newest_shot - trailer.stat().st_mtime)) / 3600:.1f} 小时）")
     if not trailer.exists():
@@ -511,8 +592,11 @@ def main():
                  f"{fps:.2f} fps"),
                 ("码率 5000+ Kbps", kbps >= 5000, f"{kbps:.0f} Kbps"),
                 ("H.264 视频", v["codec_name"] == "h264", v["codec_name"]),
-                ("含 AAC 音轨", a is not None and a["codec_name"] == "aac",
-                 a["codec_name"] if a else "无音轨"),
+                ("含 AAC 音轨", a is not None and a["codec_name"] == "aac"
+                 and int(a.get("channels", 0)) == 2
+                 and int(a.get("sample_rate", 0)) == 48000,
+                 (f"{a['codec_name']} {a.get('sample_rate')}Hz "
+                  f"{a.get('channels')}ch") if a else "无音轨"),
                 ("时长合理（15~90 秒）", 15 <= dur <= 90, f"{dur:.1f} 秒"),
             ]
             for label, good, detail in checks:
@@ -520,38 +604,40 @@ def main():
                 if not good:
                     ok = False
 
-            # **转场中点必须是黑的（fadeblack），不能重影。**
+            # **真实操作画面检查**（取代旧幻灯片时代的「转场无重影」）。
             #
-            # 实测（第 158 轮）：用 `xfade=transition=fade`（交叉溶解）时，
-            # 两张文字密集的界面在中间帧同时以 ~50% 叠加 —— 第 8 秒
-            # 抓帧能看到「历史页」与「设置页」叠在一起，字全糊了。
-            # 改成 `fadeblack` 后中间帧是纯黑。
-            #
-            # 判据：11 个转场中点抽帧，亮像素应为 0（允许少量残影）。
-            if "✓" and dur > 5:
-                import tempfile as _tf
-                with _tf.TemporaryDirectory() as _td:
-                    worst = 0
-                    for k in range(1, 12):
-                        mid = k * (3.0 - 0.4) + 0.2
-                        if mid >= dur:
-                            continue
-                        fr = Path(_td) / f"mid{k}.png"
-                        _sp.run(["ffmpeg", "-y", "-loglevel", "error",
-                                 "-ss", f"{mid:.2f}", "-i", str(trailer),
-                                 "-frames:v", "1", str(fr)],
-                                stdin=_sp.DEVNULL)
-                        if fr.exists():
-                            import numpy as _np2
-                            from PIL import Image as _Im2
-                            _a = _np2.asarray(
-                                _Im2.open(fr).convert("L"), dtype=float)
-                            worst = max(worst, int((_a > 100).sum()))
-                    good_t = worst == 0
-                    print(f" {'✓' if good_t else '✗'} {'转场无重影（fadeblack）':22s} "
-                          f"最亮中点帧亮像素 {worst}")
-                    if not good_t:
-                        ok = False
+            # 旧的 12 张截图推近片即使删掉也能被本项区分：
+            # 真实运行录制里既有静态界面停留，也有播放画面/操作动画的
+            # 连续变化与界面切换；按 2fps 抽帧到 160×90 灰度比较相邻帧，
+            # 要求足够比例的帧确实在变化，且没有大面积黑场。
+            if dur > 5:
+                import numpy as _np2
+                r2 = _sp.run(
+                    ["ffmpeg", "-v", "error", "-i", str(trailer),
+                     "-vf", "fps=2,scale=160:90", "-f", "rawvideo",
+                     "-pix_fmt", "gray", "-"],
+                    stdin=_sp.DEVNULL, capture_output=True)
+                raw = r2.stdout
+                n_frames = len(raw) // (160 * 90)
+                if n_frames < 2:
+                    good_t = False
+                    motion_ratio = 0.0
+                    max_diff = 0.0
+                    dark_ratio = 1.0
+                else:
+                    fr = _np2.frombuffer(raw, _np2.uint8)[:n_frames * 160 * 90]
+                    fr = fr.reshape(n_frames, 90, 160).astype(float)
+                    diffs = _np2.abs(_np2.diff(fr, axis=0)).mean(axis=(1, 2))
+                    motion_ratio = float((diffs > 0.2).mean())
+                    max_diff = float(diffs.max())
+                    dark_ratio = float((fr.mean(axis=(1, 2)) < 5.0).mean())
+                    good_t = (motion_ratio >= 0.25 and max_diff >= 5.0
+                              and dark_ratio <= 0.10)
+                print(f" {'✓' if good_t else '✗'} {'真实操作画面（抽帧变化）':20s} "
+                      f"变化帧比例={motion_ratio:.0%} 最大帧差={max_diff:.1f} "
+                      f"黑场={dark_ratio:.0%}")
+                if not good_t:
+                    ok = False
         except Exception as exc:              # noqa: BLE001
             ok = False
             print(f" ✗ 宣传片信息解析失败：{exc}")
@@ -559,7 +645,8 @@ def main():
     print()
     if ok:
         print(f"商店素材检查通过（宣传图 {n_caps}/{len(CAPSULE_SPEC)}，"
-              f"截图 {n_shots} 张，gameplay ≥5，宣传片 1 支）")
+              f"图标 2 个，截图 {n_shots} 张，gameplay ≥5，"
+              f"真实操作宣传片 1 支）")
         return 0
     print("商店素材检查未通过")
     return 1

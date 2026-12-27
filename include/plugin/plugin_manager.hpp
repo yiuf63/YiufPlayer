@@ -102,7 +102,7 @@ public:
     // 获取检测到的 Steam DLC 搜索路径列表
     std::vector<std::string> getDlcSearchPaths() const;
 
-    // 获取 Steam App ID（优先读环境变量 STEAM_APP_ID，默认 "3290940"）
+    // 获取 Steam App ID（优先读环境变量 STEAM_APP_ID；默认占位 "123456"，待 owner 替换）
     std::string getSteamAppId() const;
 
     // 已加载插件列表
